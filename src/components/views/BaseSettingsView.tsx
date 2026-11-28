@@ -8,12 +8,13 @@ import {
   EyeOff,
   Sun,
   Moon,
+  FolderOpen,
 } from 'lucide-react';
+import { api } from '../../api';
 import type { BaseSettingsViewProps, DesktopSettings } from '../../types';
 
 export function BaseSettingsView({
   snapshot,
-  isPortable,
   onSaveProfile,
   onUpdateSettings,
   onResetLanToken,
@@ -22,6 +23,7 @@ export function BaseSettingsView({
 }: BaseSettingsViewProps) {
   const profile = snapshot.activeProfile;
   const { settings } = snapshot;
+  const dataDir = snapshot.dataDir || './BoxConfig';
 
   // Left YAML editor state
   const [editorTab, setEditorTab] = useState<'split' | 'base' | 'providers'>('split');
@@ -213,20 +215,37 @@ export function BaseSettingsView({
 
       {/* Right: Crisp Minimalist Settings Cards */}
       <div className="w-[360px] xl:w-[400px] shrink-0 overflow-y-auto p-3.5 bg-app-bg/40 flex flex-col gap-3 select-none">
+        {/* Card 0: 配置目录 */}
+        <section className="rounded-lg border border-app-border bg-app-panel p-3 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-xs font-semibold text-app-text shrink-0">配置目录</span>
+              <span className="px-1.5 py-0.5 rounded border bg-emerald-500/10 border-emerald-500/25 font-mono text-[11px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                BoxConfig
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void api.openDataDir().catch(() => {});
+              }}
+              className="h-6 px-2 rounded border border-app-border bg-app-elevated hover:bg-app-hover text-[11px] text-app-text inline-flex items-center gap-1 shrink-0"
+            >
+              <FolderOpen className="w-3 h-3" />
+              打开目录
+            </button>
+          </div>
+          <div
+            title={dataDir}
+            className="font-mono text-[11px] text-app-muted truncate select-text"
+          >
+            {dataDir}
+          </div>
+        </section>
+
         {/* Card 1: 本机订阅 */}
         <section className="rounded-lg border border-app-border bg-app-panel p-3 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-app-text">本机订阅</span>
-            <span
-              className={`px-1.5 py-0.5 rounded border text-[11px] font-medium ${
-                isPortable
-                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-600 dark:text-emerald-400'
-                  : 'bg-app-elevated border-app-border text-app-muted'
-              }`}
-            >
-              {isPortable ? '便携模式' : '标准目录'}
-            </span>
-          </div>
+          <span className="text-xs font-semibold text-app-text">本机订阅</span>
 
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-app-muted">端口</span>

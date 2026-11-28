@@ -18,6 +18,7 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 const MAX_UNDO_STEPS: usize = 50;
 const MAX_ZIP_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
+pub const CONFIG_DIR_NAME: &str = "BoxConfig";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,21 +58,102 @@ pub fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
-pub fn detect_data_root() -> (PathBuf, bool) {
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
-            let portable_data = exe_dir.join("data");
-            let portable_marker = exe_dir.join("portable");
-            if portable_data.is_dir() || portable_marker.exists() {
-                return (portable_data, true);
+pub fn strip_windows_verbatim(path: PathBuf) -> PathBuf {
+    if let Some(s) = path.to_str() {
+        if let Some(unc_rest) = s
+            .strip_prefix(r"\\?\UNC\")
+            .or_else(|| s.strip_prefix(r"\\?\unc\"))
+        {
+            return PathBuf::from(format!(r"\\{unc_rest}"));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}
+
+/// Resolves the directory containing the standalone executable (or the folder containing
+/// `<App>.app` when running from `.app/Contents/MacOS/<bin>` on macOS).
+pub fn resolve_exe_host_dir(exe_path: &Path) -> Option<PathBuf> {
+    let exe_dir = exe_path.parent()?;
+    if exe_dir.file_name().and_then(|n| n.to_str()) == Some("MacOS") {
+        if let Some(contents_dir) = exe_dir.parent() {
+            if contents_dir.file_name().and_then(|n| n.to_str()) == Some("Contents") {
+                if let Some(app_dir) = contents_dir.parent() {
+                    let is_app_bundle = app_dir
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|s| s.ends_with(".app"))
+                        .unwrap_or(false);
+                    if is_app_bundle {
+                        if let Some(host_dir) = app_dir.parent() {
+                            let resolved = if host_dir.as_os_str().is_empty() {
+                                PathBuf::from(".")
+                            } else {
+                                host_dir.to_path_buf()
+                            };
+                            return Some(strip_windows_verbatim(resolved));
+                        }
+                    }
+                }
             }
         }
     }
 
-    let standard = dirs::data_dir()
-        .map(|d| d.join("com.configbox.desktop"))
-        .unwrap_or_else(|| PathBuf::from("./data"));
-    (standard, false)
+    let resolved = if exe_dir.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        exe_dir.to_path_buf()
+    };
+    Some(strip_windows_verbatim(resolved))
+}
+
+pub fn probe_writable_dir(dir: &Path) -> bool {
+    if fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe_name = format!(
+        ".write_probe_{}_{}",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let probe_path = dir.join(probe_name);
+    match fs::write(&probe_path, b"boxconfig") {
+        Ok(()) => {
+            let _ = fs::remove_file(&probe_path);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+pub fn detect_data_root() -> (PathBuf, bool) {
+    let exe_candidate = std::env::var_os("APPIMAGE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_exe().ok());
+
+    if let Some(exe_path) = exe_candidate {
+        if let Some(host_dir) = resolve_exe_host_dir(&exe_path) {
+            let box_config_dir = host_dir.join(CONFIG_DIR_NAME);
+            if probe_writable_dir(&box_config_dir) {
+                let clean = fs::canonicalize(&box_config_dir)
+                    .map(strip_windows_verbatim)
+                    .unwrap_or_else(|_| strip_windows_verbatim(box_config_dir));
+                return (clean, true);
+            }
+        }
+    }
+
+    let fallback = dirs::data_dir()
+        .map(|d| strip_windows_verbatim(d.join(CONFIG_DIR_NAME)))
+        .unwrap_or_else(|| PathBuf::from(".").join(CONFIG_DIR_NAME));
+    let _ = fs::create_dir_all(&fallback);
+    let clean_fallback = fs::canonicalize(&fallback)
+        .map(strip_windows_verbatim)
+        .unwrap_or(fallback);
+    (clean_fallback, false)
 }
 
 pub fn write_text_atomic(target: &Path, content: &str) -> Result<(), String> {
@@ -105,8 +187,11 @@ impl StorageManager {
     }
 
     pub fn with_root(data_root: PathBuf, portable: bool) -> Self {
+        let data_root = strip_windows_verbatim(data_root);
         let profiles_root = data_root.join("profiles");
+        let runtime_dir = data_root.join("runtime");
         let _ = fs::create_dir_all(&profiles_root);
+        let _ = fs::create_dir_all(&runtime_dir);
         Self {
             data_root,
             profiles_root,
@@ -119,8 +204,16 @@ impl StorageManager {
         self.portable
     }
 
+    pub fn data_root(&self) -> &Path {
+        &self.data_root
+    }
+
+    pub fn data_dir_string(&self) -> String {
+        self.data_root.to_string_lossy().to_string()
+    }
+
     pub fn runtime_yaml_path(&self) -> PathBuf {
-        self.data_root.join("runtime_active.yaml")
+        self.data_root.join("runtime").join("active.yaml")
     }
 
     fn settings_path(&self) -> PathBuf {
@@ -917,5 +1010,62 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp_dir);
         let _ = fs::remove_dir_all(&tmp_dir2);
+    }
+
+    #[test]
+    fn test_boxconfig_exe_dir_resolution_and_layout() {
+        assert_eq!(
+            strip_windows_verbatim(PathBuf::from(r"\\?\D:\PortableApps\BoxConfig")),
+            PathBuf::from(r"D:\PortableApps\BoxConfig")
+        );
+        assert_eq!(
+            strip_windows_verbatim(PathBuf::from(r"\\?\UNC\Nas\Share\BoxConfig")),
+            PathBuf::from(r"\\Nas\Share\BoxConfig")
+        );
+
+        #[cfg(windows)]
+        {
+            let win_exe = Path::new(r"\\?\D:\PortableApps\ConfigBox.exe");
+            assert_eq!(
+                resolve_exe_host_dir(win_exe),
+                Some(PathBuf::from(r"D:\PortableApps"))
+            );
+        }
+
+        let mac_app_exe =
+            Path::new("/Users/tester/Desktop/ConfigBox.app/Contents/MacOS/ConfigBox");
+        assert_eq!(
+            resolve_exe_host_dir(mac_app_exe),
+            Some(PathBuf::from("/Users/tester/Desktop"))
+        );
+
+        let linux_exe = Path::new("/opt/tools/ConfigBox");
+        assert_eq!(
+            resolve_exe_host_dir(linux_exe),
+            Some(PathBuf::from("/opt/tools"))
+        );
+
+        let host_tmp = std::env::temp_dir().join(format!(
+            "configbox_host_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let box_dir = host_tmp.join(CONFIG_DIR_NAME);
+        assert!(probe_writable_dir(&box_dir));
+        assert!(box_dir.is_dir());
+
+        let mgr = StorageManager::with_root(box_dir.clone(), true);
+        assert!(mgr.is_portable());
+        assert!(mgr.data_dir_string().ends_with("BoxConfig"));
+        assert_eq!(
+            mgr.runtime_yaml_path(),
+            box_dir.join("runtime").join("active.yaml")
+        );
+        let settings = mgr.load_settings();
+        assert_eq!(settings.sub_port, 17890);
+        assert!(box_dir.join("settings.json").is_file());
+        assert!(box_dir.join("profiles").is_dir());
+        assert!(box_dir.join("runtime").is_dir());
+
+        let _ = fs::remove_dir_all(&host_tmp);
     }
 }

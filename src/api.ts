@@ -296,6 +296,8 @@ export const api = {
   isPortableMode(): Promise<boolean> {
     return invoke<boolean>('is_portable_mode');
   },
+
+  openDataDir: () => invoke<void>('open_data_dir'),
 };
 
 export function formatError(err: unknown): string {

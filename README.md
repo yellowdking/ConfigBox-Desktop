@@ -2,6 +2,14 @@
 
 跨平台 Clash / Mihomo 配置工作台（Windows / macOS / Linux）。
 
+## 单文件免安装直开
+
+前往 [Releases](https://github.com/yellowdking/ConfigBox-Desktop/releases) 下载对应平台程序，**无需安装**：
+
+- **Windows (x64)**：下载 `ConfigBox.exe` 放到任意目录双击直接运行，自动在当前目录生成 `BoxConfig/` 配置文件夹（无需安装、不写注册表垃圾，拷走 `ConfigBox.exe` + `BoxConfig` 即完整迁移）。
+- **macOS**：下载 `ConfigBox-macos-arm64.app.tar.gz`（Apple Silicon）或 `ConfigBox-macos-x64.app.tar.gz`（Intel），解压后双击 `ConfigBox.app` 运行，同级自动生成 `BoxConfig/`。
+- **Linux (x64)**：下载 `ConfigBox-linux-x64`（`chmod +x` 后直接运行，同级自动生成 `BoxConfig/`）。
+
 ## 核心特性
 
 - **三栏零弹窗工作台**：左栏全局池与配置池、中栏高密度虚拟表格与双栏穿梭框、右栏实时 YAML 与逐行变更对比（Diff），支持全局 `Ctrl+Z` / `Ctrl+Y` 撤销重做与 `Ctrl+V` 智能粘贴导入。
@@ -11,15 +19,7 @@
 - **局域网扫码共享**：开启局域网共享后自动识别局域网与 Tailscale 地址并附带访问口令生成二维码，供手机或局域网设备直接扫码拉取。
 - **Mihomo 毫秒级无感热重载**：自动探测本机 Clash Verge Rev / Mihomo Party / FlClash 控制端地址与密钥，保存或按 `Ctrl+S` 即刻推送新配置热重载。
 - **防 Fake-IP 纯净 DoH 转 IP**：绕过系统代理与 TUN 虚拟网卡直连 DoH 解析真实 A/AAAA 记录，硬性拦截 `198.18.0.0/15` 等虚拟地址，替换节点域名的同时完整保留 TLS `sni` / `servername` 与 WebSocket `Host`。
-- **绿色便携模式与双端同构备份**：程序同级目录存在 `data/` 文件夹时自动启用绿色便携模式；底层配置目录与 `.configbox` 备份包同 Android 端保持同构互通。
-
-## 安装与运行
-
-前往 [Releases](https://github.com/yellowdking/ConfigBox-Desktop/releases) 下载对应平台安装包：
-
-- **Windows (x64)**：提供 `.exe` / `.msi` 安装包，以及解压即用的 `ConfigBox-Desktop-windows-x64-portable.zip` 绿色便携包（内置 `data/` 目录，配置随目录存放）。
-- **macOS**：提供 Apple Silicon (`aarch64`) 与 Intel (`x64`) `.dmg` 镜像。
-- **Linux (x64)**：提供 `.deb` 与 `.AppImage` 软件包。
+- **同级 `BoxConfig` 便携存储与同构备份**：所有配置默认保存在程序所在目录 `BoxConfig/` 下，底层结构与 `.configbox` 备份包同 Android 端保持同构互通。
 
 ## 常用快捷键
 
@@ -39,5 +39,5 @@
 ```bash
 npm install
 npm run tauri dev
-npm run tauri build
+npx tauri build --no-bundle
 ```

@@ -118,6 +118,7 @@ export interface PoolSnapshot {
   lanIps: string[];
   canUndo: boolean;
   canRedo: boolean;
+  dataDir?: string;
 }
 
 export interface LatencyState {
@@ -184,7 +185,7 @@ export interface RulesTableViewProps {
 
 export interface BaseSettingsViewProps {
   snapshot: PoolSnapshot;
-  isPortable: boolean;
+  isPortable?: boolean;
   onSaveProfile: (profile: SplitProfile, desc?: string) => Promise<void>;
   onUpdateSettings: (settings: DesktopSettings) => Promise<void>;
   onResetLanToken: () => Promise<void>;

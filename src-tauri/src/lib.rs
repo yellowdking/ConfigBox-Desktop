@@ -53,16 +53,25 @@ pub struct AppRuntime {
 
 impl AppRuntime {
     pub fn new() -> Self {
-        let mut storage = StorageManager::new();
+        let storage = StorageManager::new();
+        let mut settings = storage.load_settings();
         // Seed a clean starter profile on very first launch if profiles/ is empty
         let existing = storage.list_profiles();
         if existing.is_empty() {
             let starter = engine::create_blank_profile("默认配置", true);
             if let Ok(saved) = storage.save_profile(&starter) {
-                let mut settings = storage.load_settings();
                 settings.active_profile_id = saved.meta.id.clone();
                 let _ = storage.save_settings(&settings);
             }
+        }
+        let active_opt = if !settings.active_profile_id.is_empty() {
+            storage.load_profile(&settings.active_profile_id)
+        } else {
+            storage.load_all_profiles().into_iter().next()
+        };
+        if let Some(active) = active_opt {
+            let compiled = engine::compile_config(&active);
+            let _ = crate::storage::write_text_atomic(&storage.runtime_yaml_path(), &compiled);
         }
         Self {
             storage: Mutex::new(storage),
@@ -77,6 +86,20 @@ impl AppRuntime {
             .unwrap_or(false)
     }
 
+    pub fn data_dir_path(&self) -> std::path::PathBuf {
+        self.storage
+            .lock()
+            .map(|s| s.data_root().to_path_buf())
+            .unwrap_or_else(|_| std::path::PathBuf::from("./BoxConfig"))
+    }
+
+    pub fn data_dir_string(&self) -> String {
+        self.storage
+            .lock()
+            .map(|s| s.data_dir_string())
+            .unwrap_or_else(|_| "./BoxConfig".to_string())
+    }
+
     pub fn settings_snapshot(&self) -> DesktopSettings {
         self.storage
             .lock()
@@ -88,7 +111,7 @@ impl AppRuntime {
         self.storage
             .lock()
             .map(|s| s.runtime_yaml_path())
-            .unwrap_or_else(|_| std::path::PathBuf::from("./runtime_active.yaml"))
+            .unwrap_or_else(|_| std::path::PathBuf::from("./BoxConfig/runtime/active.yaml"))
     }
 
     pub fn build_snapshot(&self) -> Result<PoolSnapshot, String> {
@@ -97,6 +120,8 @@ impl AppRuntime {
             .lock()
             .map_err(|_| "存储状态锁异常".to_string())?;
 
+        let data_dir = guard.data_dir_string();
+        let runtime_yaml_path = guard.runtime_yaml_path();
         let mut settings = guard.load_settings();
         let all_profiles = guard.load_all_profiles();
         let profiles = all_profiles.iter().map(|p| p.meta.clone()).collect::<Vec<_>>();
@@ -136,6 +161,13 @@ impl AppRuntime {
 
         drop(guard);
 
+        if !compiled_yaml.is_empty()
+            && std::fs::read_to_string(&runtime_yaml_path).ok().as_deref()
+                != Some(compiled_yaml.as_str())
+        {
+            let _ = crate::storage::write_text_atomic(&runtime_yaml_path, &compiled_yaml);
+        }
+
         let lan_ips = network::list_lan_ips();
         let sub_server_running = self.sub_server.is_running();
 
@@ -151,6 +183,7 @@ impl AppRuntime {
             lan_ips,
             can_undo,
             can_redo,
+            data_dir,
         })
     }
 
@@ -392,7 +425,7 @@ fn looks_like_full_clash_config(text: &str) -> bool {
 }
 
 // ============================================================================
-// Tauri v2 IPC Commands (33 exact handlers)
+// Tauri v2 IPC Commands (34 exact handlers)
 // ============================================================================
 
 #[tauri::command]
@@ -1690,6 +1723,48 @@ async fn is_portable_mode(state: State<'_, Arc<AppRuntime>>) -> Result<bool, Str
     Ok(state.is_portable())
 }
 
+#[tauri::command]
+async fn open_data_dir(state: State<'_, Arc<AppRuntime>>) -> Result<(), String> {
+    let dir = state.data_dir_path();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建配置目录失败: {e}"))?;
+    let clean_dir = std::fs::canonicalize(&dir)
+        .map(crate::storage::strip_windows_verbatim)
+        .unwrap_or_else(|_| crate::storage::strip_windows_verbatim(dir));
+
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer")
+            .arg(&clean_dir)
+            .spawn()
+            .map_err(|e| format!("打开配置目录失败: {e}"))?;
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&clean_dir)
+            .spawn()
+            .map_err(|e| format!("打开配置目录失败: {e}"))?;
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        Command::new("xdg-open")
+            .arg(&clean_dir)
+            .spawn()
+            .map_err(|e| format!("打开配置目录失败: {e}"))?;
+        Ok(())
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        let _ = clean_dir;
+        Err("当前系统不支持自动打开目录".to_string())
+    }
+}
+
 // ============================================================================
 // Native System Tray & Application Bootstrap
 // ============================================================================
@@ -1831,6 +1906,7 @@ pub fn run() {
             export_backup_base64,
             import_backup_base64,
             is_portable_mode,
+            open_data_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ConfigBox Desktop");

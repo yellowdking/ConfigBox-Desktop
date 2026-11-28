@@ -302,4 +302,6 @@ pub struct PoolSnapshot {
     pub lan_ips: Vec<String>,
     pub can_undo: bool,
     pub can_redo: bool,
+    #[serde(default)]
+    pub data_dir: String,
 }

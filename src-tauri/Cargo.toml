@@ -1,6 +1,6 @@
 [package]
 name = "configbox-desktop"
-version = "1.0.0"
+version = "1.1.0"
 description = "ConfigBox Desktop - Clash / Mihomo Upstream Profile & Node Composer"
 authors = ["ConfigBox"]
 edition = "2021"

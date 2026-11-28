@@ -71,7 +71,7 @@ jobs:
               "name": "windows-x64",
               "os": "windows-latest",
               "target": "x86_64-pc-windows-msvc",
-              "tauri_args": "--target x86_64-pc-windows-msvc",
+              "tauri_args": "--no-bundle",
           }
           if ref.startswith("refs/tags/v"):
               items = [
@@ -80,19 +80,19 @@ jobs:
                       "name": "macos-arm64",
                       "os": "macos-latest",
                       "target": "aarch64-apple-darwin",
-                      "tauri_args": "--target aarch64-apple-darwin",
+                      "tauri_args": "--no-bundle --target aarch64-apple-darwin",
                   },
                   {
                       "name": "macos-x64",
                       "os": "macos-latest",
                       "target": "x86_64-apple-darwin",
-                      "tauri_args": "--target x86_64-apple-darwin",
+                      "tauri_args": "--no-bundle --target x86_64-apple-darwin",
                   },
                   {
                       "name": "linux-x64",
                       "os": "ubuntu-22.04",
                       "target": "x86_64-unknown-linux-gnu",
-                      "tauri_args": "--target x86_64-unknown-linux-gnu --bundles deb,appimage",
+                      "tauri_args": "--no-bundle",
                   },
               ]
           else:
@@ -127,7 +127,6 @@ jobs:
             patchelf \
             xdg-utils
           sudo apt-get install -y libayatana-appindicator3-dev || sudo apt-get install -y libappindicator3-dev
-          sudo apt-get install -y libfuse2 || sudo apt-get install -y libfuse2t64 || true
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
@@ -143,80 +142,93 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
-          key: ${{ matrix.name }}
+          key: ${{ matrix.name }}-nobundle
 
       - name: Install frontend dependencies
         run: npm install
 
-      - name: Build Tauri desktop application
+      - name: Build standalone Tauri executable (no installer bundle)
         env:
           CI: "true"
-          APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: npm run tauri -- build ${{ matrix.tauri_args }}
+        run: npx tauri build ${{ matrix.tauri_args }}
 
-      - name: Collect installers & assemble Windows portable package
+      - name: Collect standalone portable executable
         shell: python
         env:
           MATRIX_NAME: ${{ matrix.name }}
           RUST_TARGET: ${{ matrix.target }}
         run: |
-          import glob, os, shutil, zipfile
+          import os, plistlib, shutil, stat, tarfile
 
           name = os.environ["MATRIX_NAME"]
           target = os.environ["RUST_TARGET"]
-          rel_dir = os.path.join("src-tauri", "target", target, "release")
-          bundle_dir = os.path.join(rel_dir, "bundle")
           out_dir = "dist-assets"
           os.makedirs(out_dir, exist_ok=True)
 
-          if name == "windows-x64":
-              exes = [
-                  p for p in glob.glob(os.path.join(rel_dir, "*.exe"))
-                  if not os.path.basename(p).lower().startswith("build-script")
+          def find_binary(bin_filename: str) -> str:
+              candidates = [
+                  os.path.join("src-tauri", "target", "release", bin_filename),
+                  os.path.join("src-tauri", "target", target, "release", bin_filename),
               ]
-              if not exes:
-                  raise RuntimeError(f"No compiled .exe found in {rel_dir}")
-              exes.sort(key=lambda p: os.path.getsize(p), reverse=True)
-              main_exe = exes[0]
+              for p in candidates:
+                  if os.path.isfile(p):
+                      return p
+              raise RuntimeError(f"Compiled binary {bin_filename} not found in {candidates}")
 
-              portable_zip = os.path.join(out_dir, "ConfigBox-Desktop-windows-x64-portable.zip")
-              with zipfile.ZipFile(portable_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-                  zf.write(main_exe, arcname="ConfigBox.exe")
-                  dir_info = zipfile.ZipInfo("data/")
-                  dir_info.external_attr = 0o40755 << 16 | 0x10
-                  zf.writestr(dir_info, b"")
-                  zf.writestr("data/.portable", b"")
-
-              for pattern in ("nsis/*.exe", "msi/*.msi"):
-                  for path in glob.glob(os.path.join(bundle_dir, pattern)):
-                      shutil.copy2(path, os.path.join(out_dir, os.path.basename(path)))
-
-              collected = os.listdir(out_dir)
-              print("Collected Windows assets:", collected)
-              if not any(f.endswith((".exe", ".msi")) for f in collected):
-                  raise RuntimeError("Missing Windows installer (.exe/.msi) in bundle output")
+          if name == "windows-x64":
+              exe_path = find_binary("ConfigBox.exe")
+              dst = os.path.join(out_dir, "ConfigBox.exe")
+              shutil.copy2(exe_path, dst)
+              size_mb = os.path.getsize(dst) / (1024 * 1024)
+              print(f"Collected standalone Windows executable: {dst} ({size_mb:.2f} MB)")
 
           elif name.startswith("macos-"):
-              arch_tag = "aarch64" if "arm64" in name else "x64"
-              dmgs = glob.glob(os.path.join(bundle_dir, "dmg", "*.dmg"))
-              if not dmgs:
-                  raise RuntimeError(f"No .dmg found in {bundle_dir}/dmg")
-              for path in dmgs:
-                  base = os.path.basename(path)
-                  if arch_tag not in base and "aarch64" not in base and "x64" not in base and "x86_64" not in base:
-                      stem, ext = os.path.splitext(base)
-                      base = f"{stem}_{arch_tag}{ext}"
-                  shutil.copy2(path, os.path.join(out_dir, base))
-              print("Collected macOS assets:", os.listdir(out_dir))
+              bin_path = find_binary("ConfigBox")
+              arch_label = "arm64" if "arm64" in name else "x64"
+              stage_root = os.path.join("src-tauri", "target", f"stage-{arch_label}")
+              if os.path.exists(stage_root):
+                  shutil.rmtree(stage_root)
+              app_dir = os.path.join(stage_root, "ConfigBox.app")
+              macos_dir = os.path.join(app_dir, "Contents", "MacOS")
+              res_dir = os.path.join(app_dir, "Contents", "Resources")
+              os.makedirs(macos_dir, exist_ok=True)
+              os.makedirs(res_dir, exist_ok=True)
+
+              dst_bin = os.path.join(macos_dir, "ConfigBox")
+              shutil.copy2(bin_path, dst_bin)
+              os.chmod(dst_bin, 0o755)
+
+              icns_src = os.path.join("src-tauri", "icons", "icon.icns")
+              if os.path.isfile(icns_src):
+                  shutil.copy2(icns_src, os.path.join(res_dir, "icon.icns"))
+
+              info_plist = {
+                  "CFBundleName": "ConfigBox",
+                  "CFBundleDisplayName": "ConfigBox",
+                  "CFBundleIdentifier": "com.configbox.desktop",
+                  "CFBundleVersion": "1.1.0",
+                  "CFBundleShortVersionString": "1.1.0",
+                  "CFBundlePackageType": "APPL",
+                  "CFBundleExecutable": "ConfigBox",
+                  "CFBundleIconFile": "icon.icns",
+                  "LSMinimumSystemVersion": "10.15",
+                  "NSHighResolutionCapable": True,
+              }
+              with open(os.path.join(app_dir, "Contents", "Info.plist"), "wb") as pf:
+                  plistlib.dump(info_plist, pf)
+
+              archive_path = os.path.join(out_dir, f"ConfigBox-macos-{arch_label}.app.tar.gz")
+              with tarfile.open(archive_path, "w:gz") as tf:
+                  tf.add(app_dir, arcname="ConfigBox.app")
+              print(f"Collected standalone macOS bundle archive: {archive_path}")
 
           elif name == "linux-x64":
-              for pattern in ("deb/*.deb", "appimage/*.AppImage"):
-                  for path in glob.glob(os.path.join(bundle_dir, pattern)):
-                      shutil.copy2(path, os.path.join(out_dir, os.path.basename(path)))
-              collected = os.listdir(out_dir)
-              print("Collected Linux assets:", collected)
-              if not any(f.endswith(".deb") for f in collected) or not any(f.endswith(".AppImage") for f in collected):
-                  raise RuntimeError(f"Expected both .deb and .AppImage, got: {collected}")
+              bin_path = find_binary("ConfigBox")
+              dst = os.path.join(out_dir, "ConfigBox-linux-x64")
+              shutil.copy2(bin_path, dst)
+              os.chmod(dst, os.stat(dst).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+              size_mb = os.path.getsize(dst) / (1024 * 1024)
+              print(f"Collected standalone Linux binary: {dst} ({size_mb:.2f} MB)")
 
       - name: Upload desktop build artifacts
         uses: actions/upload-artifact@v4
@@ -252,20 +264,20 @@ jobs:
           name: ConfigBox Desktop ${{ github.ref_name }}
           draft: false
           prerelease: false
-          files: release-assets/*
+          files: |
+            release-assets/ConfigBox.exe
+            release-assets/ConfigBox-macos-arm64.app.tar.gz
+            release-assets/ConfigBox-macos-x64.app.tar.gz
+            release-assets/ConfigBox-linux-x64
           body: |
-            ## ConfigBox Desktop ${{ github.ref_name }}
+            ### 免安装单文件直开（推荐）
+            - **Windows (x64)**：直接下载 **[`ConfigBox.exe`](https://github.com/yellowdking/ConfigBox-Desktop/releases/download/${{ github.ref_name }}/ConfigBox.exe)** 放到任意目录双击运行，自动在当前目录生成 `BoxConfig/` 配置文件夹（无需安装，拷走 `ConfigBox.exe` + `BoxConfig` 即完整迁移）
+            - **macOS**：`ConfigBox-macos-arm64.app.tar.gz`（Apple Silicon） / `ConfigBox-macos-x64.app.tar.gz`（Intel），解压双击 `ConfigBox.app` 运行，同级自动生成 `BoxConfig/`
+            - **Linux (x64)**：`ConfigBox-linux-x64` 单文件程序（`chmod +x` 直接运行，同级自动生成 `BoxConfig/`）
 
-            ### 核心特性
-            - **三栏零弹窗工作台**：左栏配置池与全局入口、中栏高密度节点表格与策略组双栏穿梭框、右栏实时 YAML 与变更对比（Diff），支持全局 `Ctrl+Z` / `Ctrl+Y` 撤销重做与 `Ctrl+V` 智能粘贴导入。
-            - **配置池与全局节点池自由撮合**：跨配置去重汇总全局节点池，支持基底配置与多混入源的策略组、规则及 `rule-providers` 自动补全撮合，支持节点跨配置拖拽复制/移动与内联中转（`dialer-proxy`）绑定。
-            - **系统托盘固定端口与局域网扫码**：默认监听 `127.0.0.1:17890` 提供 `/sub/active.yaml` 固定激活订阅，支持开启局域网口令扫码共享。
-            - **Mihomo 无感热重载与纯净 DoH 转 IP**：自动识别本机 Mihomo 控制端毫秒级推送热重载；直连 DoH 解析真实 IP 并拦截 `198.18.0.0/15` Fake-IP，保留 TLS `sni` 与 WS `Host`。
-            - **绿色便携模式与同构备份**：同级目录存在 `data/` 时自动启用便携模式，支持 `.configbox` 跨端备份导出与恢复。
-
-            ### 下载说明
-            - **Windows (x64)**：`*-setup.exe` / `*.msi` 安装版，或 `ConfigBox-Desktop-windows-x64-portable.zip` 绿色便携版（解压即用）
-            - **macOS**：`*_aarch64.dmg`（Apple Silicon） / `*_x64.dmg`（Intel）
-            - **Linux (x64)**：`*.deb` / `*.AppImage`
+            ### ${{ github.ref_name }} 更新摘要
+            - **单文件免安装架构**：移除安装向导包，直接提供单文件直开版 `ConfigBox.exe`
+            - **默认同级 `BoxConfig` 配置目录**：启动自动在程序所在目录生成 `BoxConfig/` 保存全部配置与运行文件
+            - **快捷打开目录**：基础设置新增 `BoxConfig` 目录显示与「打开目录」按钮
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,121 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-app: #F1F5F9;
+  --bg-panel: #FFFFFF;
+  --bg-elevated: #F8FAFC;
+  --bg-hover: #F1F5F9;
+  --bg-active: #EFF6FF;
+  --border-subtle: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --accent: #2563EB;
+  --accent-soft: #DBEAFE;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-app: #0B0F17;
+  --bg-panel: #111827;
+  --bg-elevated: #161F30;
+  --bg-hover: #1E293B;
+  --bg-active: #172554;
+  --border-subtle: #1E293B;
+  --border-strong: #334155;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --accent: #3B82F6;
+  --accent-soft: #1E3A8A;
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family:
+      'Inter',
+      'MiSans',
+      'PingFang SC',
+      'Segoe UI Variable Text',
+      'Segoe UI',
+      'Microsoft YaHei UI',
+      system-ui,
+      -apple-system,
+      sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    letter-spacing: 0;
+    -webkit-font-smoothing: auto;
+    -moz-osx-font-smoothing: auto;
+    text-rendering: optimizeLegibility;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family:
+      'JetBrains Mono',
+      'Cascadia Mono',
+      Consolas,
+      'SFMono-Regular',
+      ui-monospace,
+      monospace;
+    font-variant-ligatures: none;
+    -webkit-font-smoothing: auto;
+  }
+
+  input,
+  textarea,
+  select {
+    user-select: text;
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp 6px desktop scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.42);
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.72);
+}
+
+.dark *::-webkit-scrollbar-thumb {
+  background-color: rgba(71, 85, 105, 0.65);
+}
+
+.dark *::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.9);
+}

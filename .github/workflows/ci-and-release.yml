@@ -1,0 +1,271 @@
+name: CI & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify (TS + Rust Tests)
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux Tauri v2 system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils
+          sudo apt-get install -y libayatana-appindicator3-dev || sudo apt-get install -y libappindicator3-dev
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install frontend dependencies & verify TypeScript + Vite build
+        run: |
+          npm install
+          npx tsc --noEmit
+          npm run build
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Run Rust unit tests & cargo check
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml
+          cargo check --manifest-path src-tauri/Cargo.toml
+
+      - name: Compute build matrix
+        id: set-matrix
+        shell: python
+        run: |
+          import json, os
+          ref = os.environ.get("GITHUB_REF", "")
+          win = {
+              "name": "windows-x64",
+              "os": "windows-latest",
+              "target": "x86_64-pc-windows-msvc",
+              "tauri_args": "--target x86_64-pc-windows-msvc",
+          }
+          if ref.startswith("refs/tags/v"):
+              items = [
+                  win,
+                  {
+                      "name": "macos-arm64",
+                      "os": "macos-latest",
+                      "target": "aarch64-apple-darwin",
+                      "tauri_args": "--target aarch64-apple-darwin",
+                  },
+                  {
+                      "name": "macos-x64",
+                      "os": "macos-latest",
+                      "target": "x86_64-apple-darwin",
+                      "tauri_args": "--target x86_64-apple-darwin",
+                  },
+                  {
+                      "name": "linux-x64",
+                      "os": "ubuntu-22.04",
+                      "target": "x86_64-unknown-linux-gnu",
+                      "tauri_args": "--target x86_64-unknown-linux-gnu --bundles deb,appimage",
+                  },
+              ]
+          else:
+              items = [win]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"matrix={json.dumps({'include': items})}\n")
+
+  build-desktop:
+    name: Build (${{ matrix.name }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.verify.outputs.matrix) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Ubuntu Tauri dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils
+          sudo apt-get install -y libayatana-appindicator3-dev || sudo apt-get install -y libappindicator3-dev
+          sudo apt-get install -y libfuse2 || sudo apt-get install -y libfuse2t64 || true
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          key: ${{ matrix.name }}
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Build Tauri desktop application
+        env:
+          CI: "true"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npm run tauri -- build ${{ matrix.tauri_args }}
+
+      - name: Collect installers & assemble Windows portable package
+        shell: python
+        env:
+          MATRIX_NAME: ${{ matrix.name }}
+          RUST_TARGET: ${{ matrix.target }}
+        run: |
+          import glob, os, shutil, zipfile
+
+          name = os.environ["MATRIX_NAME"]
+          target = os.environ["RUST_TARGET"]
+          rel_dir = os.path.join("src-tauri", "target", target, "release")
+          bundle_dir = os.path.join(rel_dir, "bundle")
+          out_dir = "dist-assets"
+          os.makedirs(out_dir, exist_ok=True)
+
+          if name == "windows-x64":
+              exes = [
+                  p for p in glob.glob(os.path.join(rel_dir, "*.exe"))
+                  if not os.path.basename(p).lower().startswith("build-script")
+              ]
+              if not exes:
+                  raise RuntimeError(f"No compiled .exe found in {rel_dir}")
+              exes.sort(key=lambda p: os.path.getsize(p), reverse=True)
+              main_exe = exes[0]
+
+              portable_zip = os.path.join(out_dir, "ConfigBox-Desktop-windows-x64-portable.zip")
+              with zipfile.ZipFile(portable_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                  zf.write(main_exe, arcname="ConfigBox.exe")
+                  dir_info = zipfile.ZipInfo("data/")
+                  dir_info.external_attr = 0o40755 << 16 | 0x10
+                  zf.writestr(dir_info, b"")
+                  zf.writestr("data/.portable", b"")
+
+              for pattern in ("nsis/*.exe", "msi/*.msi"):
+                  for path in glob.glob(os.path.join(bundle_dir, pattern)):
+                      shutil.copy2(path, os.path.join(out_dir, os.path.basename(path)))
+
+              collected = os.listdir(out_dir)
+              print("Collected Windows assets:", collected)
+              if not any(f.endswith((".exe", ".msi")) for f in collected):
+                  raise RuntimeError("Missing Windows installer (.exe/.msi) in bundle output")
+
+          elif name.startswith("macos-"):
+              arch_tag = "aarch64" if "arm64" in name else "x64"
+              dmgs = glob.glob(os.path.join(bundle_dir, "dmg", "*.dmg"))
+              if not dmgs:
+                  raise RuntimeError(f"No .dmg found in {bundle_dir}/dmg")
+              for path in dmgs:
+                  base = os.path.basename(path)
+                  if arch_tag not in base and "aarch64" not in base and "x64" not in base and "x86_64" not in base:
+                      stem, ext = os.path.splitext(base)
+                      base = f"{stem}_{arch_tag}{ext}"
+                  shutil.copy2(path, os.path.join(out_dir, base))
+              print("Collected macOS assets:", os.listdir(out_dir))
+
+          elif name == "linux-x64":
+              for pattern in ("deb/*.deb", "appimage/*.AppImage"):
+                  for path in glob.glob(os.path.join(bundle_dir, pattern)):
+                      shutil.copy2(path, os.path.join(out_dir, os.path.basename(path)))
+              collected = os.listdir(out_dir)
+              print("Collected Linux assets:", collected)
+              if not any(f.endswith(".deb") for f in collected) or not any(f.endswith(".AppImage") for f in collected):
+                  raise RuntimeError(f"Expected both .deb and .AppImage, got: {collected}")
+
+      - name: Upload desktop build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.name }}
+          path: dist-assets/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - verify
+      - build-desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Create official GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ConfigBox Desktop ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          files: release-assets/*
+          body: |
+            ## ConfigBox Desktop ${{ github.ref_name }}
+
+            ### 核心特性
+            - **三栏零弹窗工作台**：左栏配置池与全局入口、中栏高密度节点表格与策略组双栏穿梭框、右栏实时 YAML 与变更对比（Diff），支持全局 `Ctrl+Z` / `Ctrl+Y` 撤销重做与 `Ctrl+V` 智能粘贴导入。
+            - **配置池与全局节点池自由撮合**：跨配置去重汇总全局节点池，支持基底配置与多混入源的策略组、规则及 `rule-providers` 自动补全撮合，支持节点跨配置拖拽复制/移动与内联中转（`dialer-proxy`）绑定。
+            - **系统托盘固定端口与局域网扫码**：默认监听 `127.0.0.1:17890` 提供 `/sub/active.yaml` 固定激活订阅，支持开启局域网口令扫码共享。
+            - **Mihomo 无感热重载与纯净 DoH 转 IP**：自动识别本机 Mihomo 控制端毫秒级推送热重载；直连 DoH 解析真实 IP 并拦截 `198.18.0.0/15` Fake-IP，保留 TLS `sni` 与 WS `Host`。
+            - **绿色便携模式与同构备份**：同级目录存在 `data/` 时自动启用便携模式，支持 `.configbox` 跨端备份导出与恢复。
+
+            ### 下载说明
+            - **Windows (x64)**：`*-setup.exe` / `*.msi` 安装版，或 `ConfigBox-Desktop-windows-x64-portable.zip` 绿色便携版（解压即用）
+            - **macOS**：`*_aarch64.dmg`（Apple Silicon） / `*_x64.dmg`（Intel）
+            - **Linux (x64)**：`*.deb` / `*.AppImage`
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

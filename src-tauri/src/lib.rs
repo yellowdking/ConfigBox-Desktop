@@ -1,5 +1,4 @@
 pub mod engine;
-pub mod mihomo;
 pub mod models;
 pub mod network;
 pub mod storage;
@@ -12,12 +11,11 @@ use crate::models::{
     ProxyGroupEntry, ProxyNode, SplitProfile,
 };
 use crate::storage::StorageManager;
-use crate::sub_server::{
-    ResolvedSubscription, SubAuthPolicy, SubServerController, SubscriptionProvider,
-};
+use crate::sub_server::{ResolvedSubscription, SubServerController, SubscriptionProvider};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tauri::{
@@ -39,23 +37,21 @@ pub struct ComposeDonorInput {
     pub selected_rule_ids: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SmartPasteResponse {
-    pub snapshot: PoolSnapshot,
-    pub message: String,
-}
-
 pub struct AppRuntime {
     storage: Mutex<StorageManager>,
     sub_server: SubServerController,
+}
+
+impl Default for AppRuntime {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AppRuntime {
     pub fn new() -> Self {
         let storage = StorageManager::new();
         let mut settings = storage.load_settings();
-        // Seed a clean starter profile on very first launch if profiles/ is empty
         let existing = storage.list_profiles();
         if existing.is_empty() {
             let starter = engine::create_blank_profile("默认配置", true);
@@ -79,25 +75,11 @@ impl AppRuntime {
         }
     }
 
-    pub fn is_portable(&self) -> bool {
-        self.storage
-            .lock()
-            .map(|s| s.is_portable())
-            .unwrap_or(false)
-    }
-
     pub fn data_dir_path(&self) -> std::path::PathBuf {
         self.storage
             .lock()
             .map(|s| s.data_root().to_path_buf())
             .unwrap_or_else(|_| std::path::PathBuf::from("./BoxConfig"))
-    }
-
-    pub fn data_dir_string(&self) -> String {
-        self.storage
-            .lock()
-            .map(|s| s.data_dir_string())
-            .unwrap_or_else(|_| "./BoxConfig".to_string())
     }
 
     pub fn settings_snapshot(&self) -> DesktopSettings {
@@ -107,15 +89,8 @@ impl AppRuntime {
             .unwrap_or_default()
     }
 
-    pub fn runtime_yaml_path(&self) -> std::path::PathBuf {
-        self.storage
-            .lock()
-            .map(|s| s.runtime_yaml_path())
-            .unwrap_or_else(|_| std::path::PathBuf::from("./BoxConfig/runtime/active.yaml"))
-    }
-
     pub fn build_snapshot(&self) -> Result<PoolSnapshot, String> {
-        let mut guard = self
+        let guard = self
             .storage
             .lock()
             .map_err(|_| "存储状态锁异常".to_string())?;
@@ -124,7 +99,10 @@ impl AppRuntime {
         let runtime_yaml_path = guard.runtime_yaml_path();
         let mut settings = guard.load_settings();
         let all_profiles = guard.load_all_profiles();
-        let profiles = all_profiles.iter().map(|p| p.meta.clone()).collect::<Vec<_>>();
+        let profiles = all_profiles
+            .iter()
+            .map(|p| p.meta.clone())
+            .collect::<Vec<_>>();
         let global_node_pool = engine::build_global_node_pool(&all_profiles);
 
         let mut active_profile = if !settings.active_profile_id.is_empty() {
@@ -152,13 +130,6 @@ impl AppRuntime {
             .map(engine::compile_config)
             .unwrap_or_default();
 
-        let (previous_yaml, can_undo, can_redo) = if let Some(ref active) = active_profile {
-            guard.ensure_history(&active.meta.id, &compiled_yaml);
-            guard.history_flags(&active.meta.id, &compiled_yaml)
-        } else {
-            (String::new(), false, false)
-        };
-
         drop(guard);
 
         if !compiled_yaml.is_empty()
@@ -168,8 +139,12 @@ impl AppRuntime {
             let _ = crate::storage::write_text_atomic(&runtime_yaml_path, &compiled_yaml);
         }
 
-        let lan_ips = network::list_lan_ips();
         let sub_server_running = self.sub_server.is_running();
+        let sub_port = if sub_server_running {
+            self.sub_server.bound_port()
+        } else {
+            settings.sub_port
+        };
 
         Ok(PoolSnapshot {
             profiles,
@@ -177,57 +152,15 @@ impl AppRuntime {
             global_node_pool,
             active_profile,
             compiled_yaml,
-            previous_yaml,
             settings,
             sub_server_running,
-            lan_ips,
-            can_undo,
-            can_redo,
+            sub_port,
             data_dir,
         })
-    }
-
-    pub async fn maybe_auto_reload_mihomo(&self) {
-        let (auto_reload, api_url, secret, yaml_opt, runtime_path) = {
-            let Ok(guard) = self.storage.lock() else {
-                return;
-            };
-            let settings = guard.load_settings();
-            if !settings.auto_reload_mihomo || settings.mihomo_api_url.trim().is_empty() {
-                return;
-            }
-            let active = if !settings.active_profile_id.is_empty() {
-                guard.load_profile(&settings.active_profile_id)
-            } else {
-                guard.load_all_profiles().into_iter().next()
-            };
-            let yaml = active.as_ref().map(engine::compile_config);
-            (
-                settings.auto_reload_mihomo,
-                settings.mihomo_api_url,
-                settings.mihomo_secret,
-                yaml,
-                guard.runtime_yaml_path(),
-            )
-        };
-
-        if auto_reload {
-            if let Some(yaml) = yaml_opt {
-                let _ = mihomo::reload_mihomo(&api_url, &secret, &yaml, &runtime_path).await;
-            }
-        }
     }
 }
 
 impl SubscriptionProvider for AppRuntime {
-    fn auth_policy(&self) -> SubAuthPolicy {
-        let settings = self.settings_snapshot();
-        SubAuthPolicy {
-            lan_share: settings.lan_share,
-            lan_token: settings.lan_token,
-        }
-    }
-
     fn resolve_active(&self) -> Option<ResolvedSubscription> {
         let guard = self.storage.lock().ok()?;
         let settings = guard.load_settings();
@@ -288,11 +221,36 @@ fn short_id() -> String {
     Uuid::new_v4().simple().to_string()[..8].to_string()
 }
 
-fn generate_lan_token() -> String {
-    Uuid::new_v4().simple().to_string()[..12].to_string()
+pub fn encode_uri_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() + 16);
+    for byte in input.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => {
+                use std::fmt::Write as _;
+                let _ = write!(out, "%{byte:02X}");
+            }
+        }
+    }
+    out
 }
 
-fn get_or_create_active_locked(guard: &mut StorageManager) -> Result<SplitProfile, String> {
+pub fn build_clash_import_scheme_url(sub_url: &str) -> Result<String, String> {
+    let trimmed = sub_url.trim();
+    if trimmed.is_empty() {
+        return Err("订阅链接为空".to_string());
+    }
+    let parsed = url::Url::parse(trimmed).map_err(|_| "无效的订阅链接".to_string())?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("订阅链接必须以 http:// 或 https:// 开头".to_string());
+    }
+    let encoded = encode_uri_component(trimmed);
+    Ok(format!("clash://install-config?url={encoded}"))
+}
+
+fn get_or_create_active_locked(guard: &StorageManager) -> Result<SplitProfile, String> {
     let mut settings = guard.load_settings();
     if !settings.active_profile_id.is_empty() {
         if let Some(p) = guard.load_profile(&settings.active_profile_id) {
@@ -311,7 +269,10 @@ fn get_or_create_active_locked(guard: &mut StorageManager) -> Result<SplitProfil
     Ok(saved)
 }
 
-fn remove_member_from_groups(groups: &[ProxyGroupEntry], removed_name: &str) -> Vec<ProxyGroupEntry> {
+fn remove_member_from_groups(
+    groups: &[ProxyGroupEntry],
+    removed_name: &str,
+) -> Vec<ProxyGroupEntry> {
     groups
         .iter()
         .map(|g| {
@@ -397,44 +358,73 @@ fn copy_text_to_os_clipboard(text: &str) {
     }
 }
 
-fn is_single_http_subscription_url(text: &str) -> bool {
-    let trimmed = text.trim();
-    if trimmed.contains('\n') || trimmed.contains('\r') || trimmed.contains(' ') {
-        return false;
-    }
-    if trimmed.starts_with("https://") {
-        return true;
-    }
-    if trimmed.starts_with("http://") {
-        if let Ok(parsed) = url::Url::parse(trimmed) {
-            // Distinguish HTTP subscription URL from `http://user:pass@host:port#node`
-            if !parsed.username().is_empty() || parsed.password().is_some() {
-                return false;
-            }
-            return parsed.path().len() > 1 || parsed.query().is_some();
-        }
-    }
-    false
-}
+fn open_directory_in_os(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("创建配置目录失败: {e}"))?;
+    let clean_dir = std::fs::canonicalize(dir)
+        .map(crate::storage::strip_windows_verbatim)
+        .unwrap_or_else(|_| crate::storage::strip_windows_verbatim(dir.to_path_buf()));
 
-fn looks_like_full_clash_config(text: &str) -> bool {
-    let has_groups = text.contains("\nproxy-groups:") || text.starts_with("proxy-groups:");
-    let has_rules = text.contains("\nrules:") || text.starts_with("rules:");
-    let has_providers = text.contains("\nrule-providers:") || text.starts_with("rule-providers:");
-    has_groups || has_rules || has_providers
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        Command::new("explorer")
+            .arg(&clean_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("打开配置目录失败: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&clean_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("打开配置目录失败: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        Command::new("xdg-open")
+            .arg(&clean_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("打开配置目录失败: {e}"))?;
+        return Ok(());
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    {
+        let _ = clean_dir;
+        Err("当前系统不支持自动打开目录".to_string())
+    }
 }
 
 // ============================================================================
-// Tauri v2 IPC Commands (34 exact handlers)
+// Tauri v2 IPC Commands (25 clean handlers matching Android ConfigBox + Clash sync)
 // ============================================================================
 
 #[tauri::command]
 async fn get_snapshot(state: State<'_, Arc<AppRuntime>>) -> Result<PoolSnapshot, String> {
     let settings = state.settings_snapshot();
-    let _ = state
-        .sub_server
-        .restart_or_ensure(settings.sub_port, settings.lan_share, state.inner().clone())
-        .await;
+    if settings.sub_running {
+        let _ = state
+            .sub_server
+            .start_or_restart(settings.sub_port, state.inner().clone())
+            .await;
+    } else if state.sub_server.is_running() {
+        state.sub_server.stop().await;
+    }
     state.build_snapshot()
 }
 
@@ -455,7 +445,6 @@ async fn select_profile(
         settings.active_profile_id = profile_id;
         guard.save_settings(&settings)?;
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -471,20 +460,16 @@ async fn create_blank_profile(
         name.trim()
     };
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         let blank = engine::create_blank_profile(clean_name, with_starter.unwrap_or(true));
         let saved = guard.save_profile(&blank)?;
-        let compiled = engine::compile_config(&saved);
-        guard.ensure_history(&saved.meta.id, &compiled);
-
         let mut settings = guard.load_settings();
         settings.active_profile_id = saved.meta.id;
         guard.save_settings(&settings)?;
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -501,19 +486,15 @@ async fn import_yaml(
     };
     let split = engine::split_config(&raw_yaml, clean_name, "")?;
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         let saved = guard.save_profile(&split)?;
-        let compiled = engine::compile_config(&saved);
-        guard.ensure_history(&saved.meta.id, &compiled);
-
         let mut settings = guard.load_settings();
         settings.active_profile_id = saved.meta.id;
         guard.save_settings(&settings)?;
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -544,131 +525,16 @@ async fn import_url(
     }
 
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         let saved = guard.save_profile(&split)?;
-        let compiled = engine::compile_config(&saved);
-        guard.ensure_history(&saved.meta.id, &compiled);
-
         let mut settings = guard.load_settings();
         settings.active_profile_id = saved.meta.id;
         guard.save_settings(&settings)?;
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
-}
-
-#[tauri::command]
-async fn smart_paste(
-    state: State<'_, Arc<AppRuntime>>,
-    text: String,
-) -> Result<SmartPasteResponse, String> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Err("粘贴内容为空".to_string());
-    }
-
-    // 1. Remote HTTP(S) subscription URL
-    if is_single_http_subscription_url(trimmed) {
-        let snap = import_url(state, trimmed.to_string(), None).await?;
-        let cnt = snap
-            .active_profile
-            .as_ref()
-            .map(|p| p.proxies.len())
-            .unwrap_or(0);
-        return Ok(SmartPasteResponse {
-            snapshot: snap,
-            message: format!("已拉取订阅（{cnt} 节点）"),
-        });
-    }
-
-    // 2. Full Clash configuration YAML -> new profile in Config Pool
-    if looks_like_full_clash_config(trimmed) {
-        if let Ok(split) = engine::split_config(trimmed, "粘贴配置", "") {
-            let node_cnt = split.proxies.len();
-            let group_cnt = split.proxy_groups.len();
-            {
-                let mut guard = state
-                    .storage
-                    .lock()
-                    .map_err(|_| "存储锁异常".to_string())?;
-                let saved = guard.save_profile(&split)?;
-                let compiled = engine::compile_config(&saved);
-                guard.ensure_history(&saved.meta.id, &compiled);
-                let mut settings = guard.load_settings();
-                settings.active_profile_id = saved.meta.id;
-                guard.save_settings(&settings)?;
-            }
-            state.maybe_auto_reload_mihomo().await;
-            let snapshot = state.build_snapshot()?;
-            return Ok(SmartPasteResponse {
-                snapshot,
-                message: format!("已导入配置（{node_cnt} 节点 · {group_cnt} 策略组）"),
-            });
-        }
-    }
-
-    // 3. Proxy URI list or Base64 subscription block -> add Custom nodes to active profile
-    let mut parsed_nodes: Vec<ProxyNode> = Vec::new();
-    if uri_parser::looks_like_uri_list(trimmed) {
-        let (mut list, _) = uri_parser::parse_batch_lenient(trimmed);
-        for n in &mut list {
-            n.source = NodeSource::Custom;
-        }
-        parsed_nodes = list;
-    } else if let Some(decoded) = uri_parser::try_decode_base64_subscription(trimmed) {
-        let (mut list, _) = uri_parser::parse_batch_lenient(&decoded);
-        for n in &mut list {
-            n.source = NodeSource::Custom;
-        }
-        parsed_nodes = list;
-    }
-
-    // 4. Lenient YAML node list / single node snippet
-    if parsed_nodes.is_empty() {
-        if let Ok(yaml_nodes) = engine::parse_nodes_from_yaml(trimmed, NodeSource::Custom, None) {
-            parsed_nodes = yaml_nodes;
-        }
-    }
-
-    if !parsed_nodes.is_empty() {
-        let added_count = parsed_nodes.len();
-        {
-            let mut guard = state
-                .storage
-                .lock()
-                .map_err(|_| "存储锁异常".to_string())?;
-            let before = get_or_create_active_locked(&mut guard)?;
-            let mut existing_names: HashSet<String> =
-                before.proxies.iter().map(|n| n.name.clone()).collect();
-
-            let mut deduped = Vec::with_capacity(parsed_nodes.len());
-            for mut candidate in parsed_nodes {
-                candidate.source = NodeSource::Custom;
-                let unique = engine::ensure_unique_node_name(&candidate, &existing_names);
-                existing_names.insert(unique.name.clone());
-                deduped.push(unique);
-            }
-
-            let mut updated = before.clone();
-            deduped.extend(updated.proxies);
-            updated.proxies = deduped;
-
-            let saved = guard.save_profile(&updated)?;
-            let after_compiled = engine::compile_config(&saved);
-            guard.record_mutation(&before, &after_compiled);
-        }
-        state.maybe_auto_reload_mihomo().await;
-        let snapshot = state.build_snapshot()?;
-        return Ok(SmartPasteResponse {
-            snapshot,
-            message: format!("已添加 {added_count} 个节点"),
-        });
-    }
-
-    Err("未识别到有效的节点链接或 YAML 配置".to_string())
 }
 
 #[tauri::command]
@@ -703,54 +569,12 @@ async fn rename_profile(
 }
 
 #[tauri::command]
-async fn duplicate_profile(
-    state: State<'_, Arc<AppRuntime>>,
-    profile_id: String,
-) -> Result<PoolSnapshot, String> {
-    {
-        let mut guard = state
-            .storage
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let mut copy = guard
-            .load_profile(&profile_id)
-            .ok_or_else(|| "未找到要复制的配置".to_string())?;
-
-        let now = storage::now_millis();
-        copy.meta.id = short_id();
-        copy.meta.name = format!("{} 副本", copy.meta.name);
-        copy.meta.alias.clear();
-        copy.meta.created_at = now;
-        copy.meta.updated_at = now;
-        for node in &mut copy.proxies {
-            node.id = short_id();
-        }
-        for group in &mut copy.proxy_groups {
-            group.id = short_id();
-        }
-        for rule in &mut copy.rules {
-            rule.id = short_id();
-        }
-
-        let saved = guard.save_profile(&copy)?;
-        let compiled = engine::compile_config(&saved);
-        guard.ensure_history(&saved.meta.id, &compiled);
-
-        let mut settings = guard.load_settings();
-        settings.active_profile_id = saved.meta.id;
-        guard.save_settings(&settings)?;
-    }
-    state.maybe_auto_reload_mihomo().await;
-    state.build_snapshot()
-}
-
-#[tauri::command]
 async fn delete_profile(
     state: State<'_, Arc<AppRuntime>>,
     profile_id: String,
 ) -> Result<PoolSnapshot, String> {
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
@@ -766,7 +590,6 @@ async fn delete_profile(
             guard.save_settings(&settings)?;
         }
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -797,15 +620,12 @@ async fn refresh_profile_subscription(
     }
 
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let saved = guard.save_profile(&refreshed)?;
-        let after_compiled = engine::compile_config(&saved);
-        guard.record_mutation(&target, &after_compiled);
+        guard.save_profile(&refreshed)?;
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -821,7 +641,7 @@ async fn compose_profile(
     auto_populate_groups: Vec<String>,
 ) -> Result<PoolSnapshot, String> {
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
@@ -883,15 +703,11 @@ async fn compose_profile(
         );
 
         let saved = guard.save_profile(&composed)?;
-        let compiled = engine::compile_config(&saved);
-        guard.ensure_history(&saved.meta.id, &compiled);
-
         let mut settings = guard.load_settings();
         settings.active_profile_id = saved.meta.id;
         guard.save_settings(&settings)?;
     }
 
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -907,11 +723,11 @@ async fn mixin_from_donor(
         return state.build_snapshot();
     }
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let active = get_or_create_active_locked(&mut guard)?;
+        let active = get_or_create_active_locked(&guard)?;
         if active.meta.id == donor_profile_id {
             return Err("来源配置不能与当前配置相同".to_string());
         }
@@ -924,11 +740,8 @@ async fn mixin_from_donor(
 
         let (updated, _, _, _) =
             engine::mixin_from_donor(&active, &donor, &g_set, &r_set, populate_nodes);
-        let saved = guard.save_profile(&updated)?;
-        let after_compiled = engine::compile_config(&saved);
-        guard.record_mutation(&active, &after_compiled);
+        guard.save_profile(&updated)?;
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -938,7 +751,7 @@ async fn sync_profile_from_pool(
     profile_id: Option<String>,
 ) -> Result<PoolSnapshot, String> {
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
@@ -956,11 +769,8 @@ async fn sync_profile_from_pool(
 
         let pool = engine::build_global_node_pool(&all);
         let (synced, _) = engine::sync_nodes_from_pool(&target, &pool);
-        let saved = guard.save_profile(&synced)?;
-        let after_compiled = engine::compile_config(&saved);
-        guard.record_mutation(&target, &after_compiled);
+        guard.save_profile(&synced)?;
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -972,27 +782,17 @@ async fn save_active_profile(
 ) -> Result<PoolSnapshot, String> {
     let _ = description;
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let before = guard.load_profile(&profile.meta.id);
         let saved = guard.save_profile(&profile)?;
-        let after_compiled = engine::compile_config(&saved);
-
-        if let Some(prev) = before {
-            guard.record_mutation(&prev, &after_compiled);
-        } else {
-            guard.ensure_history(&saved.meta.id, &after_compiled);
-        }
-
         let mut settings = guard.load_settings();
         if settings.active_profile_id != saved.meta.id {
             settings.active_profile_id = saved.meta.id;
             guard.save_settings(&settings)?;
         }
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -1007,7 +807,7 @@ async fn add_nodes_from_pool(
         return state.build_snapshot();
     }
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
@@ -1029,10 +829,10 @@ async fn add_nodes_from_pool(
                 .load_profile(target_profile_id.trim())
                 .ok_or_else(|| "目标配置不存在".to_string())?
         } else {
-            get_or_create_active_locked(&mut guard)?
+            get_or_create_active_locked(&guard)?
         };
 
-        let mut current = before.clone();
+        let mut current = before;
         for entry in picked.into_iter().rev() {
             let mut node_with_origin = entry.node;
             node_with_origin.origin_profile_id = Some(entry.origin_profile_id);
@@ -1042,11 +842,8 @@ async fn add_nodes_from_pool(
             current = next_prof;
         }
 
-        let saved = guard.save_profile(&current)?;
-        let after_compiled = engine::compile_config(&saved);
-        guard.record_mutation(&before, &after_compiled);
+        guard.save_profile(&current)?;
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -1062,11 +859,11 @@ async fn transfer_nodes(
         return state.build_snapshot();
     }
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let active_before = get_or_create_active_locked(&mut guard)?;
+        let active_before = get_or_create_active_locked(&guard)?;
         if active_before.meta.id == target_profile_id {
             return Err("目标配置不能与当前配置相同".to_string());
         }
@@ -1086,7 +883,7 @@ async fn transfer_nodes(
             return Err("未选中有效节点".to_string());
         }
 
-        let mut updated_target = target_before.clone();
+        let mut updated_target = target_before;
         for mut node in selected.iter().rev().cloned() {
             if node.origin_profile_id.is_none() {
                 node.origin_profile_id = Some(active_before.meta.id.clone());
@@ -1096,9 +893,7 @@ async fn transfer_nodes(
                 engine::copy_node_to_profile(&updated_target, &node, &target_groups);
             updated_target = next_t;
         }
-        let saved_target = guard.save_profile(&updated_target)?;
-        let target_compiled = engine::compile_config(&saved_target);
-        guard.record_mutation(&target_before, &target_compiled);
+        guard.save_profile(&updated_target)?;
 
         if move_nodes {
             let removed_names: HashSet<String> =
@@ -1132,17 +927,14 @@ async fn transfer_nodes(
                     .count();
             }
 
-            let mut next_active = active_before.clone();
+            let mut next_active = active_before;
             next_active.proxies = remaining_proxies;
             next_active.proxy_groups = cleaned_groups;
             next_active.node_subscriptions = updated_subs;
 
-            let saved_active = guard.save_profile(&next_active)?;
-            let active_compiled = engine::compile_config(&saved_active);
-            guard.record_mutation(&active_before, &active_compiled);
+            guard.save_profile(&next_active)?;
         }
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -1172,11 +964,11 @@ async fn upsert_node_subscription(
     };
 
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let before = get_or_create_active_locked(&mut guard)?;
+        let before = get_or_create_active_locked(&guard)?;
 
         let updated = if let Some((raw_content, userinfo_opt)) = fetched {
             if let Some(ui) = userinfo_opt {
@@ -1192,7 +984,7 @@ async fn upsert_node_subscription(
             }
             applied
         } else {
-            let mut copy = before.clone();
+            let mut copy = before;
             if let Some(existing) = copy.node_subscriptions.iter_mut().find(|s| s.id == sub.id) {
                 *existing = sub;
             } else {
@@ -1201,12 +993,9 @@ async fn upsert_node_subscription(
             copy
         };
 
-        let saved = guard.save_profile(&updated)?;
-        let after_compiled = engine::compile_config(&saved);
-        guard.record_mutation(&before, &after_compiled);
+        guard.save_profile(&updated)?;
     }
 
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -1216,11 +1005,11 @@ async fn refresh_node_subscription(
     sub_id: String,
 ) -> Result<PoolSnapshot, String> {
     let (before, mut sub) = {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let active = get_or_create_active_locked(&mut guard)?;
+        let active = get_or_create_active_locked(&guard)?;
         if let Some(found) = active
             .node_subscriptions
             .iter()
@@ -1253,15 +1042,12 @@ async fn refresh_node_subscription(
     }
 
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let saved = guard.save_profile(&updated)?;
-        let after_compiled = engine::compile_config(&saved);
-        guard.record_mutation(&before, &after_compiled);
+        guard.save_profile(&updated)?;
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -1270,11 +1056,11 @@ async fn refresh_all_node_subscriptions(
     state: State<'_, Arc<AppRuntime>>,
 ) -> Result<PoolSnapshot, String> {
     let before = {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        get_or_create_active_locked(&mut guard)?
+        get_or_create_active_locked(&guard)?
     };
 
     if before.node_subscriptions.is_empty() {
@@ -1285,7 +1071,7 @@ async fn refresh_all_node_subscriptions(
     }
 
     let mut current = before.clone();
-    for mut sub in before.node_subscriptions.clone() {
+    for mut sub in before.node_subscriptions {
         if let Ok((raw_content, userinfo_opt)) = network::fetch_subscription(&sub.url).await {
             if let Some(ui) = userinfo_opt {
                 sub.userinfo = ui;
@@ -1305,15 +1091,12 @@ async fn refresh_all_node_subscriptions(
     }
 
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let saved = guard.save_profile(&current)?;
-        let after_compiled = engine::compile_config(&saved);
-        guard.record_mutation(&before, &after_compiled);
+        guard.save_profile(&current)?;
     }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -1324,97 +1107,39 @@ async fn delete_node_subscription(
     remove_nodes: bool,
 ) -> Result<PoolSnapshot, String> {
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let before = get_or_create_active_locked(&mut guard)?;
+        let before = get_or_create_active_locked(&guard)?;
         let updated = engine::remove_node_subscription(&before, &sub_id, remove_nodes);
-        let saved = guard.save_profile(&updated)?;
-        let after_compiled = engine::compile_config(&saved);
-        guard.record_mutation(&before, &after_compiled);
+        guard.save_profile(&updated)?;
     }
-    state.maybe_auto_reload_mihomo().await;
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn undo_action(state: State<'_, Arc<AppRuntime>>) -> Result<PoolSnapshot, String> {
-    {
-        let mut guard = state
-            .storage
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let active = get_or_create_active_locked(&mut guard)?;
-        guard.undo(&active)?;
-    }
-    state.maybe_auto_reload_mihomo().await;
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn redo_action(state: State<'_, Arc<AppRuntime>>) -> Result<PoolSnapshot, String> {
-    {
-        let mut guard = state
-            .storage
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let active = get_or_create_active_locked(&mut guard)?;
-        guard.redo(&active)?;
-    }
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
 #[tauri::command]
 async fn test_nodes_latency(
-    state: State<'_, Arc<AppRuntime>>,
     nodes: Vec<ProxyNode>,
 ) -> Result<HashMap<String, Option<u64>>, String> {
     if nodes.is_empty() {
         return Ok(HashMap::new());
     }
 
-    let settings = state.settings_snapshot();
-    let api_url = settings.mihomo_api_url.clone();
-    let secret = settings.mihomo_secret.clone();
-    let doh_url = settings.doh_url.clone();
-
-    let mihomo_online = if !api_url.trim().is_empty() {
-        mihomo::probe_mihomo_reachable(&api_url, &secret).await
-    } else {
-        false
-    };
-
     let sem = Arc::new(Semaphore::new(32));
     let mut join_set = JoinSet::new();
 
     for node in nodes {
         let sem_clone = sem.clone();
-        let api_c = api_url.clone();
-        let sec_c = secret.clone();
-        let doh_c = doh_url.clone();
-
         join_set.spawn(async move {
             let _permit = sem_clone.acquire_owned().await.ok();
-            let has_relay = node
-                .dialer_proxy
-                .as_deref()
-                .map(|s| !s.trim().is_empty())
-                .unwrap_or(false);
-
-            if mihomo_online {
-                if let Ok(ms) = mihomo::test_mihomo_delay(&api_c, &sec_c, &node.name).await {
-                    return (node.id, Some(ms));
-                }
-                // If node uses 2-hop relay and failed via Mihomo, only fallback to TCP if not mounted
-                if has_relay {
-                    let tcp = network::test_tcp_latency(&node.server, node.port, 3000, &doh_c).await;
-                    return (node.id, tcp);
-                }
-            }
-
-            let tcp = network::test_tcp_latency(&node.server, node.port, 3000, &doh_c).await;
+            let tcp = network::test_tcp_latency(
+                &node.server,
+                node.port,
+                3000,
+                network::DEFAULT_DOH_URL,
+            )
+            .await;
             (node.id, tcp)
         });
     }
@@ -1430,12 +1155,8 @@ async fn test_nodes_latency(
 }
 
 #[tauri::command]
-async fn resolve_domain_ips(
-    state: State<'_, Arc<AppRuntime>>,
-    domain: String,
-) -> Result<Vec<String>, String> {
-    let doh_url = state.settings_snapshot().doh_url;
-    network::resolve_domain_ips(&domain, &doh_url).await
+async fn resolve_domain_ips(domain: String) -> Result<Vec<String>, String> {
+    network::resolve_domain_ips(&domain, network::DEFAULT_DOH_URL).await
 }
 
 #[tauri::command]
@@ -1444,14 +1165,12 @@ async fn convert_nodes_domain_to_ip(
     node_ids: Vec<String>,
     chosen_ip: Option<String>,
 ) -> Result<PoolSnapshot, String> {
-    let (before, doh_url) = {
-        let mut guard = state
+    let before = {
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let active = get_or_create_active_locked(&mut guard)?;
-        let doh = guard.load_settings().doh_url;
-        (active, doh)
+        get_or_create_active_locked(&guard)?
     };
 
     let explicit_ip = chosen_ip
@@ -1485,7 +1204,10 @@ async fn convert_nodes_domain_to_ip(
     }
 
     let resolved_map: HashMap<String, String> = if let Some(ip_str) = explicit_ip {
-        target_ids.iter().map(|id| (id.clone(), ip_str.clone())).collect()
+        target_ids
+            .iter()
+            .map(|id| (id.clone(), ip_str.clone()))
+            .collect()
     } else {
         let unique_domains: HashSet<String> = before
             .proxies
@@ -1498,10 +1220,9 @@ async fn convert_nodes_domain_to_ip(
         let mut set = JoinSet::new();
         for dom in unique_domains {
             let sem_c = sem.clone();
-            let doh_c = doh_url.clone();
             set.spawn(async move {
                 let _permit = sem_c.acquire_owned().await.ok();
-                let ip = network::resolve_domain_ips(&dom, &doh_c)
+                let ip = network::resolve_domain_ips(&dom, network::DEFAULT_DOH_URL)
                     .await
                     .ok()
                     .and_then(|v| v.into_iter().next());
@@ -1543,16 +1264,13 @@ async fn convert_nodes_domain_to_ip(
         .collect();
 
     {
-        let mut guard = state
+        let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let saved = guard.save_profile(&updated)?;
-        let after_compiled = engine::compile_config(&saved);
-        guard.record_mutation(&before, &after_compiled);
+        guard.save_profile(&updated)?;
     }
 
-    state.maybe_auto_reload_mihomo().await;
     state.build_snapshot()
 }
 
@@ -1584,18 +1302,32 @@ async fn parse_raw_node_yaml(raw_yaml: String) -> Result<Vec<ProxyNode>, String>
 }
 
 #[tauri::command]
-async fn update_settings(
+async fn toggle_sub_server(
     state: State<'_, Arc<AppRuntime>>,
-    mut settings: DesktopSettings,
+    running: bool,
+    port: Option<u16>,
 ) -> Result<PoolSnapshot, String> {
+    let mut settings = state.settings_snapshot();
+    if let Some(p) = port {
+        if p == 0 {
+            return Err("订阅端口无效".to_string());
+        }
+        settings.sub_port = p;
+    }
     if settings.sub_port == 0 {
         settings.sub_port = 17890;
     }
-    if settings.lan_token.trim().is_empty() {
-        settings.lan_token = generate_lan_token();
-    }
-    if settings.doh_url.trim().is_empty() {
-        settings.doh_url = "https://223.5.5.5/resolve".to_string();
+
+    if running {
+        let bound = state
+            .sub_server
+            .start_or_restart(settings.sub_port, state.inner().clone())
+            .await?;
+        settings.sub_port = bound;
+        settings.sub_running = true;
+    } else {
+        state.sub_server.stop().await;
+        settings.sub_running = false;
     }
 
     {
@@ -1606,163 +1338,63 @@ async fn update_settings(
         guard.save_settings(&settings)?;
     }
 
-    state
-        .sub_server
-        .restart_or_ensure(settings.sub_port, settings.lan_share, state.inner().clone())
-        .await?;
-
     state.build_snapshot()
 }
 
 #[tauri::command]
-async fn reset_lan_token(state: State<'_, Arc<AppRuntime>>) -> Result<PoolSnapshot, String> {
-    {
-        let guard = state
-            .storage
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let mut settings = guard.load_settings();
-        settings.lan_token = generate_lan_token();
-        guard.save_settings(&settings)?;
-    }
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn detect_mihomo_controller(
-    state: State<'_, Arc<AppRuntime>>,
-) -> Result<PoolSnapshot, String> {
-    let info = mihomo::detect_mihomo_controller()
-        .await
-        .ok_or_else(|| "未探测到本机 Mihomo 控制器".to_string())?;
-
-    {
-        let guard = state
-            .storage
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let mut settings = guard.load_settings();
-        settings.mihomo_api_url = info.api_url;
-        settings.mihomo_secret = info.secret;
-        guard.save_settings(&settings)?;
-    }
-
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn reload_mihomo_config(state: State<'_, Arc<AppRuntime>>) -> Result<u64, String> {
-    let (api_url, secret, yaml_content, runtime_path) = {
-        let guard = state
-            .storage
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let settings = guard.load_settings();
-        if settings.mihomo_api_url.trim().is_empty() {
-            return Err("请先设置或自动探测 Mihomo 控制器地址".to_string());
-        }
-        let active = if !settings.active_profile_id.is_empty() {
-            guard
-                .load_profile(&settings.active_profile_id)
-                .or_else(|| guard.load_all_profiles().into_iter().next())
-        } else {
-            guard.load_all_profiles().into_iter().next()
-        }
-        .ok_or_else(|| "当前没有可推送的活动配置".to_string())?;
-
-        let compiled = engine::compile_config(&active);
-        (
-            settings.mihomo_api_url,
-            settings.mihomo_secret,
-            compiled,
-            guard.runtime_yaml_path(),
-        )
-    };
-
-    mihomo::reload_mihomo(&api_url, &secret, &yaml_content, &runtime_path).await
-}
-
-#[tauri::command]
-async fn export_backup_base64(state: State<'_, Arc<AppRuntime>>) -> Result<String, String> {
-    let guard = state
-        .storage
-        .lock()
-        .map_err(|_| "存储锁异常".to_string())?;
-    guard.export_backup_base64()
-}
-
-#[tauri::command]
-async fn import_backup_base64(
-    state: State<'_, Arc<AppRuntime>>,
-    data_b64: String,
-    merge: bool,
-) -> Result<PoolSnapshot, String> {
-    {
-        let mut guard = state
-            .storage
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        guard.import_backup_base64(&data_b64, merge)?;
-
-        let mut settings = guard.load_settings();
-        let metas = guard.list_profiles();
-        if !metas.iter().any(|m| m.id == settings.active_profile_id) {
-            settings.active_profile_id = metas
-                .first()
-                .map(|m| m.id.clone())
-                .unwrap_or_default();
-            guard.save_settings(&settings)?;
-        }
-    }
-    state.maybe_auto_reload_mihomo().await;
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn is_portable_mode(state: State<'_, Arc<AppRuntime>>) -> Result<bool, String> {
-    Ok(state.is_portable())
-}
-
-#[tauri::command]
-async fn open_data_dir(state: State<'_, Arc<AppRuntime>>) -> Result<(), String> {
-    let dir = state.data_dir_path();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建配置目录失败: {e}"))?;
-    let clean_dir = std::fs::canonicalize(&dir)
-        .map(crate::storage::strip_windows_verbatim)
-        .unwrap_or_else(|_| crate::storage::strip_windows_verbatim(dir));
+async fn open_clash_import(sub_url: String) -> Result<(), String> {
+    let scheme_url = build_clash_import_scheme_url(&sub_url)?;
 
     #[cfg(target_os = "windows")]
     {
-        Command::new("explorer")
-            .arg(&clean_dir)
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        Command::new("cmd")
+            .raw_arg(format!("/C start \"\" \"{scheme_url}\""))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map_err(|e| format!("打开配置目录失败: {e}"))?;
-        Ok(())
+            .map_err(|e| format!("调起 Clash 失败: {e}"))?;
+        return Ok(());
     }
 
     #[cfg(target_os = "macos")]
     {
         Command::new("open")
-            .arg(&clean_dir)
+            .arg(&scheme_url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("打开配置目录失败: {e}"))?;
-        Ok(())
+            .map_err(|e| format!("调起 Clash 失败: {e}"))?;
+        return Ok(());
     }
 
     #[cfg(target_os = "linux")]
     {
         Command::new("xdg-open")
-            .arg(&clean_dir)
+            .arg(&scheme_url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("打开配置目录失败: {e}"))?;
-        Ok(())
+            .map_err(|e| format!("调起 Clash 失败: {e}"))?;
+        return Ok(());
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
-        let _ = clean_dir;
-        Err("当前系统不支持自动打开目录".to_string())
+        let _ = scheme_url;
+        Err("当前系统不支持自动调起 Clash".to_string())
     }
+}
+
+#[tauri::command]
+async fn open_data_dir(state: State<'_, Arc<AppRuntime>>) -> Result<(), String> {
+    let dir = state.data_dir_path();
+    open_directory_in_os(&dir)
 }
 
 // ============================================================================
@@ -1777,13 +1409,19 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
-fn setup_system_tray(app: &tauri::App, runtime: Arc<AppRuntime>) -> Result<(), Box<dyn std::error::Error>> {
-    let show_item = MenuItem::with_id(app, "show", "主界面", true, None::<&str>)?;
-    let reload_item = MenuItem::with_id(app, "reload", "热重载内核", true, None::<&str>)?;
+fn setup_system_tray(
+    app: &tauri::App,
+    runtime: Arc<AppRuntime>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let show_item = MenuItem::with_id(app, "show", "打开主界面", true, None::<&str>)?;
     let copy_sub_item = MenuItem::with_id(app, "copy_sub", "复制订阅链接", true, None::<&str>)?;
+    let open_dir_item = MenuItem::with_id(app, "open_dir", "打开 BoxConfig", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
 
-    let menu = Menu::with_items(app, &[&show_item, &reload_item, &copy_sub_item, &quit_item])?;
+    let menu = Menu::with_items(
+        app,
+        &[&show_item, &copy_sub_item, &open_dir_item, &quit_item],
+    )?;
 
     let rt_for_menu = runtime;
     let mut builder = TrayIconBuilder::new()
@@ -1794,28 +1432,14 @@ fn setup_system_tray(app: &tauri::App, runtime: Arc<AppRuntime>) -> Result<(), B
             "show" => {
                 show_main_window(app_handle);
             }
-            "reload" => {
-                let rt = rt_for_menu.clone();
-                tauri::async_runtime::spawn(async move {
-                    let settings = rt.settings_snapshot();
-                    if !settings.mihomo_api_url.trim().is_empty() {
-                        if let Some(sub) = rt.resolve_active() {
-                            let path = rt.runtime_yaml_path();
-                            let _ = mihomo::reload_mihomo(
-                                &settings.mihomo_api_url,
-                                &settings.mihomo_secret,
-                                &sub.yaml_content,
-                                &path,
-                            )
-                            .await;
-                        }
-                    }
-                });
-            }
             "copy_sub" => {
                 let port = rt_for_menu.settings_snapshot().sub_port;
                 let sub_url = format!("http://127.0.0.1:{port}/sub/active.yaml");
                 copy_text_to_os_clipboard(&sub_url);
+            }
+            "open_dir" => {
+                let dir = rt_for_menu.data_dir_path();
+                let _ = open_directory_in_os(&dir);
             }
             "quit" => {
                 app_handle.exit(0);
@@ -1855,10 +1479,12 @@ pub fn run() {
             let rt_bg = runtime_setup.clone();
             tauri::async_runtime::spawn(async move {
                 let settings = rt_bg.settings_snapshot();
-                let _ = rt_bg
-                    .sub_server
-                    .restart_or_ensure(settings.sub_port, settings.lan_share, rt_bg.clone())
-                    .await;
+                if settings.sub_running {
+                    let _ = rt_bg
+                        .sub_server
+                        .start_or_restart(settings.sub_port, rt_bg.clone())
+                        .await;
+                }
             });
 
             Ok(())
@@ -1878,9 +1504,7 @@ pub fn run() {
             create_blank_profile,
             import_yaml,
             import_url,
-            smart_paste,
             rename_profile,
-            duplicate_profile,
             delete_profile,
             refresh_profile_subscription,
             compose_profile,
@@ -1893,21 +1517,30 @@ pub fn run() {
             refresh_node_subscription,
             refresh_all_node_subscriptions,
             delete_node_subscription,
-            undo_action,
-            redo_action,
             test_nodes_latency,
             resolve_domain_ips,
             convert_nodes_domain_to_ip,
             parse_raw_node_yaml,
-            update_settings,
-            reset_lan_token,
-            detect_mihomo_controller,
-            reload_mihomo_config,
-            export_backup_base64,
-            import_backup_base64,
-            is_portable_mode,
+            toggle_sub_server,
+            open_clash_import,
             open_data_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ConfigBox Desktop");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_clash_import_scheme_encoding() {
+        let url = build_clash_import_scheme_url("http://127.0.0.1:17890/sub/active.yaml").unwrap();
+        assert_eq!(
+            url,
+            "clash://install-config?url=http%3A%2F%2F127.0.0.1%3A17890%2Fsub%2Factive.yaml"
+        );
+        assert!(build_clash_import_scheme_url("").is_err());
+        assert!(build_clash_import_scheme_url("file:///etc/passwd").is_err());
+    }
 }

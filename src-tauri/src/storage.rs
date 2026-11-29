@@ -4,20 +4,15 @@ use crate::models::{
     RuleEntry, SplitProfile,
 };
 use crate::yaml_codec::{self, YamlMap};
-use base64::{engine::general_purpose, Engine as _};
 use indexmap::IndexMap;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Cursor, Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
-use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
-const MAX_UNDO_STEPS: usize = 50;
-const MAX_ZIP_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
 pub const CONFIG_DIR_NAME: &str = "BoxConfig";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,28 +22,15 @@ struct NodeOriginRef {
     profile_name: String,
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct ProfileHistory {
-    pub undo: VecDeque<SplitProfile>,
-    pub redo: VecDeque<SplitProfile>,
-    pub previous_yaml: String,
-}
-
 pub struct StorageManager {
     data_root: PathBuf,
     profiles_root: PathBuf,
     portable: bool,
-    histories: HashMap<String, ProfileHistory>,
 }
 
 fn safe_id_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^[a-zA-Z0-9_-]+$").expect("valid safe id regex"))
-}
-
-fn safe_filename_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[a-zA-Z0-9._-]+$").expect("valid filename regex"))
 }
 
 pub fn now_millis() -> i64 {
@@ -180,6 +162,12 @@ pub fn write_bytes_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+impl Default for StorageManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl StorageManager {
     pub fn new() -> Self {
         let (data_root, portable) = detect_data_root();
@@ -196,7 +184,6 @@ impl StorageManager {
             data_root,
             profiles_root,
             portable,
-            histories: HashMap::new(),
         }
     }
 
@@ -226,15 +213,6 @@ impl StorageManager {
             if let Ok(mut parsed) = serde_json::from_str::<DesktopSettings>(&raw) {
                 if parsed.sub_port == 0 {
                     parsed.sub_port = 17890;
-                }
-                if parsed.doh_url.trim().is_empty() {
-                    parsed.doh_url = "https://223.5.5.5/resolve".to_string();
-                }
-                if parsed.lan_token.trim().is_empty() {
-                    parsed.lan_token = DesktopSettings::default().lan_token;
-                }
-                if parsed.theme.trim().is_empty() {
-                    parsed.theme = "light".to_string();
                 }
                 return parsed;
             }
@@ -521,295 +499,13 @@ impl StorageManager {
         Ok(updated)
     }
 
-    pub fn delete_profile(&mut self, profile_id: &str) -> Result<(), String> {
+    pub fn delete_profile(&self, profile_id: &str) -> Result<(), String> {
         let dir = self.resolve_profile_dir(profile_id)?;
         if dir.exists() {
             fs::remove_dir_all(&dir).map_err(|e| format!("删除配置目录失败: {e}"))?;
         }
-        self.histories.remove(profile_id);
         Ok(())
     }
-
-    // --- Undo / Redo & Live Diff Tracking ---
-
-    pub fn ensure_history(&mut self, profile_id: &str, current_compiled: &str) {
-        let entry = self
-            .histories
-            .entry(profile_id.to_string())
-            .or_insert_with(|| ProfileHistory {
-                undo: VecDeque::new(),
-                redo: VecDeque::new(),
-                previous_yaml: current_compiled.to_string(),
-            });
-        if entry.previous_yaml.is_empty() && !current_compiled.is_empty() {
-            entry.previous_yaml = current_compiled.to_string();
-        }
-    }
-
-    pub fn record_mutation(&mut self, before: &SplitProfile, after_compiled: &str) {
-        let before_compiled = engine::compile_config(before);
-        let hist = self
-            .histories
-            .entry(before.meta.id.clone())
-            .or_insert_with(ProfileHistory::default);
-
-        if hist.undo.len() >= MAX_UNDO_STEPS {
-            hist.undo.pop_front();
-        }
-        hist.undo.push_back(before.clone());
-        hist.redo.clear();
-        if before_compiled != after_compiled || hist.previous_yaml.is_empty() {
-            hist.previous_yaml = before_compiled;
-        }
-    }
-
-    pub fn undo(&mut self, current: &SplitProfile) -> Result<SplitProfile, String> {
-        let current_compiled = engine::compile_config(current);
-        let target_state = {
-            let hist = self
-                .histories
-                .get_mut(&current.meta.id)
-                .ok_or_else(|| "无可撤销操作".to_string())?;
-            let prev = hist
-                .undo
-                .pop_back()
-                .ok_or_else(|| "无可撤销操作".to_string())?;
-            if hist.redo.len() >= MAX_UNDO_STEPS {
-                hist.redo.pop_front();
-            }
-            hist.redo.push_back(current.clone());
-            hist.previous_yaml = current_compiled;
-            prev
-        };
-        self.save_profile(&target_state)
-    }
-
-    pub fn redo(&mut self, current: &SplitProfile) -> Result<SplitProfile, String> {
-        let current_compiled = engine::compile_config(current);
-        let target_state = {
-            let hist = self
-                .histories
-                .get_mut(&current.meta.id)
-                .ok_or_else(|| "无可重做操作".to_string())?;
-            let next = hist
-                .redo
-                .pop_back()
-                .ok_or_else(|| "无可重做操作".to_string())?;
-            if hist.undo.len() >= MAX_UNDO_STEPS {
-                hist.undo.pop_front();
-            }
-            hist.undo.push_back(current.clone());
-            hist.previous_yaml = current_compiled;
-            next
-        };
-        self.save_profile(&target_state)
-    }
-
-    pub fn history_flags(&self, profile_id: &str, fallback_yaml: &str) -> (String, bool, bool) {
-        match self.histories.get(profile_id) {
-            Some(h) => {
-                let prev = if h.previous_yaml.is_empty() {
-                    fallback_yaml.to_string()
-                } else {
-                    h.previous_yaml.clone()
-                };
-                (prev, !h.undo.is_empty(), !h.redo.is_empty())
-            }
-            None => (fallback_yaml.to_string(), false, false),
-        }
-    }
-
-    // --- `.configbox` Portable ZIP Backup Export & Import ---
-
-    pub fn export_backup_base64(&self) -> Result<String, String> {
-        let mut cursor = Cursor::new(Vec::new());
-        {
-            let mut zip = ZipWriter::new(&mut cursor);
-            let options = SimpleFileOptions::default()
-                .compression_method(CompressionMethod::Deflated)
-                .unix_permissions(0o644);
-
-            if let Ok(profile_dirs) = fs::read_dir(&self.profiles_root) {
-                let mut sorted_dirs: Vec<PathBuf> = profile_dirs
-                    .filter_map(|e| e.ok().map(|x| x.path()))
-                    .filter(|p| p.is_dir())
-                    .collect();
-                sorted_dirs.sort();
-
-                for pdir in sorted_dirs {
-                    let Some(pid) = pdir.file_name().and_then(|s| s.to_str()) else {
-                        continue;
-                    };
-                    if !safe_id_regex().is_match(pid) {
-                        continue;
-                    }
-                    let Ok(files) = fs::read_dir(&pdir) else {
-                        continue;
-                    };
-                    let mut sorted_files: Vec<PathBuf> = files
-                        .filter_map(|e| e.ok().map(|x| x.path()))
-                        .filter(|p| p.is_file())
-                        .collect();
-                    sorted_files.sort();
-
-                    for fpath in sorted_files {
-                        let Some(fname) = fpath.file_name().and_then(|s| s.to_str()) else {
-                            continue;
-                        };
-                        if fname.starts_with('.') || fname.ends_with(".tmp") {
-                            continue;
-                        }
-                        let bytes =
-                            fs::read(&fpath).map_err(|e| format!("读取文件失败 ({fname}): {e}"))?;
-                        let archive_path = format!("profiles/{pid}/{fname}");
-                        zip.start_file(archive_path, options)
-                            .map_err(|e| format!("写入备份包条目失败: {e}"))?;
-                        zip.write_all(&bytes)
-                            .map_err(|e| format!("写入备份包数据失败: {e}"))?;
-                    }
-                }
-            }
-
-            zip.finish()
-                .map_err(|e| format!("完成 ZIP 打包失败: {e}"))?;
-        }
-
-        let raw_zip = cursor.into_inner();
-        Ok(general_purpose::STANDARD.encode(raw_zip))
-    }
-
-    pub fn import_backup_base64(&mut self, data_b64: &str, merge: bool) -> Result<usize, String> {
-        let trimmed = data_b64.trim();
-        let payload = match trimmed.find(";base64,") {
-            Some(idx) => &trimmed[idx + ";base64,".len()..],
-            None => trimmed,
-        };
-        let clean: String = payload.chars().filter(|c| !c.is_whitespace()).collect();
-        if clean.is_empty() {
-            return Err("备份数据为空".to_string());
-        }
-
-        let zip_bytes = general_purpose::STANDARD
-            .decode(&clean)
-            .or_else(|_| general_purpose::STANDARD_NO_PAD.decode(&clean))
-            .or_else(|_| general_purpose::URL_SAFE_NO_PAD.decode(&clean))
-            .map_err(|e| format!("Base64 解码失败: {e}"))?;
-
-        let mut archive = ZipArchive::new(Cursor::new(zip_bytes))
-            .map_err(|e| format!("无效的 .configbox 备份压缩包: {e}"))?;
-
-        // Stage 1: Validate all entries in memory (anti-zip-slip + anti-zip-bomb) BEFORE touching disk
-        let mut extracted_files: Vec<(String, String, Vec<u8>)> = Vec::new();
-        let mut touched_profiles: HashSet<String> = HashSet::new();
-
-        for i in 0..archive.len() {
-            let mut file = archive
-                .by_index(i)
-                .map_err(|e| format!("读取压缩包条目失败: {e}"))?;
-
-            if file.is_dir() {
-                continue;
-            }
-            if file.size() > MAX_ZIP_ENTRY_BYTES {
-                return Err("备份包单个文件超出 32MB 安全上限".to_string());
-            }
-
-            let raw_name = file.name().replace('\\', "/");
-            let Some((pid, fname)) = validate_backup_entry_path(&raw_name)? else {
-                continue;
-            };
-
-            let mut buf = Vec::with_capacity(file.size() as usize);
-            file.by_ref()
-                .take(MAX_ZIP_ENTRY_BYTES + 1)
-                .read_to_end(&mut buf)
-                .map_err(|e| format!("解压条目失败 ({raw_name}): {e}"))?;
-            if buf.len() as u64 > MAX_ZIP_ENTRY_BYTES {
-                return Err("解压数据超出安全大小限制".to_string());
-            }
-
-            touched_profiles.insert(pid.clone());
-            extracted_files.push((pid, fname, buf));
-        }
-
-        if touched_profiles.is_empty() {
-            return Err("备份包中未找到有效的 profiles 配置数据".to_string());
-        }
-
-        // Stage 2: If overwrite mode (`merge == false`), clear existing profiles only after validation passed
-        if !merge {
-            if let Ok(entries) = fs::read_dir(&self.profiles_root) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.is_dir() {
-                        let _ = fs::remove_dir_all(&path);
-                    }
-                }
-            }
-            self.histories.clear();
-        } else {
-            for pid in &touched_profiles {
-                self.histories.remove(pid);
-            }
-        }
-
-        // Stage 3: Write validated files atomically
-        for (pid, fname, bytes) in extracted_files {
-            let target = self.profiles_root.join(&pid).join(&fname);
-            write_bytes_atomic(&target, &bytes)?;
-        }
-
-        Ok(touched_profiles.len())
-    }
-}
-
-/// Validates a relative path inside `.configbox` ZIP against zip-slip (`..`, absolute roots, drive prefixes).
-/// Accepts `profiles/<safe_id>/<safe_file>` or `<safe_id>/<safe_file>`.
-pub fn validate_backup_entry_path(raw_path: &str) -> Result<Option<(String, String)>, String> {
-    let normalized = raw_path.replace('\\', "/");
-    let trimmed = normalized.trim_start_matches("./");
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-
-    let p = Path::new(trimmed);
-    let mut parts: Vec<String> = Vec::new();
-    for comp in p.components() {
-        match comp {
-            Component::Normal(os) => {
-                let s = os
-                    .to_str()
-                    .ok_or_else(|| "备份包包含非法字符路径".to_string())?;
-                if s.contains(':') || s.contains('\0') {
-                    return Err(format!("拦截非法备份路径: {raw_path}"));
-                }
-                parts.push(s.to_string());
-            }
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(format!("拦截不安全的路径穿越条目 (Zip-Slip): {raw_path}"));
-            }
-        }
-    }
-
-    let (pid, fname) = match parts.as_slice() {
-        [p0, pid, fname] if p0 == "profiles" => (pid.clone(), fname.clone()),
-        [pid, fname] if pid != "profiles" => (pid.clone(), fname.clone()),
-        [single] if single == "settings.json" => return Ok(None),
-        _ => return Ok(None),
-    };
-
-    if fname.starts_with('.') {
-        return Ok(None);
-    }
-    if !safe_id_regex().is_match(&pid) {
-        return Err(format!("拦截非法配置目录 ID: {pid}"));
-    }
-    if !safe_filename_regex().is_match(&fname) || fname == ".." || fname == "." {
-        return Err(format!("拦截非法配置文件名: {fname}"));
-    }
-
-    Ok(Some((pid, fname)))
 }
 
 fn write_proxy_list_file(path: &Path, nodes: &[&ProxyNode]) -> Result<(), String> {
@@ -821,7 +517,6 @@ fn write_proxy_list_file(path: &Path, nodes: &[&ProxyNode]) -> Result<(), String
                 continue;
             }
         }
-        // Fallback minimal map if raw_yaml was empty/malformed
         let mut fallback = YamlMap::new();
         fallback.insert(
             "name".to_string(),
@@ -942,29 +637,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_zip_slip_validation() {
-        assert!(validate_backup_entry_path("../../etc/passwd").is_err());
-        assert!(validate_backup_entry_path("profiles/../../evil/meta.json").is_err());
-        assert!(validate_backup_entry_path("/abs/path/meta.json").is_err());
-        assert!(validate_backup_entry_path("profiles/bad$id/meta.json").is_err());
-
-        let ok1 = validate_backup_entry_path("profiles/abc_123/meta.json").unwrap();
-        assert_eq!(ok1, Some(("abc_123".to_string(), "meta.json".to_string())));
-
-        let ok2 = validate_backup_entry_path("abc-456/proxies.yaml").unwrap();
-        assert_eq!(
-            ok2,
-            Some(("abc-456".to_string(), "proxies.yaml".to_string()))
-        );
-    }
-
-    #[test]
-    fn test_storage_roundtrip_undo_and_backup() {
+    fn test_storage_profile_roundtrip_and_legacy_settings_compat() {
         let tmp_dir = std::env::temp_dir().join(format!(
             "configbox_test_{}",
             uuid::Uuid::new_v4().simple()
         ));
-        let mut mgr = StorageManager::with_root(tmp_dir.clone(), true);
+        let mgr = StorageManager::with_root(tmp_dir.clone(), true);
+
+        // Verify legacy settings.json with extra fields loads cleanly with sub_running = true
+        let legacy_json = r#"{
+            "subPort": 0,
+            "activeProfileId": "prof_abc",
+            "closeToTray": false,
+            "legacyField": "ignored"
+        }"#;
+        write_text_atomic(&tmp_dir.join("settings.json"), legacy_json).unwrap();
+        let loaded_settings = mgr.load_settings();
+        assert_eq!(loaded_settings.sub_port, 17890);
+        assert!(loaded_settings.sub_running);
+        assert_eq!(loaded_settings.active_profile_id, "prof_abc");
+        assert!(!loaded_settings.close_to_tray);
 
         let mut p = engine::create_blank_profile("测试配置", true);
         let nodes = engine::parse_nodes_from_yaml(
@@ -982,34 +674,10 @@ mod tests {
         assert_eq!(loaded.proxies[0].name, "HK-01");
         assert_eq!(loaded.proxies[0].source, NodeSource::Custom);
 
-        // Undo & Redo
-        let mut mutated = loaded.clone();
-        mutated.meta.name = "改名后".to_string();
-        let saved2 = mgr.save_profile(&mutated).unwrap();
-        let compiled2 = engine::compile_config(&saved2);
-        mgr.record_mutation(&loaded, &compiled2);
-
-        let undone = mgr.undo(&saved2).unwrap();
-        assert_eq!(undone.meta.name, "测试配置");
-        let redone = mgr.redo(&undone).unwrap();
-        assert_eq!(redone.meta.name, "改名后");
-
-        // Backup export & overwrite import
-        let b64 = mgr.export_backup_base64().unwrap();
-        assert!(!b64.is_empty());
-
-        let tmp_dir2 = std::env::temp_dir().join(format!(
-            "configbox_test_restore_{}",
-            uuid::Uuid::new_v4().simple()
-        ));
-        let mut mgr2 = StorageManager::with_root(tmp_dir2.clone(), false);
-        let count = mgr2.import_backup_base64(&b64, false).unwrap();
-        assert_eq!(count, 1);
-        let restored = mgr2.load_profile(&saved.meta.id).unwrap();
-        assert_eq!(restored.proxies.len(), 1);
+        mgr.delete_profile(&saved.meta.id).unwrap();
+        assert!(mgr.load_profile(&saved.meta.id).is_none());
 
         let _ = fs::remove_dir_all(&tmp_dir);
-        let _ = fs::remove_dir_all(&tmp_dir2);
     }
 
     #[test]
@@ -1062,6 +730,7 @@ mod tests {
         );
         let settings = mgr.load_settings();
         assert_eq!(settings.sub_port, 17890);
+        assert!(settings.sub_running);
         assert!(box_dir.join("settings.json").is_file());
         assert!(box_dir.join("profiles").is_dir());
         assert!(box_dir.join("runtime").is_dir());

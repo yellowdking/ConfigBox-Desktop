@@ -9,11 +9,6 @@ pub fn new_short_id() -> String {
     simple[..8].to_string()
 }
 
-pub fn generate_lan_token() -> String {
-    let simple = Uuid::new_v4().simple().to_string();
-    simple[..12].to_string()
-}
-
 pub fn now_millis() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -258,15 +253,8 @@ pub struct SplitProfile {
 #[serde(default, rename_all = "camelCase")]
 pub struct DesktopSettings {
     pub sub_port: u16,
-    pub lan_share: bool,
-    pub lan_token: String,
+    pub sub_running: bool,
     pub active_profile_id: String,
-    pub mihomo_api_url: String,
-    pub mihomo_secret: String,
-    pub auto_reload_mihomo: bool,
-    pub doh_url: String,
-    pub theme: String,
-    pub launch_at_login: bool,
     pub close_to_tray: bool,
 }
 
@@ -274,15 +262,8 @@ impl Default for DesktopSettings {
     fn default() -> Self {
         Self {
             sub_port: 17890,
-            lan_share: false,
-            lan_token: generate_lan_token(),
+            sub_running: true,
             active_profile_id: String::new(),
-            mihomo_api_url: String::new(),
-            mihomo_secret: String::new(),
-            auto_reload_mihomo: false,
-            doh_url: "https://223.5.5.5/resolve".to_string(),
-            theme: "light".to_string(),
-            launch_at_login: false,
             close_to_tray: true,
         }
     }
@@ -296,12 +277,8 @@ pub struct PoolSnapshot {
     pub global_node_pool: Vec<GlobalPoolNode>,
     pub active_profile: Option<SplitProfile>,
     pub compiled_yaml: String,
-    pub previous_yaml: String,
     pub settings: DesktopSettings,
     pub sub_server_running: bool,
-    pub lan_ips: Vec<String>,
-    pub can_undo: bool,
-    pub can_redo: bool,
-    #[serde(default)]
+    pub sub_port: u16,
     pub data_dir: String,
 }

@@ -202,12 +202,16 @@ jobs:
               if os.path.isfile(icns_src):
                   shutil.copy2(icns_src, os.path.join(res_dir, "icon.icns"))
 
+              import json as _json
+              with open(os.path.join("src-tauri", "tauri.conf.json"), "r", encoding="utf-8") as _cf:
+                  _ver = _json.load(_cf).get("version", "1.2.0")
+
               info_plist = {
                   "CFBundleName": "ConfigBox",
                   "CFBundleDisplayName": "ConfigBox",
                   "CFBundleIdentifier": "com.configbox.desktop",
-                  "CFBundleVersion": "1.1.0",
-                  "CFBundleShortVersionString": "1.1.0",
+                  "CFBundleVersion": _ver,
+                  "CFBundleShortVersionString": _ver,
                   "CFBundlePackageType": "APPL",
                   "CFBundleExecutable": "ConfigBox",
                   "CFBundleIconFile": "icon.icns",
@@ -276,8 +280,8 @@ jobs:
             - **Linux (x64)**：`ConfigBox-linux-x64` 单文件程序（`chmod +x` 直接运行，同级自动生成 `BoxConfig/`）
 
             ### ${{ github.ref_name }} 更新摘要
-            - **单文件免安装架构**：移除安装向导包，直接提供单文件直开版 `ConfigBox.exe`
-            - **默认同级 `BoxConfig` 配置目录**：启动自动在程序所在目录生成 `BoxConfig/` 保存全部配置与运行文件
-            - **快捷打开目录**：基础设置新增 `BoxConfig` 目录显示与「打开目录」按钮
+            - **对齐 Android 五大模块与明亮卡片界面**：重构为「配置 · 节点 · 策略组 · 规则 · 导出」五栏清爽布局
+            - **本机 HTTP 订阅与一键导入 Clash**：内置 `127.0.0.1:17890` 订阅服务（支持单配置链接与 `active.yaml` 固定入口），支持一键唤起 Clash 导入与 YAML 导出
+            - **单文件免安装 + 同级 `BoxConfig` 目录**：双击 `ConfigBox.exe` 直接运行，自动在同级目录维护 `BoxConfig/`
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

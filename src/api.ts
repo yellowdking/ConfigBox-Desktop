@@ -1,6 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  DesktopSettings,
   DonorSelectionInput,
   LatencyState,
   NodeSubscription,
@@ -8,21 +7,6 @@ import type {
   ProxyNode,
   SplitProfile,
 } from './types';
-
-export interface SmartPastePayload {
-  snapshot: PoolSnapshot;
-  message: string;
-}
-
-function isPoolSnapshot(val: unknown): val is PoolSnapshot {
-  return (
-    typeof val === 'object' &&
-    val !== null &&
-    'profiles' in val &&
-    'compiledYaml' in val &&
-    'settings' in val
-  );
-}
 
 export const api = {
   getSnapshot(): Promise<PoolSnapshot> {
@@ -45,31 +29,12 @@ export const api = {
     return invoke<PoolSnapshot>('import_url', { url, name: name ?? null });
   },
 
-  async smartPaste(text: string): Promise<SmartPastePayload> {
-    const raw = await invoke<unknown>('smart_paste', { text });
-    if (isPoolSnapshot(raw)) {
-      return { snapshot: raw, message: '已导入' };
-    }
-    const obj = raw as { snapshot?: PoolSnapshot; message?: string };
-    if (obj && obj.snapshot) {
-      return {
-        snapshot: obj.snapshot,
-        message: obj.message || '已导入',
-      };
-    }
-    throw new Error('粘贴解析异常');
-  },
-
   renameProfile(profileId: string, newName: string, alias?: string): Promise<PoolSnapshot> {
     return invoke<PoolSnapshot>('rename_profile', {
       profileId,
       newName,
       alias: alias ?? null,
     });
-  },
-
-  duplicateProfile(profileId: string): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('duplicate_profile', { profileId });
   },
 
   deleteProfile(profileId: string): Promise<PoolSnapshot> {
@@ -169,14 +134,6 @@ export const api = {
     return invoke<PoolSnapshot>('delete_node_subscription', { subId, removeNodes });
   },
 
-  undoAction(): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('undo_action');
-  },
-
-  redoAction(): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('redo_action');
-  },
-
   async testNodesLatency(nodes: ProxyNode[]): Promise<Record<string, LatencyState>> {
     const raw = await invoke<unknown>('test_nodes_latency', { nodes });
     const result: Record<string, LatencyState> = {};
@@ -227,77 +184,20 @@ export const api = {
     return invoke<ProxyNode[]>('parse_raw_node_yaml', { rawYaml });
   },
 
-  updateSettings(settings: DesktopSettings): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('update_settings', { settings });
+  toggleSubServer(running: boolean, port?: number): Promise<PoolSnapshot> {
+    return invoke<PoolSnapshot>('toggle_sub_server', {
+      running,
+      port: port ?? null,
+    });
   },
 
-  resetLanToken(): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('reset_lan_token');
+  openClashImport(subUrl: string): Promise<void> {
+    return invoke<void>('open_clash_import', { subUrl });
   },
 
-  async detectMihomoController(currentSettings?: DesktopSettings): Promise<{
-    snapshot?: PoolSnapshot;
-    apiUrl?: string;
-    secret?: string;
-  }> {
-    const raw = await invoke<unknown>('detect_mihomo_controller');
-    if (isPoolSnapshot(raw)) {
-      return {
-        snapshot: raw,
-        apiUrl: raw.settings.mihomoApiUrl,
-        secret: raw.settings.mihomoSecret,
-      };
-    }
-    const obj = raw as {
-      snapshot?: PoolSnapshot;
-      apiUrl?: string;
-      secret?: string;
-      mihomoApiUrl?: string;
-      mihomoSecret?: string;
-    };
-    const apiUrl = obj?.apiUrl ?? obj?.mihomoApiUrl ?? '';
-    const secret = obj?.secret ?? obj?.mihomoSecret ?? '';
-    if (obj?.snapshot) {
-      return { snapshot: obj.snapshot, apiUrl, secret };
-    }
-    if (apiUrl && currentSettings) {
-      const nextSettings: DesktopSettings = {
-        ...currentSettings,
-        mihomoApiUrl: apiUrl,
-        mihomoSecret: secret,
-      };
-      const updated = await invoke<PoolSnapshot>('update_settings', {
-        settings: nextSettings,
-      });
-      return { snapshot: updated, apiUrl, secret };
-    }
-    return { apiUrl, secret };
+  openDataDir(): Promise<void> {
+    return invoke<void>('open_data_dir');
   },
-
-  async reloadMihomoConfig(): Promise<number> {
-    const raw = await invoke<unknown>('reload_mihomo_config');
-    if (typeof raw === 'number') {
-      return raw;
-    }
-    if (raw && typeof raw === 'object' && 'elapsedMs' in raw) {
-      return Number((raw as { elapsedMs: number }).elapsedMs) || 0;
-    }
-    return 0;
-  },
-
-  exportBackupBase64(): Promise<string> {
-    return invoke<string>('export_backup_base64');
-  },
-
-  importBackupBase64(dataB64: string, merge: boolean): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('import_backup_base64', { dataB64, merge });
-  },
-
-  isPortableMode(): Promise<boolean> {
-    return invoke<boolean>('is_portable_mode');
-  },
-
-  openDataDir: () => invoke<void>('open_data_dir'),
 };
 
 export function formatError(err: unknown): string {

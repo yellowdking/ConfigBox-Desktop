@@ -1,5 +1,7 @@
 export type NodeSource = 'SUBSCRIPTION' | 'CUSTOM';
 
+export type AppModule = 'profiles' | 'nodes' | 'groups' | 'rules' | 'export';
+
 export interface ProfileMeta {
   id: string;
   name: string;
@@ -50,12 +52,6 @@ export interface GlobalPoolNode {
   originProfileName: string;
 }
 
-export interface DonorSelection {
-  donorProfile: SplitProfile;
-  selectedGroupNames: string[];
-  selectedRuleIds: string[];
-}
-
 export interface DonorSelectionInput {
   donorProfileId: string;
   selectedGroupNames: string[];
@@ -94,15 +90,8 @@ export interface SplitProfile {
 
 export interface DesktopSettings {
   subPort: number;
-  lanShare: boolean;
-  lanToken: string;
+  subRunning: boolean;
   activeProfileId: string;
-  mihomoApiUrl: string;
-  mihomoSecret: string;
-  autoReloadMihomo: boolean;
-  dohUrl: string;
-  theme: string;
-  launchAtLogin: boolean;
   closeToTray: boolean;
 }
 
@@ -112,13 +101,10 @@ export interface PoolSnapshot {
   globalNodePool: GlobalPoolNode[];
   activeProfile: SplitProfile | null;
   compiledYaml: string;
-  previousYaml: string;
   settings: DesktopSettings;
   subServerRunning: boolean;
-  lanIps: string[];
-  canUndo: boolean;
-  canRedo: boolean;
-  dataDir?: string;
+  subPort: number;
+  dataDir: string;
 }
 
 export interface LatencyState {
@@ -127,22 +113,59 @@ export interface LatencyState {
   error?: string;
 }
 
-export interface MihomoControllerInfo {
-  apiUrl: string;
-  secret: string;
-  source?: string;
-  reachable?: boolean;
+export function formatClashRule(rule: RuleEntry): string {
+  const parts: string[] = [rule.type.trim()];
+  const payload = rule.payload.trim();
+  if (payload) parts.push(payload);
+  const target = rule.target.trim();
+  if (target) parts.push(target);
+  if (rule.noResolve) parts.push('no-resolve');
+  return parts.join(',');
 }
 
-export type WorkspaceSection = 'profile' | 'pool' | 'composer' | 'subs';
-export type ProfileTab = 'nodes' | 'groups' | 'rules' | 'settings';
+export function isIpLiteral(host: string): boolean {
+  const clean = host.trim().replace(/^\[|\]$/g, '');
+  if (!clean) return false;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(clean)) {
+    return clean.split('.').every((n) => Number(n) >= 0 && Number(n) <= 255);
+  }
+  return clean.includes(':');
+}
 
-export interface NodesTableViewProps {
+export interface ProfilesTabProps {
+  snapshot: PoolSnapshot;
+  poolLatencies: Record<string, LatencyState>;
+  onSelectProfile: (profileId: string) => Promise<void>;
+  onCreateBlankProfile: (name: string, withStarter: boolean) => Promise<void>;
+  onImportYaml: (name: string, rawYaml: string) => Promise<void>;
+  onImportUrl: (url: string, name?: string) => Promise<void>;
+  onImportDemo: () => Promise<void>;
+  onRenameProfile: (profileId: string, newName: string) => Promise<void>;
+  onDeleteProfile: (profileId: string) => Promise<void>;
+  onRefreshSubscription: (profileId: string) => Promise<void>;
+  onSyncFromPool: (profileId: string) => Promise<void>;
+  onComposeProfile: (params: {
+    name: string;
+    baseProfileId: string;
+    includeBaseGroups: boolean;
+    includeBaseRules: boolean;
+    donors: DonorSelectionInput[];
+    selectedPoolKeys: string[];
+    autoPopulateGroups: string[];
+  }) => Promise<void>;
+  onNotify: (msg: string, isError?: boolean) => void;
+}
+
+export interface NodesTabProps {
   snapshot: PoolSnapshot;
   latencies: Record<string, LatencyState>;
   testingLatency: boolean;
+  poolLatencies: Record<string, LatencyState>;
+  testingPool: boolean;
   onSaveProfile: (profile: SplitProfile, desc?: string) => Promise<void>;
+  onCreateBlankProfile: (name?: string, withStarter?: boolean) => Promise<void>;
   onTestNodes: (nodes: ProxyNode[]) => Promise<void>;
+  onTestPoolNodes: (entries: GlobalPoolNode[]) => Promise<void>;
   onResolveDomain: (domain: string) => Promise<string[]>;
   onConvertDomainToIp: (nodeIds: string[], chosenIp?: string) => Promise<void>;
   onTransferNodes: (
@@ -151,44 +174,43 @@ export interface NodesTableViewProps {
     moveNodes: boolean,
     targetGroups: string[],
   ) => Promise<void>;
-  onParseRawYaml: (yaml: string) => Promise<ProxyNode[]>;
-  onNotify: (msg: string) => void;
-}
-
-export interface GlobalPoolViewProps {
-  snapshot: PoolSnapshot;
-  poolLatencies: Record<string, LatencyState>;
-  testingPool: boolean;
-  onTestPoolNodes: (entries: GlobalPoolNode[]) => Promise<void>;
   onAddFromPool: (
     poolKeys: string[],
     targetProfileId: string,
     targetGroups: string[],
   ) => Promise<void>;
+  onParseRawYaml: (rawYaml: string) => Promise<ProxyNode[]>;
+  onUpsertSub: (sub: NodeSubscription, fetchNow?: boolean) => Promise<void>;
+  onRefreshSub: (subId: string) => Promise<void>;
+  onRefreshAllSubs: () => Promise<void>;
+  onDeleteSub: (subId: string, removeNodes: boolean) => Promise<void>;
+  onNotify: (msg: string, isError?: boolean) => void;
 }
 
-export interface GroupsShuttleViewProps {
+export interface GroupsTabProps {
   snapshot: PoolSnapshot;
   onSaveProfile: (profile: SplitProfile, desc?: string) => Promise<void>;
+  onCreateBlankProfile: (name?: string, withStarter?: boolean) => Promise<void>;
   onMixinGroups: (
     donorProfileId: string,
     groupNames: string[],
     populateNodes: boolean,
   ) => Promise<void>;
+  onNotify: (msg: string, isError?: boolean) => void;
 }
 
-export interface RulesTableViewProps {
+export interface RulesTabProps {
   snapshot: PoolSnapshot;
   onSaveProfile: (profile: SplitProfile, desc?: string) => Promise<void>;
+  onCreateBlankProfile: (name?: string, withStarter?: boolean) => Promise<void>;
   onMixinRules: (donorProfileId: string, ruleIds: string[]) => Promise<void>;
+  onNotify: (msg: string, isError?: boolean) => void;
 }
 
-export interface BaseSettingsViewProps {
+export interface ExportTabProps {
   snapshot: PoolSnapshot;
-  isPortable?: boolean;
-  onSaveProfile: (profile: SplitProfile, desc?: string) => Promise<void>;
-  onUpdateSettings: (settings: DesktopSettings) => Promise<void>;
-  onResetLanToken: () => Promise<void>;
-  onDetectMihomo: () => Promise<void>;
-  onReloadMihomo: () => Promise<void>;
+  onToggleSubServer: (running: boolean, port?: number) => Promise<void>;
+  onOpenClashImport: (subUrl: string) => Promise<void>;
+  onCreateBlankProfile: (name: string, withStarter: boolean) => Promise<void>;
+  onNotify: (msg: string, isError?: boolean) => void;
 }

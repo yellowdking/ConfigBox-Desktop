@@ -1,12 +1,13 @@
-use local_ip_address::list_afinet_netifas;
 use reqwest::Client;
 use serde::Deserialize;
 use std::collections::HashSet;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
 use tokio::sync::Semaphore;
+
+pub const DEFAULT_DOH_URL: &str = "https://223.5.5.5/resolve";
 
 static TCP_SEMAPHORE: OnceLock<Arc<Semaphore>> = OnceLock::new();
 
@@ -38,7 +39,7 @@ pub fn is_rejected_resolved_ip(ip: &IpAddr) -> bool {
             if v4.is_loopback() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast() {
                 return true;
             }
-            // Hard-reject Clash/Mihomo TUN Fake-IP CIDR 198.18.0.0/15
+            // Hard-reject Clash TUN Fake-IP CIDR 198.18.0.0/15
             if o[0] == 198 && (o[1] == 18 || o[1] == 19) {
                 return true;
             }
@@ -56,7 +57,7 @@ pub fn is_rejected_resolved_ip(ip: &IpAddr) -> bool {
                 return is_rejected_resolved_ip(&IpAddr::V4(mapped));
             }
             let segs = v6.segments();
-            // Link-local fe80::/10 or Mihomo IPv6 Fake-IP fc00::/18
+            // Link-local fe80::/10 or IPv6 Fake-IP fc00::/18
             if (segs[0] & 0xffc0) == 0xfe80 || (segs[0] & 0xfffc) == 0xfc00 {
                 return true;
             }
@@ -100,7 +101,7 @@ async fn query_doh_single_type(
     let resp = client
         .get(parsed_url)
         .header("Accept", "application/dns-json")
-        .header("User-Agent", "ConfigBox-Desktop/1.0")
+        .header("User-Agent", "ConfigBox-Desktop/1.2")
         .send()
         .await
         .map_err(|e| format!("DoH 请求失败: {e}"))?;
@@ -172,14 +173,14 @@ pub async fn resolve_domain_ips(domain: &str, doh_url: &str) -> Result<Vec<Strin
 
     let client = build_direct_doh_client()?;
     let primary = if doh_url.trim().is_empty() {
-        "https://223.5.5.5/resolve"
+        DEFAULT_DOH_URL
     } else {
         doh_url.trim()
     };
 
     let fallbacks = [
         primary,
-        "https://223.5.5.5/resolve",
+        DEFAULT_DOH_URL,
         "https://223.6.6.6/resolve",
         "https://1.1.1.1/dns-query",
     ];
@@ -309,97 +310,6 @@ pub async fn fetch_subscription(url: &str) -> Result<(String, Option<String>), S
     Ok((body, userinfo))
 }
 
-fn is_allowed_lan_ipv4(v4: Ipv4Addr, iface_name: &str) -> bool {
-    let o = v4.octets();
-    // Exclude loopback 127.*, unspecified 0.*, broadcast/multicast
-    if v4.is_loopback() || v4.is_unspecified() || v4.is_broadcast() || o[0] >= 224 {
-        return false;
-    }
-    // Exclude Fake-IP 198.18.0.0/15
-    if o[0] == 198 && (o[1] == 18 || o[1] == 19) {
-        return false;
-    }
-    // Exclude link-local 169.254.*
-    if o[0] == 169 && o[1] == 254 {
-        return false;
-    }
-    // Exclude Docker / WSL / Hyper-V 172.16.0.0/12
-    if o[0] == 172 && (16..=31).contains(&o[1]) {
-        return false;
-    }
-
-    let lower = iface_name.to_ascii_lowercase();
-    let is_tailscale = o[0] == 100 && (64..=127).contains(&o[1]);
-    if !is_tailscale
-        && (lower.contains("wsl")
-            || lower.contains("docker")
-            || lower.contains("vethernet")
-            || lower.contains("mihomo")
-            || lower.contains("clash")
-            || lower.contains("sing-box")
-            || lower.contains("wintun")
-            || lower.contains("utun")
-            || lower.contains("loopback"))
-    {
-        return false;
-    }
-
-    // Keep real LAN (192.168.*, 10.*) and Tailscale/ZeroTier (100.64-127.*)
-    (o[0] == 192 && o[1] == 168) || o[0] == 10 || is_tailscale
-}
-
-fn lan_ip_rank(v4: Ipv4Addr, primary: Option<Ipv4Addr>) -> u8 {
-    if Some(v4) == primary {
-        return 0;
-    }
-    let o = v4.octets();
-    if o[0] == 192 && o[1] == 168 {
-        1
-    } else if o[0] == 10 {
-        2
-    } else if o[0] == 100 && (64..=127).contains(&o[1]) {
-        3
-    } else {
-        4
-    }
-}
-
-fn detect_primary_outbound_ipv4() -> Option<Ipv4Addr> {
-    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.connect("223.5.5.5:80").ok()?;
-    match sock.local_addr().ok()?.ip() {
-        IpAddr::V4(v4) if is_allowed_lan_ipv4(v4, "") => Some(v4),
-        _ => None,
-    }
-}
-
-/// Enumerates clean physical LAN (`192.168.*`, `10.*`) and Tailscale (`100.64-127.*`) IPv4s,
-/// filtering out loopback, Fake-IP, link-local, and Docker/WSL virtual adapters.
-pub fn list_lan_ips() -> Vec<String> {
-    let primary = detect_primary_outbound_ipv4();
-    let mut candidates: Vec<Ipv4Addr> = Vec::new();
-    let mut seen: HashSet<Ipv4Addr> = HashSet::new();
-
-    if let Some(p) = primary {
-        if seen.insert(p) {
-            candidates.push(p);
-        }
-    }
-
-    if let Ok(ifaces) = list_afinet_netifas() {
-        for (name, ip) in ifaces {
-            if let IpAddr::V4(v4) = ip {
-                if is_allowed_lan_ipv4(v4, &name) && seen.insert(v4) {
-                    candidates.push(v4);
-                }
-            }
-        }
-    }
-
-    candidates.sort_by_key(|v4| (lan_ip_rank(*v4, primary), v4.octets()));
-    candidates.into_iter().map(|ip| ip.to_string()).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,15 +322,5 @@ mod tests {
         assert!(is_rejected_resolved_ip(&"0.0.0.0".parse().unwrap()));
         assert!(!is_rejected_resolved_ip(&"1.1.1.1".parse().unwrap()));
         assert!(!is_rejected_resolved_ip(&"198.20.1.1".parse().unwrap()));
-    }
-
-    #[test]
-    fn test_lan_ip_filtering() {
-        assert!(is_allowed_lan_ipv4("192.168.1.10".parse().unwrap(), "eth0"));
-        assert!(is_allowed_lan_ipv4("10.0.0.5".parse().unwrap(), "wlan0"));
-        assert!(is_allowed_lan_ipv4("100.101.102.103".parse().unwrap(), "Tailscale"));
-        assert!(!is_allowed_lan_ipv4("198.18.0.1".parse().unwrap(), "Meta"));
-        assert!(!is_allowed_lan_ipv4("172.24.0.1".parse().unwrap(), "vEthernet (WSL)"));
-        assert!(!is_allowed_lan_ipv4("169.254.1.2".parse().unwrap(), "eth0"));
     }
 }

@@ -1,6 +1,5 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  darkMode: 'class',
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
@@ -26,19 +25,22 @@ export default {
         ],
       },
       colors: {
-        app: {
-          bg: 'var(--bg-app)',
-          panel: 'var(--bg-panel)',
-          elevated: 'var(--bg-elevated)',
-          hover: 'var(--bg-hover)',
-          active: 'var(--bg-active)',
-          border: 'var(--border-subtle)',
-          borderStrong: 'var(--border-strong)',
-          text: 'var(--text-primary)',
-          muted: 'var(--text-secondary)',
-          faint: 'var(--text-muted)',
-          accent: 'var(--accent)',
-          accentSoft: 'var(--accent-soft)',
+        cb: {
+          surface: '#F8FAFC',
+          white: '#FFFFFF',
+          border: '#E2E8F0',
+          ink: '#0F172A',
+          muted: '#64748B',
+          sky: '#0284C7',
+          skyHover: '#0369A1',
+          skyTint: '#E0F2FE',
+          emerald: '#059669',
+          emeraldHover: '#047857',
+          emeraldTint: '#ECFDF5',
+          amber: '#D97706',
+          amberTint: '#FEF3C7',
+          rose: '#DC2626',
+          roseTint: '#FEE2E2',
         },
       },
     },

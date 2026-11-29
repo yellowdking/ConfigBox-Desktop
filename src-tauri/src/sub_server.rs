@@ -1,15 +1,14 @@
 use axum::{
-    extract::{ConnectInfo, Path, Query, State},
+    extract::{Path, State},
     http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
     Router,
 };
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
-use serde::Deserialize;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering},
     Arc,
 };
 use std::time::Duration;
@@ -23,14 +22,7 @@ pub struct ResolvedSubscription {
     pub subscription_userinfo: String,
 }
 
-#[derive(Debug, Clone)]
-pub struct SubAuthPolicy {
-    pub lan_share: bool,
-    pub lan_token: String,
-}
-
 pub trait SubscriptionProvider: Send + Sync + 'static {
-    fn auth_policy(&self) -> SubAuthPolicy;
     fn resolve_active(&self) -> Option<ResolvedSubscription>;
     fn resolve_by_key(&self, key: &str) -> Option<ResolvedSubscription>;
 }
@@ -38,38 +30,6 @@ pub trait SubscriptionProvider: Send + Sync + 'static {
 #[derive(Clone)]
 struct ServerAppState {
     provider: Arc<dyn SubscriptionProvider>,
-}
-
-#[derive(Debug, Deserialize, Default)]
-struct SubQuery {
-    #[serde(default)]
-    token: Option<String>,
-}
-
-fn is_loopback_peer(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => v4.is_loopback(),
-        IpAddr::V6(v6) => {
-            v6.is_loopback()
-                || v6
-                    .to_ipv4_mapped()
-                    .map(|v4| v4.is_loopback())
-                    .unwrap_or(false)
-        }
-    }
-}
-
-fn check_request_authorized(peer_ip: IpAddr, policy: &SubAuthPolicy, query: &SubQuery) -> bool {
-    if is_loopback_peer(peer_ip) {
-        return true;
-    }
-    if !policy.lan_share || policy.lan_token.trim().is_empty() {
-        return false;
-    }
-    match query.token.as_deref() {
-        Some(tok) => tok == policy.lan_token.as_str(),
-        None => false,
-    }
 }
 
 fn build_yaml_response(sub: ResolvedSubscription) -> Response {
@@ -131,15 +91,7 @@ async fn handle_health() -> impl IntoResponse {
     (StatusCode::OK, "ok")
 }
 
-async fn handle_active(
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
-    Query(query): Query<SubQuery>,
-    State(state): State<ServerAppState>,
-) -> Response {
-    let policy = state.provider.auth_policy();
-    if !check_request_authorized(addr.ip(), &policy, &query) {
-        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
-    }
+async fn handle_active(State(state): State<ServerAppState>) -> Response {
     match state.provider.resolve_active() {
         Some(sub) => build_yaml_response(sub),
         None => (StatusCode::NOT_FOUND, "No active profile").into_response(),
@@ -147,22 +99,15 @@ async fn handle_active(
 }
 
 async fn handle_profile_by_id(
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Path(raw_id): Path<String>,
-    Query(query): Query<SubQuery>,
     State(state): State<ServerAppState>,
-) -> Response {
-    let policy = state.provider.auth_policy();
-    if !check_request_authorized(addr.ip(), &policy, &query) {
-        return (StatusCode::FORBIDDEN, "Forbidden").into_response();
-    }
-
+  ) -> Response {
     let decoded = percent_encoding::percent_decode_str(&raw_id)
         .decode_utf8_lossy()
         .trim()
         .to_string();
 
-    if decoded == "active" || decoded == "active.yaml" {
+    if decoded == "active" || decoded == "active.yaml" || decoded == "active.yml" {
         return match state.provider.resolve_active() {
             Some(sub) => build_yaml_response(sub),
             None => (StatusCode::NOT_FOUND, "No active profile").into_response(),
@@ -177,13 +122,20 @@ async fn handle_profile_by_id(
 
 struct RunningInstance {
     port: u16,
-    lan_share: bool,
     shutdown_tx: Option<oneshot::Sender<()>>,
 }
 
 pub struct SubServerController {
     inner: Mutex<Option<RunningInstance>>,
     running_flag: Arc<AtomicBool>,
+    bound_port: Arc<AtomicU16>,
+    generation: Arc<AtomicU64>,
+}
+
+impl Default for SubServerController {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl SubServerController {
@@ -191,42 +143,56 @@ impl SubServerController {
         Self {
             inner: Mutex::new(None),
             running_flag: Arc::new(AtomicBool::new(false)),
+            bound_port: Arc::new(AtomicU16::new(17890)),
+            generation: Arc::new(AtomicU64::new(0)),
         }
     }
 
     pub fn is_running(&self) -> bool {
-        self.running_flag.load(Ordering::Relaxed)
+        self.running_flag.load(Ordering::SeqCst)
     }
 
-    pub async fn restart_or_ensure(
-        &self,
-        port: u16,
-        lan_share: bool,
-        provider: Arc<dyn SubscriptionProvider>,
-    ) -> Result<(), String> {
+    pub fn bound_port(&self) -> u16 {
+        self.bound_port.load(Ordering::SeqCst)
+    }
+
+    pub async fn stop(&self) {
         let mut guard = self.inner.lock().await;
-
-        if let Some(existing) = guard.as_ref() {
-            if existing.port == port && existing.lan_share == lan_share && self.is_running() {
-                return Ok(());
-            }
-        }
-
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        self.running_flag.store(false, Ordering::SeqCst);
         if let Some(mut old) = guard.take() {
             if let Some(tx) = old.shutdown_tx.take() {
                 let _ = tx.send(());
             }
-            self.running_flag.store(false, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }
+
+    pub async fn start_or_restart(
+        &self,
+        port: u16,
+        provider: Arc<dyn SubscriptionProvider>,
+    ) -> Result<u16, String> {
+        let mut guard = self.inner.lock().await;
+
+        if port != 0 {
+            if let Some(existing) = guard.as_ref() {
+                if existing.port == port && self.is_running() {
+                    return Ok(existing.port);
+                }
+            }
+        }
+
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        if let Some(mut old) = guard.take() {
+            if let Some(tx) = old.shutdown_tx.take() {
+                let _ = tx.send(());
+            }
+            self.running_flag.store(false, Ordering::SeqCst);
             tokio::time::sleep(Duration::from_millis(35)).await;
         }
 
-        let bind_ip = if lan_share {
-            IpAddr::V4(Ipv4Addr::UNSPECIFIED)
-        } else {
-            IpAddr::V4(Ipv4Addr::LOCALHOST)
-        };
-        let bind_addr = SocketAddr::new(bind_ip, port);
-
+        let bind_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
         let mut last_err = None;
         let mut bound_listener = None;
         for _ in 0..5 {
@@ -251,6 +217,8 @@ impl SubServerController {
             )
         })?;
 
+        let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+
         let app_state = ServerAppState { provider };
         let router = Router::new()
             .route("/health", get(handle_health))
@@ -260,26 +228,31 @@ impl SubServerController {
             .with_state(app_state);
 
         let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
+        let my_gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let gen_ref = self.generation.clone();
         let flag = self.running_flag.clone();
-        flag.store(true, Ordering::Relaxed);
+
+        self.bound_port.store(actual_port, Ordering::SeqCst);
+        flag.store(true, Ordering::SeqCst);
 
         tokio::spawn(async move {
-            let svc = router.into_make_service_with_connect_info::<SocketAddr>();
+            let svc = router.into_make_service();
             let _ = axum::serve(listener, svc)
                 .with_graceful_shutdown(async move {
                     let _ = shutdown_rx.await;
                 })
                 .await;
-            flag.store(false, Ordering::Relaxed);
+            if gen_ref.load(Ordering::SeqCst) == my_gen {
+                flag.store(false, Ordering::SeqCst);
+            }
         });
 
         *guard = Some(RunningInstance {
-            port,
-            lan_share,
+            port: actual_port,
             shutdown_tx: Some(shutdown_tx),
         });
 
-        Ok(())
+        Ok(actual_port)
     }
 }
 
@@ -287,57 +260,61 @@ impl SubServerController {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_loopback_and_lan_auth_policy() {
-        let policy_closed = SubAuthPolicy {
-            lan_share: false,
-            lan_token: "secret123".to_string(),
-        };
-        let empty_q = SubQuery { token: None };
-        let valid_q = SubQuery {
-            token: Some("secret123".to_string()),
-        };
-        let wrong_q = SubQuery {
-            token: Some("wrong".to_string()),
-        };
+    struct DummyProvider;
 
-        // Loopback ALWAYS allowed even without token and when lan_share == false
-        assert!(check_request_authorized(
-            "127.0.0.1".parse().unwrap(),
-            &policy_closed,
-            &empty_q
-        ));
-        assert!(check_request_authorized(
-            "::1".parse().unwrap(),
-            &policy_closed,
-            &empty_q
-        ));
+    impl SubscriptionProvider for DummyProvider {
+        fn resolve_active(&self) -> Option<ResolvedSubscription> {
+            Some(ResolvedSubscription {
+                profile_name: "主力配置".to_string(),
+                yaml_content: "mixed-port: 7890\nproxies: []\n".to_string(),
+                subscription_userinfo: String::new(),
+            })
+        }
 
-        // LAN rejected when lan_share == false even with valid token
-        assert!(!check_request_authorized(
-            "192.168.1.50".parse().unwrap(),
-            &policy_closed,
-            &valid_q
-        ));
+        fn resolve_by_key(&self, key: &str) -> Option<ResolvedSubscription> {
+            let stem = key.trim_end_matches(".yaml").trim_end_matches(".yml");
+            if stem == "prof_01" || stem == "主力配置" {
+                self.resolve_active()
+            } else {
+                None
+            }
+        }
+    }
 
-        let policy_open = SubAuthPolicy {
-            lan_share: true,
-            lan_token: "secret123".to_string(),
-        };
-        assert!(!check_request_authorized(
-            "192.168.1.50".parse().unwrap(),
-            &policy_open,
-            &empty_q
-        ));
-        assert!(!check_request_authorized(
-            "192.168.1.50".parse().unwrap(),
-            &policy_open,
-            &wrong_q
-        ));
-        assert!(check_request_authorized(
-            "192.168.1.50".parse().unwrap(),
-            &policy_open,
-            &valid_q
-        ));
+    #[tokio::test]
+    async fn test_local_sub_server_start_routes_and_stop() {
+        let ctrl = SubServerController::new();
+        assert!(!ctrl.is_running());
+
+        let port = ctrl
+            .start_or_restart(0, Arc::new(DummyProvider))
+            .await
+            .expect("bind ephemeral localhost port");
+        assert!(ctrl.is_running());
+        assert!(port > 0);
+
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let active_body = client
+            .get(format!("http://127.0.0.1:{port}/sub/active.yaml"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(active_body.contains("mixed-port: 7890"));
+
+        let by_id_body = client
+            .get(format!("http://127.0.0.1:{port}/sub/prof_01.yaml"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(by_id_body, active_body);
+
+        ctrl.stop().await;
+        assert!(!ctrl.is_running());
     }
 }

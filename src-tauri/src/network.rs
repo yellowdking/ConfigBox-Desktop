@@ -7,9 +7,11 @@ use std::time::{Duration, Instant};
 use tokio::net::TcpStream;
 use tokio::sync::Semaphore;
 
-pub const DEFAULT_DOH_URL: &str = "https://223.5.5.5/resolve";
+pub const DEFAULT_DOH_URL: &str = "https://1.12.12.12/resolve";
 
 static TCP_SEMAPHORE: OnceLock<Arc<Semaphore>> = OnceLock::new();
+static DIRECT_DOH_CLIENT: OnceLock<Client> = OnceLock::new();
+static PROXY_DOH_CLIENT: OnceLock<Client> = OnceLock::new();
 
 fn tcp_semaphore() -> Arc<Semaphore> {
     TCP_SEMAPHORE
@@ -31,12 +33,18 @@ struct DohAnswer {
     data: String,
 }
 
-/// Returns true if an IP address is Fake-IP (`198.18.0.0/15`), loopback, unspecified, link-local, or broadcast.
+/// Returns true if an IP address is Fake-IP (`198.18.0.0/15`, `fc00::/18`), loopback, unspecified,
+/// `0.0.0.0/8` sinkhole, link-local, multicast, or broadcast.
 pub fn is_rejected_resolved_ip(ip: &IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             let o = v4.octets();
-            if v4.is_loopback() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast() {
+            if o[0] == 0
+                || v4.is_loopback()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+            {
                 return true;
             }
             // Hard-reject Clash TUN Fake-IP CIDR 198.18.0.0/15
@@ -71,13 +79,57 @@ pub fn is_ip_literal(host: &str) -> bool {
     clean.parse::<IpAddr>().is_ok()
 }
 
-fn build_direct_doh_client() -> Result<Client, String> {
-    Client::builder()
+pub fn filter_resolved_socket_addrs<I>(addrs: I) -> Vec<IpAddr>
+where
+    I: IntoIterator<Item = SocketAddr>,
+{
+    let mut v4s = Vec::new();
+    let mut v6s = Vec::new();
+    let mut seen = HashSet::new();
+    for sa in addrs {
+        let ip = sa.ip();
+        if is_rejected_resolved_ip(&ip) || !seen.insert(ip) {
+            continue;
+        }
+        if ip.is_ipv4() {
+            v4s.push(ip);
+        } else {
+            v6s.push(ip);
+        }
+    }
+    v4s.extend(v6s);
+    v4s
+}
+
+fn direct_doh_client() -> Result<&'static Client, String> {
+    if let Some(c) = DIRECT_DOH_CLIENT.get() {
+        return Ok(c);
+    }
+    let built = Client::builder()
         .no_proxy()
-        .timeout(Duration::from_secs(6))
-        .connect_timeout(Duration::from_secs(4))
+        .timeout(Duration::from_millis(3500))
+        .connect_timeout(Duration::from_millis(1800))
         .build()
-        .map_err(|e| format!("DoH 客户端初始化失败: {e}"))
+        .map_err(|e| format!("DoH 直连客户端初始化失败: {e}"))?;
+    let _ = DIRECT_DOH_CLIENT.set(built);
+    DIRECT_DOH_CLIENT
+        .get()
+        .ok_or_else(|| "DoH 直连客户端初始化失败".to_string())
+}
+
+fn proxy_doh_client() -> Result<&'static Client, String> {
+    if let Some(c) = PROXY_DOH_CLIENT.get() {
+        return Ok(c);
+    }
+    let built = Client::builder()
+        .timeout(Duration::from_millis(4000))
+        .connect_timeout(Duration::from_millis(2200))
+        .build()
+        .map_err(|e| format!("DoH 客户端初始化失败: {e}"))?;
+    let _ = PROXY_DOH_CLIENT.set(built);
+    PROXY_DOH_CLIENT
+        .get()
+        .ok_or_else(|| "DoH 客户端初始化失败".to_string())
 }
 
 async fn query_doh_single_type(
@@ -101,7 +153,7 @@ async fn query_doh_single_type(
     let resp = client
         .get(parsed_url)
         .header("Accept", "application/dns-json")
-        .header("User-Agent", "ConfigBox-Desktop/1.2")
+        .header("User-Agent", "ConfigBox-Desktop/1.3")
         .send()
         .await
         .map_err(|e| format!("DoH 请求失败: {e}"))?;
@@ -130,12 +182,13 @@ async fn query_doh_single_type(
     Ok(out)
 }
 
-async fn query_doh_dual_stack(client: &Client, endpoint: &str, domain: &str) -> Vec<IpAddr> {
+async fn query_doh_dual_stack(client: &Client, endpoint: &str, domain: &str) -> (Vec<IpAddr>, bool) {
     let (v4_res, v6_res) = tokio::join!(
         query_doh_single_type(client, endpoint, domain, "A", 1),
         query_doh_single_type(client, endpoint, domain, "AAAA", 28)
     );
 
+    let any_http_ok = v4_res.is_ok() || v6_res.is_ok();
     let mut result = Vec::new();
     let mut seen = HashSet::new();
 
@@ -153,13 +206,59 @@ async fn query_doh_dual_stack(client: &Client, endpoint: &str, domain: &str) -> 
             }
         }
     }
-    result
+    (result, any_http_ok)
 }
 
-/// Pure Anti-Fake-IP DoH resolver (`no_proxy()` + `198.18.0.0/15` hard block).
+fn provider_group_of(endpoint: &str) -> Option<&'static str> {
+    if endpoint.contains("1.12.12.12")
+        || endpoint.contains("120.53.53.53")
+        || endpoint.contains("doh.pub")
+    {
+        Some("dnspod")
+    } else if endpoint.contains("223.5.5.5")
+        || endpoint.contains("223.6.6.6")
+        || endpoint.contains("alidns.com")
+    {
+        Some("alidns")
+    } else {
+        None
+    }
+}
+
+async fn try_doh_endpoints(client: &Client, endpoints: &[&str], domain: &str) -> Vec<IpAddr> {
+    let mut tried = HashSet::new();
+    let mut answered_empty_groups = HashSet::new();
+
+    for &endpoint in endpoints {
+        let ep = endpoint.trim();
+        if ep.is_empty() || !tried.insert(ep) {
+            continue;
+        }
+        if let Some(group) = provider_group_of(ep) {
+            if answered_empty_groups.contains(group) {
+                continue;
+            }
+        }
+        let (ips, any_http_ok) = query_doh_dual_stack(client, ep, domain).await;
+        if !ips.is_empty() {
+            return ips;
+        }
+        if any_http_ok {
+            if let Some(group) = provider_group_of(ep) {
+                answered_empty_groups.insert(group);
+            }
+        }
+    }
+    Vec::new()
+}
+
+/// Anti-Fake-IP DNS resolver (`198.18.0.0/15` & `fc00::/18` hard block):
+/// 1) Direct (`no_proxy()`) JSON DoH across verified domestic & global endpoints
+/// 2) Proxy-aware JSON DoH fallback (for proxy-only networks / overseas GFW-poisoned domains)
+/// 3) OS `lookup_host` fallback strictly filtered through `!is_rejected_resolved_ip`
 /// Returns IPv4 addresses sorted before IPv6 addresses.
 pub async fn resolve_domain_ips(domain: &str, doh_url: &str) -> Result<Vec<String>, String> {
-    let clean = domain.trim().trim_start_matches('[').trim_end_matches(']');
+    let clean = domain.trim().trim_start_matches('[').trim_end_matches(']').trim();
     if clean.is_empty() {
         return Err("服务器地址为空".to_string());
     }
@@ -171,28 +270,57 @@ pub async fn resolve_domain_ips(domain: &str, doh_url: &str) -> Result<Vec<Strin
         return Ok(vec![ip.to_string()]);
     }
 
-    let client = build_direct_doh_client()?;
+    let query_domain = clean.trim_end_matches('.').trim();
+    if query_domain.is_empty() {
+        return Err("服务器地址为空".to_string());
+    }
+
     let primary = if doh_url.trim().is_empty() {
         DEFAULT_DOH_URL
     } else {
         doh_url.trim()
     };
 
-    let fallbacks = [
-        primary,
-        DEFAULT_DOH_URL,
-        "https://223.6.6.6/resolve",
-        "https://1.1.1.1/dns-query",
-    ];
-
-    let mut tried = HashSet::new();
-    for endpoint in fallbacks {
-        if !tried.insert(endpoint) {
-            continue;
-        }
-        let ips = query_doh_dual_stack(&client, endpoint, clean).await;
+    if let Ok(direct_client) = direct_doh_client() {
+        let direct_endpoints = [
+            primary,
+            "https://1.12.12.12/resolve",
+            "https://120.53.53.53/resolve",
+            "https://doh.pub/dns-query",
+            "https://223.5.5.5/resolve",
+            "https://223.6.6.6/resolve",
+            "https://1.1.1.1/dns-query",
+            "https://8.8.8.8/resolve",
+        ];
+        let ips = try_doh_endpoints(direct_client, &direct_endpoints, query_domain).await;
         if !ips.is_empty() {
             return Ok(ips.into_iter().map(|ip| ip.to_string()).collect());
+        }
+    }
+
+    if let Ok(proxy_client) = proxy_doh_client() {
+        let proxy_endpoints = [
+            primary,
+            "https://1.1.1.1/dns-query",
+            "https://8.8.8.8/resolve",
+            "https://1.12.12.12/resolve",
+            "https://doh.pub/dns-query",
+        ];
+        let ips = try_doh_endpoints(proxy_client, &proxy_endpoints, query_domain).await;
+        if !ips.is_empty() {
+            return Ok(ips.into_iter().map(|ip| ip.to_string()).collect());
+        }
+    }
+
+    if let Ok(Ok(resolved)) = tokio::time::timeout(
+        Duration::from_millis(2500),
+        tokio::net::lookup_host((query_domain, 443)),
+    )
+    .await
+    {
+        let filtered = filter_resolved_socket_addrs(resolved);
+        if !filtered.is_empty() {
+            return Ok(filtered.into_iter().map(|ip| ip.to_string()).collect());
         }
     }
 
@@ -320,7 +448,35 @@ mod tests {
         assert!(is_rejected_resolved_ip(&"198.19.255.254".parse().unwrap()));
         assert!(is_rejected_resolved_ip(&"127.0.0.1".parse().unwrap()));
         assert!(is_rejected_resolved_ip(&"0.0.0.0".parse().unwrap()));
+        assert!(is_rejected_resolved_ip(&"0.0.0.1".parse().unwrap()));
+        assert!(is_rejected_resolved_ip(&"169.254.10.20".parse().unwrap()));
+        assert!(is_rejected_resolved_ip(&"::1".parse().unwrap()));
+        assert!(is_rejected_resolved_ip(&"fc00::1234".parse().unwrap()));
+        assert!(is_rejected_resolved_ip(&"fe80::1".parse().unwrap()));
+        assert!(is_rejected_resolved_ip(
+            &"::ffff:198.18.0.8".parse().unwrap()
+        ));
         assert!(!is_rejected_resolved_ip(&"1.1.1.1".parse().unwrap()));
         assert!(!is_rejected_resolved_ip(&"198.20.1.1".parse().unwrap()));
+        assert!(!is_rejected_resolved_ip(
+            &"2606:4700:4700::1111".parse().unwrap()
+        ));
+
+        let raw_addrs: Vec<SocketAddr> = vec![
+            "198.18.0.42:443".parse().unwrap(),
+            "[fc00::abcd]:443".parse().unwrap(),
+            "[2001:4860:4860::8888]:443".parse().unwrap(),
+            "93.184.216.34:443".parse().unwrap(),
+            "127.0.0.1:443".parse().unwrap(),
+            "93.184.216.34:443".parse().unwrap(),
+        ];
+        let filtered = filter_resolved_socket_addrs(raw_addrs);
+        assert_eq!(
+            filtered,
+            vec![
+                "93.184.216.34".parse::<IpAddr>().unwrap(),
+                "2001:4860:4860::8888".parse::<IpAddr>().unwrap(),
+            ]
+        );
     }
 }

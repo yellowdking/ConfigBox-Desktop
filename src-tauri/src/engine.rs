@@ -96,6 +96,25 @@ fn is_known_colon_key(key_lower: &str) -> bool {
     STRICT_TOP_LEVEL_PROXY_KEYS.contains(&key_lower) || EXTRA_KNOWN_COLON_KEYS.contains(&key_lower)
 }
 
+fn fnv1a_mix64(domain_tag: &[u8], text: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in domain_tag.iter().chain(text.as_bytes().iter()) {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h = (h ^ (h >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h = (h ^ (h >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    h ^ (h >> 31)
+}
+
+pub fn deterministic_node_id(name: &str) -> String {
+    format!("n_{:016x}", fnv1a_mix64(b"configbox:node:", name.trim()))
+}
+
+pub fn deterministic_group_id(name: &str) -> String {
+    format!("g_{:016x}", fnv1a_mix64(b"configbox:group:", name.trim()))
+}
+
 fn yaml_key_value_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^([A-Za-z0-9_.-]+)\s*:(.*)$").expect("valid regex"))
@@ -495,6 +514,7 @@ fn apply_prefix_and_sub_tag(
                     tagged.dialer_proxy.clone(),
                 )
             } else {
+                tagged.id = deterministic_node_id(&tagged.name);
                 tagged
             }
         })
@@ -1035,11 +1055,9 @@ pub fn build_proxy_group(
     existing_raw_yaml: Option<&str>,
     enabled: bool,
 ) -> ProxyGroupEntry {
-    let effective_id = id
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(new_short_id);
+    let _ = id;
     let clean_name = name.trim().to_string();
+    let effective_id = deterministic_group_id(&clean_name);
     let clean_type = {
         let t = group_type.trim();
         if t.is_empty() {
@@ -1144,6 +1162,7 @@ pub fn update_node_basic_fields(
     }
 
     let mut updated = node.clone();
+    updated.id = deterministic_node_id(&clean_name);
     updated.name = clean_name;
     updated.server = clean_server;
     updated.port = port;
@@ -1162,7 +1181,7 @@ pub fn apply_dialer_proxy(
     nodes
         .iter()
         .map(|node| {
-            if exit_ids.contains(&node.id) {
+            if exit_ids.contains(&node.id) || exit_ids.contains(&node.name) {
                 let safe_entry = clean_entry
                     .filter(|&e| e != node.name)
                     .map(|e| e.to_string());
@@ -1185,14 +1204,23 @@ pub fn ensure_unique_node_name(
     candidate: &ProxyNode,
     existing_names: &HashSet<String>,
 ) -> ProxyNode {
-    if !existing_names.contains(&candidate.name) {
-        return candidate.clone();
+    let base_name = candidate.name.trim();
+    if !base_name.is_empty() && !existing_names.contains(base_name) {
+        let mut copy = candidate.clone();
+        copy.name = base_name.to_string();
+        copy.id = deterministic_node_id(base_name);
+        return copy;
     }
+    let stem = if base_name.is_empty() {
+        "节点"
+    } else {
+        base_name
+    };
     let mut idx = 2usize;
-    let mut unique = format!("{} ({idx})", candidate.name);
+    let mut unique = format!("{stem} ({idx})");
     while existing_names.contains(&unique) {
         idx += 1;
-        unique = format!("{} ({idx})", candidate.name);
+        unique = format!("{stem} ({idx})");
     }
     update_node_basic_fields(
         candidate,
@@ -1228,7 +1256,28 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
     let was_domain = !old_server.is_empty() && !is_ip_address(old_server);
 
     let mut map = parse_map(&node.raw_yaml).unwrap_or_default();
+    if !node.name.trim().is_empty() && !map.contains_key("name") {
+        map.insert("name".into(), Value::String(node.name.trim().to_string()));
+    }
+    if !node.proxy_type.trim().is_empty() && !map.contains_key("type") {
+        map.insert(
+            "type".into(),
+            Value::String(node.proxy_type.trim().to_string()),
+        );
+    }
     map.insert("server".into(), Value::String(clean_ip.to_string()));
+    if !map.contains_key("port") {
+        map.insert("port".into(), Value::Number(node.port.into()));
+    }
+    if !map.contains_key("udp") {
+        map.insert("udp".into(), Value::Bool(node.udp));
+    }
+    if let Some(ref dp) = node.dialer_proxy {
+        let dp_trim = dp.trim();
+        if !dp_trim.is_empty() && !map.contains_key("dialer-proxy") {
+            map.insert("dialer-proxy".into(), Value::String(dp_trim.to_string()));
+        }
+    }
 
     if was_domain {
         let type_lower = node.proxy_type.to_ascii_lowercase();
@@ -1237,9 +1286,11 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
 
         match type_lower.as_str() {
             "trojan" | "hysteria2" | "hysteria" | "tuic" | "anytls" => {
+                let disable_sni =
+                    type_lower == "tuic" && val_to_bool(map.get("disable-sni")) == Some(true);
                 let has_sni = val_to_string(map.get("sni"))
                     .is_some_and(|s| !s.trim().is_empty());
-                if !has_sni {
+                if !disable_sni && !has_sni {
                     map.insert("sni".into(), Value::String(old_server.to_string()));
                 }
             }
@@ -1254,12 +1305,45 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
                     }
                 }
             }
+            "http" | "socks5" => {
+                if tls_enabled {
+                    let has_sni = val_to_string(map.get("sni"))
+                        .is_some_and(|s| !s.trim().is_empty());
+                    if !has_sni {
+                        map.insert("sni".into(), Value::String(old_server.to_string()));
+                    }
+                }
+            }
+            "ss" => {
+                let plugin_lower = val_to_string(map.get("plugin"))
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .unwrap_or_default();
+                if matches!(
+                    plugin_lower.as_str(),
+                    "obfs" | "simple-obfs" | "v2ray-plugin" | "shadow-tls"
+                ) {
+                    let mut plugin_opts = map
+                        .get("plugin-opts")
+                        .and_then(|v| v.as_mapping().cloned())
+                        .unwrap_or_default();
+                    let has_plugin_host = plugin_opts.iter().any(|(k, v)| {
+                        val_to_string(Some(k)).is_some_and(|ks| ks.eq_ignore_ascii_case("host"))
+                            && val_to_string(Some(v)).is_some_and(|vs| !vs.trim().is_empty())
+                    });
+                    if !has_plugin_host {
+                        plugin_opts
+                            .insert(str_key("host"), Value::String(old_server.to_string()));
+                        map.insert("plugin-opts".into(), Value::Mapping(plugin_opts));
+                    }
+                }
+            }
             _ => {}
         }
 
-        let is_ws = val_to_string(map.get("network"))
-            .is_some_and(|s| s.eq_ignore_ascii_case("ws"));
-        if is_ws {
+        let network_lower = val_to_string(map.get("network"))
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        if network_lower == "ws" {
             let mut ws_opts = map
                 .get("ws-opts")
                 .and_then(|v| v.as_mapping().cloned())
@@ -1277,10 +1361,30 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
             }
             ws_opts.insert(str_key("headers"), Value::Mapping(headers));
             map.insert("ws-opts".into(), Value::Mapping(ws_opts));
+        } else if network_lower == "h2" {
+            let mut h2_opts = map
+                .get("h2-opts")
+                .and_then(|v| v.as_mapping().cloned())
+                .unwrap_or_default();
+            let has_h2_host = match h2_opts.get(&str_key("host")) {
+                Some(Value::Sequence(seq)) => seq
+                    .iter()
+                    .any(|v| val_to_string(Some(v)).is_some_and(|s| !s.trim().is_empty())),
+                Some(other) => val_to_string(Some(other)).is_some_and(|s| !s.trim().is_empty()),
+                None => false,
+            };
+            if !has_h2_host {
+                h2_opts.insert(
+                    str_key("host"),
+                    Value::Sequence(vec![Value::String(old_server.to_string())]),
+                );
+                map.insert("h2-opts".into(), Value::Mapping(h2_opts));
+            }
         }
     }
 
     let mut updated = node.clone();
+    updated.id = deterministic_node_id(&updated.name);
     updated.server = clean_ip.to_string();
     updated.raw_yaml = dump_map(&map);
     updated
@@ -1303,7 +1407,7 @@ pub fn copy_node_to_profile(
         .map(|d| d.to_string());
 
     let mut raw_copy = node.clone();
-    raw_copy.id = new_short_id();
+    raw_copy.id = deterministic_node_id(&node.name);
     raw_copy.source = NodeSource::Custom;
     raw_copy.subscription_id = None;
 
@@ -1439,7 +1543,7 @@ pub fn compose_custom_profile(
 
     for pool_node in selected_pool_nodes {
         let mut raw_copy = pool_node.node.clone();
-        raw_copy.id = new_short_id();
+        raw_copy.id = deterministic_node_id(&raw_copy.name);
         raw_copy.source = NodeSource::Custom;
         raw_copy.subscription_id = None;
         raw_copy.origin_profile_id = Some(pool_node.origin_profile_id.clone());
@@ -1459,7 +1563,7 @@ pub fn compose_custom_profile(
         for g in &base.proxy_groups {
             if existing_group_names.insert(g.name.clone()) {
                 let mut copy_g = g.clone();
-                copy_g.id = new_short_id();
+                copy_g.id = deterministic_group_id(&copy_g.name);
                 merged_groups.push(copy_g);
             }
         }
@@ -1470,7 +1574,7 @@ pub fn compose_custom_profile(
                 && existing_group_names.insert(g.name.clone())
             {
                 let mut copy_g = g.clone();
-                copy_g.id = new_short_id();
+                copy_g.id = deterministic_group_id(&copy_g.name);
                 merged_groups.push(copy_g);
             }
         }
@@ -1815,7 +1919,7 @@ pub fn parse_nodes_from_yaml(
             extract_nodes_from_parsed_value(doc, source, sub_id, &mut extracted);
         }
         if !extracted.is_empty() && extracted.iter().all(is_valid_parsed_node) {
-            return Ok(extracted);
+            return Ok(deduplicate_nodes(&extracted));
         }
     }
 
@@ -1832,7 +1936,7 @@ pub fn parse_nodes_from_yaml(
     }
 
     if !repaired.is_empty() {
-        return Ok(repaired);
+        return Ok(deduplicate_nodes(&repaired));
     }
 
     Err("未能识别有效节点 YAML，请确认包含 name / type / server / port 字段".to_string())
@@ -2331,7 +2435,7 @@ pub fn map_to_proxy_node(
         .filter(|s| !s.is_empty() && s != &name);
 
     Some(ProxyNode {
-        id: new_short_id(),
+        id: deterministic_node_id(&name),
         name,
         proxy_type,
         server,
@@ -2370,7 +2474,7 @@ pub fn map_to_proxy_group(map: &YamlMap) -> Option<ProxyGroupEntry> {
     let interval = val_to_u32(map.get("interval"));
 
     Some(ProxyGroupEntry {
-        id: new_short_id(),
+        id: deterministic_group_id(&name),
         name,
         group_type,
         proxies,
@@ -2408,7 +2512,7 @@ pub fn parse_rule_line(line: &str) -> RuleEntry {
     }
 }
 
-fn deduplicate_nodes(nodes: &[ProxyNode]) -> Vec<ProxyNode> {
+pub fn deduplicate_nodes(nodes: &[ProxyNode]) -> Vec<ProxyNode> {
     let mut seen: HashSet<String> = HashSet::with_capacity(nodes.len());
     nodes
         .iter()
@@ -2418,6 +2522,22 @@ fn deduplicate_nodes(nodes: &[ProxyNode]) -> Vec<ProxyNode> {
             unique
         })
         .collect()
+}
+
+pub fn normalize_proxy_groups(groups: &[ProxyGroupEntry]) -> Vec<ProxyGroupEntry> {
+    let mut seen: HashSet<String> = HashSet::with_capacity(groups.len());
+    let mut out = Vec::with_capacity(groups.len());
+    for g in groups {
+        let clean_name = g.name.trim().to_string();
+        if clean_name.is_empty() || !seen.insert(clean_name.clone()) {
+            continue;
+        }
+        let mut copy = g.clone();
+        copy.name = clean_name.clone();
+        copy.id = deterministic_group_id(&clean_name);
+        out.push(copy);
+    }
+    out
 }
 
 fn has_dynamic_group_members(map: &YamlMap) -> bool {
@@ -2974,5 +3094,91 @@ rules:
         assert_eq!(17890, settings.sub_port);
         assert!(settings.sub_running);
         assert!(settings.close_to_tray);
+    }
+
+    #[test]
+    fn replace_node_server_with_ip_handles_ipv6_ss_obfs_h2_anytls_and_deterministic_ids() {
+        // 1. Hysteria2 without explicit sni -> preserves domain in sni and strips IPv6 brackets
+        let hy2_nodes = parse_nodes_from_yaml(
+            "- {name: HY2-IPv6, type: hysteria2, server: hy2.example.com, port: 8443, password: secret}",
+            NodeSource::Custom,
+            None,
+        )
+        .unwrap();
+        let orig_id = hy2_nodes[0].id.clone();
+        assert_eq!(orig_id, deterministic_node_id("HY2-IPv6"));
+        let hy2_ip = replace_node_server_with_ip(&hy2_nodes[0], "[2001:db8::88]");
+        assert_eq!(orig_id, hy2_ip.id);
+        assert_eq!("2001:db8::88", hy2_ip.server);
+        let hy2_map = parse_map(&hy2_ip.raw_yaml).unwrap();
+        assert_eq!(
+            Some("2001:db8::88".to_string()),
+            val_to_string(hy2_map.get("server"))
+        );
+        assert_eq!(
+            Some("hy2.example.com".to_string()),
+            val_to_string(hy2_map.get("sni"))
+        );
+
+        // 2. AnyTLS & TUIC preserve original domain as sni
+        let anytls_nodes = parse_nodes_from_yaml(
+            "- {name: AnyTLS-01, type: anytls, server: any.example.com, port: 443, password: pass}",
+            NodeSource::Custom,
+            None,
+        )
+        .unwrap();
+        let anytls_ip = replace_node_server_with_ip(&anytls_nodes[0], "198.51.100.77");
+        let anytls_map = parse_map(&anytls_ip.raw_yaml).unwrap();
+        assert_eq!(
+            Some("any.example.com".to_string()),
+            val_to_string(anytls_map.get("sni"))
+        );
+
+        // 3. VMess TLS + H2 preserves servername and h2-opts.host
+        let vmess_h2 = parse_nodes_from_yaml(
+            "- name: VMess-H2\n  type: vmess\n  server: h2.example.com\n  port: 443\n  uuid: 11111111-2222-3333-4444-555555555555\n  alterId: 0\n  cipher: auto\n  tls: true\n  network: h2\n  h2-opts:\n    path: /h2",
+            NodeSource::Custom,
+            None,
+        )
+        .unwrap();
+        let vmess_ip = replace_node_server_with_ip(&vmess_h2[0], "203.0.113.55");
+        let vmess_map = parse_map(&vmess_ip.raw_yaml).unwrap();
+        assert_eq!(
+            Some("h2.example.com".to_string()),
+            val_to_string(vmess_map.get("servername"))
+        );
+        let h2_opts = value_to_map(vmess_map.get("h2-opts").unwrap()).unwrap();
+        let h2_hosts = h2_opts.get("host").unwrap().as_sequence().unwrap();
+        assert_eq!(
+            Some("h2.example.com".to_string()),
+            val_to_string(h2_hosts.first())
+        );
+
+        // 4. Shadowsocks obfs plugin preserves plugin-opts.host
+        let ss_obfs = parse_nodes_from_yaml(
+            "- name: SS-Obfs\n  type: ss\n  server: obfs.example.com\n  port: 8388\n  cipher: aes-256-gcm\n  password: pwd\n  plugin: obfs\n  plugin-opts:\n    mode: tls",
+            NodeSource::Custom,
+            None,
+        )
+        .unwrap();
+        let ss_ip = replace_node_server_with_ip(&ss_obfs[0], "198.51.100.99");
+        let ss_map = parse_map(&ss_ip.raw_yaml).unwrap();
+        let plugin_opts = value_to_map(ss_map.get("plugin-opts").unwrap()).unwrap();
+        assert_eq!(
+            Some("obfs.example.com".to_string()),
+            val_to_string(plugin_opts.get("host"))
+        );
+
+        // 5. Renaming node updates deterministic ID cleanly
+        let renamed = update_node_basic_fields(
+            &ss_ip,
+            "SS-Obfs-Renamed",
+            &ss_ip.server,
+            ss_ip.port,
+            ss_ip.udp,
+            None,
+        );
+        assert_eq!(deterministic_node_id("SS-Obfs-Renamed"), renamed.id);
+        assert_ne!(ss_ip.id, renamed.id);
     }
 }

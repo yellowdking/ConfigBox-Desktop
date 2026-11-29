@@ -5,8 +5,57 @@ import type {
   NodeSubscription,
   PoolSnapshot,
   ProxyNode,
+  SpeedtestRequest,
   SplitProfile,
 } from './types';
+
+function normalizeSpeedtestItem(val: unknown): LatencyState {
+  if (typeof val === 'number') {
+    return { testing: false, phase: 'done', latencyMs: val };
+  }
+  if (!val || typeof val !== 'object') {
+    return { testing: false, phase: 'done', latencyMs: null, error: '超时' };
+  }
+  const obj = val as Record<string, unknown>;
+  const latencyMs =
+    typeof obj.latencyMs === 'number' && obj.latencyMs >= 0 ? obj.latencyMs : null;
+  const rawSpeedMBps =
+    typeof obj.speedMBps === 'number'
+      ? obj.speedMBps
+      : typeof obj.speedMbps === 'number'
+        ? obj.speedMbps
+        : null;
+  const downMbps =
+    typeof obj.downMbps === 'number'
+      ? obj.downMbps
+      : rawSpeedMBps !== null
+        ? rawSpeedMBps * 8
+        : null;
+  const speedMBps =
+    rawSpeedMBps !== null
+      ? rawSpeedMBps
+      : downMbps !== null
+        ? downMbps / 8
+        : null;
+  const egressIp =
+    typeof obj.egressIp === 'string' && obj.egressIp.trim().length > 0
+      ? obj.egressIp.trim()
+      : null;
+  const rawErr =
+    typeof obj.error === 'string' && obj.error.trim().length > 0
+      ? obj.error.trim()
+      : null;
+
+  return {
+    testing: false,
+    phase: 'done',
+    latencyMs,
+    speedMBps,
+    downMbps,
+    egressIp,
+    error: rawErr ?? (latencyMs === null ? '超时' : null),
+  };
+}
 
 export const api = {
   getSnapshot(): Promise<PoolSnapshot> {
@@ -152,21 +201,34 @@ export const api = {
     }
     if (raw && typeof raw === 'object') {
       for (const [id, val] of Object.entries(raw as Record<string, unknown>)) {
-        if (typeof val === 'number') {
-          result[id] = { testing: false, latencyMs: val };
-        } else if (val === null || val === undefined) {
-          result[id] = { testing: false, latencyMs: null, error: '超时' };
-        } else if (typeof val === 'object') {
-          const obj = val as LatencyState;
-          result[id] = {
-            testing: false,
-            latencyMs: obj.latencyMs ?? null,
-            error: obj.error ?? (obj.latencyMs == null ? '超时' : undefined),
-          };
-        }
+        result[id] = normalizeSpeedtestItem(val);
       }
     }
     return result;
+  },
+
+  async runNodesSpeedtest(req: SpeedtestRequest): Promise<Record<string, LatencyState>> {
+    const raw = await invoke<unknown>('run_nodes_speedtest', { req });
+    const result: Record<string, LatencyState> = {};
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (item && typeof item === 'object' && 'id' in item) {
+          const id = String((item as { id: unknown }).id);
+          result[id] = normalizeSpeedtestItem(item);
+        }
+      }
+      return result;
+    }
+    if (raw && typeof raw === 'object') {
+      for (const [id, val] of Object.entries(raw as Record<string, unknown>)) {
+        result[id] = normalizeSpeedtestItem(val);
+      }
+    }
+    return result;
+  },
+
+  cancelNodesSpeedtest(): Promise<void> {
+    return invoke<void>('cancel_nodes_speedtest');
   },
 
   resolveDomainIps(domain: string): Promise<string[]> {

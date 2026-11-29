@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import {
   FolderKanban,
@@ -16,7 +16,12 @@ import type {
   LatencyState,
   NodeSubscription,
   PoolSnapshot,
+  ProxyGroupEntry,
   ProxyNode,
+  SpeedtestMode,
+  SpeedtestProgressEvent,
+  SpeedtestProgressSummary,
+  SpeedtestSettings,
   SplitProfile,
 } from './types';
 import { ProfilesTab } from './components/ProfilesTab';
@@ -165,6 +170,90 @@ const PixelChickLogo: React.FC = () => (
   </svg>
 );
 
+const SPEEDTEST_MODE_KEY = 'cb_speedtest_mode';
+const SPEEDTEST_SETTINGS_KEY = 'cb_speedtest_settings';
+
+const DEFAULT_SPEEDTEST_SETTINGS: SpeedtestSettings = {
+  latencyUrl: 'https://cp.cloudflare.com/generate_204',
+  downloadUrl: 'https://speed.cloudflare.com/__down?bytes=50000000',
+  timeoutMs: 5000,
+  durationMs: 6000,
+  threads: 8,
+};
+
+function loadInitialSpeedtestMode(): SpeedtestMode {
+  try {
+    const raw = localStorage.getItem(SPEEDTEST_MODE_KEY);
+    if (raw === 'latency' || raw === 'full' || raw === 'tcping') {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'latency';
+}
+
+function loadInitialSpeedtestSettings(): SpeedtestSettings {
+  try {
+    const raw = localStorage.getItem(SPEEDTEST_SETTINGS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SpeedtestSettings>;
+      return {
+        latencyUrl:
+          typeof parsed.latencyUrl === 'string' && parsed.latencyUrl.trim()
+            ? parsed.latencyUrl.trim()
+            : DEFAULT_SPEEDTEST_SETTINGS.latencyUrl,
+        downloadUrl:
+          typeof parsed.downloadUrl === 'string' && parsed.downloadUrl.trim()
+            ? parsed.downloadUrl.trim()
+            : DEFAULT_SPEEDTEST_SETTINGS.downloadUrl,
+        timeoutMs:
+          typeof parsed.timeoutMs === 'number' && parsed.timeoutMs >= 1000
+            ? parsed.timeoutMs
+            : DEFAULT_SPEEDTEST_SETTINGS.timeoutMs,
+        durationMs:
+          typeof parsed.durationMs === 'number' && parsed.durationMs >= 2000
+            ? parsed.durationMs
+            : DEFAULT_SPEEDTEST_SETTINGS.durationMs,
+        threads: parsed.threads === 1 ? 1 : 8,
+      };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return DEFAULT_SPEEDTEST_SETTINGS;
+}
+
+function settleCancelledMap(
+  prev: Record<string, LatencyState>,
+  keysToSettle: Iterable<string>,
+): Record<string, LatencyState> {
+  const next = { ...prev };
+  for (const k of keysToSettle) {
+    const cur = next[k];
+    if (!cur?.testing) continue;
+    if (typeof cur.latencyMs === 'number') {
+      next[k] = { ...cur, testing: false, phase: 'done' };
+    } else {
+      delete next[k];
+    }
+  }
+  return next;
+}
+
+interface ActiveSpeedtestRun {
+  requestId: string;
+  scope: 'active' | 'pool';
+  total: number;
+  targetKeys: Set<string>;
+  auxKeys: Set<string>;
+  doneKeys: Set<string>;
+  keyToNodeId: Map<string, string>;
+  keyToNodeName: Map<string, string>;
+  streamFinal: Map<string, LatencyState>;
+  cancelled: boolean;
+}
+
 export function App() {
   const [snapshot, setSnapshot] = useState<PoolSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -172,8 +261,22 @@ export function App() {
 
   const [latencies, setLatencies] = useState<Record<string, LatencyState>>({});
   const [testingLatency, setTestingLatency] = useState(false);
+  const [latencyProgress, setLatencyProgress] =
+    useState<SpeedtestProgressSummary | null>(null);
+
   const [poolLatencies, setPoolLatencies] = useState<Record<string, LatencyState>>({});
   const [testingPool, setTestingPool] = useState(false);
+  const [poolProgress, setPoolProgress] =
+    useState<SpeedtestProgressSummary | null>(null);
+
+  const [speedtestMode, setSpeedtestMode] = useState<SpeedtestMode>(
+    loadInitialSpeedtestMode,
+  );
+  const [speedtestSettings, setSpeedtestSettings] = useState<SpeedtestSettings>(
+    loadInitialSpeedtestSettings,
+  );
+
+  const activeRunRef = useRef<ActiveSpeedtestRun | null>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
 
   const [toast, setToast] = useState<{
@@ -239,6 +342,13 @@ export function App() {
 
   const handleSelectProfile = useCallback(
     async (profileId: string) => {
+      if (activeRunRef.current?.scope === 'active') {
+        activeRunRef.current.cancelled = true;
+        activeRunRef.current = null;
+        setTestingLatency(false);
+        setLatencyProgress(null);
+        void api.cancelNodesSpeedtest().catch(() => {});
+      }
       setLatencies({});
       await runSnapshotAction(() => api.selectProfile(profileId));
     },
@@ -286,73 +396,407 @@ export function App() {
     );
   }, [runSnapshotAction]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(SPEEDTEST_MODE_KEY, speedtestMode);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [speedtestMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        SPEEDTEST_SETTINGS_KEY,
+        JSON.stringify(speedtestSettings),
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [speedtestSettings]);
+
+  const handleChangeSpeedtestSettings = useCallback(
+    (patch: Partial<SpeedtestSettings>) => {
+      setSpeedtestSettings((prev) => ({ ...prev, ...patch }));
+    },
+    [],
+  );
+
+  // Live streaming listener for speedtest-progress events
+  useEffect(() => {
+    let unlistenProgress: (() => void) | undefined;
+    listen<SpeedtestProgressEvent>('speedtest-progress', (event) => {
+      const ev = event.payload;
+      const run = activeRunRef.current;
+      if (!ev || !run || run.cancelled || ev.requestId !== run.requestId) {
+        return;
+      }
+
+      const rawObj = ev as unknown as Record<string, unknown>;
+      const rawSpeedMBps =
+        typeof ev.speedMBps === 'number'
+          ? ev.speedMBps
+          : typeof rawObj.speedMbps === 'number'
+            ? rawObj.speedMbps
+            : null;
+      const downMbps =
+        typeof ev.downMbps === 'number'
+          ? ev.downMbps
+          : rawSpeedMBps !== null
+            ? rawSpeedMBps * 8
+            : null;
+      const speedMBps =
+        rawSpeedMBps !== null
+          ? rawSpeedMBps
+          : downMbps !== null
+            ? downMbps / 8
+            : null;
+      const latencyMs =
+        typeof ev.latencyMs === 'number' && ev.latencyMs >= 0
+          ? ev.latencyMs
+          : null;
+      const egressIp =
+        typeof ev.egressIp === 'string' && ev.egressIp.trim().length > 0
+          ? ev.egressIp.trim()
+          : null;
+      const errText =
+        typeof ev.error === 'string' && ev.error.trim().length > 0
+          ? ev.error.trim()
+          : null;
+      const isDone = Boolean(ev.done || ev.phase === 'done');
+
+      const buildNextState = (prev?: LatencyState): LatencyState => {
+        if (!isDone) {
+          return {
+            testing: true,
+            phase: ev.phase === 'speed' ? 'speed' : 'latency',
+            latencyMs: latencyMs ?? prev?.latencyMs ?? null,
+            speedMBps: speedMBps ?? prev?.speedMBps ?? null,
+            downMbps: downMbps ?? prev?.downMbps ?? null,
+            egressIp: egressIp ?? prev?.egressIp ?? null,
+            error: null,
+          };
+        }
+        const finalLatency = latencyMs ?? prev?.latencyMs ?? null;
+        const finalSpeed = speedMBps ?? prev?.speedMBps ?? null;
+        const finalDown = downMbps ?? prev?.downMbps ?? null;
+        const finalEgress = egressIp ?? prev?.egressIp ?? null;
+        return {
+          testing: false,
+          phase: 'done',
+          latencyMs: finalLatency,
+          speedMBps: finalSpeed,
+          downMbps: finalDown,
+          egressIp: finalEgress,
+          error: errText ?? (finalLatency === null ? '超时' : null),
+        };
+      };
+
+      const key = ev.id;
+      if (isDone && run.targetKeys.has(key)) {
+        run.doneKeys.add(key);
+        const summary = { done: run.doneKeys.size, total: run.total };
+        if (run.scope === 'active') {
+          setLatencyProgress(summary);
+        } else {
+          setPoolProgress(summary);
+        }
+      }
+
+      if (run.scope === 'active') {
+        setLatencies((prev) => {
+          const nextState = buildNextState(prev[key]);
+          if (isDone) run.streamFinal.set(key, nextState);
+          const next = { ...prev, [key]: nextState };
+          const nodeName = run.keyToNodeName.get(key) || ev.name;
+          if (nodeName) next[nodeName] = nextState;
+          return next;
+        });
+      } else {
+        setPoolLatencies((prev) => {
+          const nextState = buildNextState(prev[key]);
+          if (isDone) run.streamFinal.set(key, nextState);
+          const next = { ...prev, [key]: nextState };
+          const nodeId = run.keyToNodeId.get(key);
+          if (nodeId) next[nodeId] = nextState;
+          return next;
+        });
+      }
+    })
+      .then((fn) => {
+        unlistenProgress = fn;
+      })
+      .catch(() => {
+        // Ignore outside Tauri runtime
+      });
+
+    return () => {
+      unlistenProgress?.();
+    };
+  }, []);
+
+  const cancelPreviousRunState = useCallback(() => {
+    const prevRun = activeRunRef.current;
+    if (!prevRun) return;
+    prevRun.cancelled = true;
+    activeRunRef.current = null;
+    const allKeys = [...prevRun.targetKeys, ...prevRun.auxKeys];
+    if (prevRun.scope === 'active') {
+      setTestingLatency(false);
+      setLatencyProgress(null);
+      setLatencies((prev) => settleCancelledMap(prev, allKeys));
+    } else {
+      setTestingPool(false);
+      setPoolProgress(null);
+      setPoolLatencies((prev) => settleCancelledMap(prev, allKeys));
+    }
+  }, []);
+
+  const handleCancelSpeedtest = useCallback(async () => {
+    const hadRun = activeRunRef.current !== null;
+    cancelPreviousRunState();
+    try {
+      await api.cancelNodesSpeedtest();
+    } catch {
+      // Ignore benign cancellation errors
+    }
+    if (hadRun) {
+      notify('已停止测速');
+    }
+  }, [cancelPreviousRunState, notify]);
+
   const handleTestNodes = useCallback(
-    async (nodes: ProxyNode[]) => {
+    async (nodes: ProxyNode[], modeOverride?: SpeedtestMode) => {
       if (nodes.length === 0) return;
+      cancelPreviousRunState();
+
+      const mode = modeOverride ?? speedtestMode;
+      const requestId = `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const targetKeys = new Set(nodes.map((n) => n.id));
+      const auxKeys = new Set(nodes.map((n) => n.name));
+      const keyToNodeId = new Map<string, string>();
+      const keyToNodeName = new Map<string, string>();
+      for (const n of nodes) {
+        keyToNodeId.set(n.id, n.id);
+        keyToNodeName.set(n.id, n.name);
+      }
+
+      const run: ActiveSpeedtestRun = {
+        requestId,
+        scope: 'active',
+        total: nodes.length,
+        targetKeys,
+        auxKeys,
+        doneKeys: new Set(),
+        keyToNodeId,
+        keyToNodeName,
+        streamFinal: new Map(),
+        cancelled: false,
+      };
+      activeRunRef.current = run;
+
       setTestingLatency(true);
+      setLatencyProgress({ done: 0, total: nodes.length });
       setLatencies((prev) => {
         const next = { ...prev };
         for (const n of nodes) {
-          next[n.id] = { testing: true };
+          const pending: LatencyState = {
+            testing: true,
+            phase: 'latency',
+          };
+          next[n.id] = pending;
+          next[n.name] = pending;
         }
         return next;
       });
+
+      const concurrency =
+        mode === 'full' ? 1 : mode === 'tcping' ? 24 : 20;
+
       try {
-        const map = await api.testNodesLatency(nodes);
+        const map = await api.runNodesSpeedtest({
+          requestId,
+          mode,
+          nodes,
+          contextProxies: snapshot?.activeProfile?.proxies ?? nodes,
+          contextGroups: snapshot?.activeProfile?.proxyGroups ?? [],
+          latencyUrl: speedtestSettings.latencyUrl,
+          downloadUrl: speedtestSettings.downloadUrl,
+          timeoutMs: speedtestSettings.timeoutMs,
+          durationMs: speedtestSettings.durationMs,
+          threads: speedtestSettings.threads,
+          concurrency,
+        });
+
+        if (run.cancelled || activeRunRef.current?.requestId !== requestId) {
+          return;
+        }
+
         let okCount = 0;
         setLatencies((prev) => {
           const next = { ...prev };
           for (const n of nodes) {
-            const st = map[n.id] ??
-              map[n.name] ?? { testing: false, latencyMs: null, error: '超时' };
+            const st =
+              map[n.id] ??
+              map[n.name] ??
+              run.streamFinal.get(n.id) ?? {
+                testing: false,
+                phase: 'done',
+                latencyMs: null,
+                error: '超时',
+              };
             if (typeof st.latencyMs === 'number') okCount++;
             next[n.id] = st;
             next[n.name] = st;
           }
           return next;
         });
+
         if (nodes.length > 1) {
           notify(`已连通 ${okCount}/${nodes.length}`);
         }
       } catch (err) {
+        if (run.cancelled || activeRunRef.current?.requestId !== requestId) {
+          return;
+        }
         setLatencies((prev) => {
           const next = { ...prev };
           for (const n of nodes) {
-            next[n.id] = { testing: false, latencyMs: null, error: '超时' };
+            const fail: LatencyState = {
+              testing: false,
+              phase: 'done',
+              latencyMs: null,
+              error: '失败',
+            };
+            next[n.id] = fail;
+            next[n.name] = fail;
           }
           return next;
         });
         notify(formatError(err), true);
       } finally {
-        setTestingLatency(false);
+        if (activeRunRef.current?.requestId === requestId) {
+          activeRunRef.current = null;
+          setTestingLatency(false);
+          setLatencyProgress(null);
+        }
       }
     },
-    [notify],
+    [
+      cancelPreviousRunState,
+      notify,
+      snapshot?.activeProfile?.proxies,
+      snapshot?.activeProfile?.proxyGroups,
+      speedtestMode,
+      speedtestSettings,
+    ],
   );
 
   const handleTestPoolNodes = useCallback(
-    async (entries: GlobalPoolNode[]) => {
+    async (entries: GlobalPoolNode[], modeOverride?: SpeedtestMode) => {
       if (entries.length === 0) return;
+      cancelPreviousRunState();
+
+      const mode = modeOverride ?? speedtestMode;
+      const requestId = `stp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const targetKeys = new Set(entries.map((e) => e.key));
+      const auxKeys = new Set(entries.map((e) => e.node.id));
+      const keyToNodeId = new Map<string, string>();
+      const keyToNodeName = new Map<string, string>();
+      for (const e of entries) {
+        keyToNodeId.set(e.key, e.node.id);
+        keyToNodeName.set(e.key, e.node.name);
+      }
+
+      const run: ActiveSpeedtestRun = {
+        requestId,
+        scope: 'pool',
+        total: entries.length,
+        targetKeys,
+        auxKeys,
+        doneKeys: new Set(),
+        keyToNodeId,
+        keyToNodeName,
+        streamFinal: new Map(),
+        cancelled: false,
+      };
+      activeRunRef.current = run;
+
       setTestingPool(true);
+      setPoolProgress({ done: 0, total: entries.length });
       setPoolLatencies((prev) => {
         const next = { ...prev };
         for (const e of entries) {
-          next[e.key] = { testing: true };
-          next[e.node.id] = { testing: true };
+          const pending: LatencyState = {
+            testing: true,
+            phase: 'latency',
+          };
+          next[e.key] = pending;
+          next[e.node.id] = pending;
         }
         return next;
       });
+
+      // Collect upstream context proxies & groups from each entry's origin profile
+      const originIds = new Set(entries.map((e) => e.originProfileId));
+      const ctxProxies: ProxyNode[] = [];
+      const seenProxyNames = new Set<string>();
+      const ctxGroups: ProxyGroupEntry[] = [];
+      const seenGroupNames = new Set<string>();
+
+      for (const prof of snapshot?.allProfiles ?? []) {
+        if (!originIds.has(prof.meta.id)) continue;
+        for (const p of prof.proxies) {
+          if (!seenProxyNames.has(p.name)) {
+            seenProxyNames.add(p.name);
+            ctxProxies.push(p);
+          }
+        }
+        for (const g of prof.proxyGroups) {
+          if (!seenGroupNames.has(g.name)) {
+            seenGroupNames.add(g.name);
+            ctxGroups.push(g);
+          }
+        }
+      }
+
+      const reqNodes: ProxyNode[] = entries.map((e) => ({
+        ...e.node,
+        id: e.key,
+      }));
+      const concurrency =
+        mode === 'full' ? 1 : mode === 'tcping' ? 24 : 20;
+
       try {
-        const nodes = entries.map((e) => e.node);
-        const map = await api.testNodesLatency(nodes);
+        const map = await api.runNodesSpeedtest({
+          requestId,
+          mode,
+          nodes: reqNodes,
+          contextProxies: ctxProxies,
+          contextGroups: ctxGroups,
+          latencyUrl: speedtestSettings.latencyUrl,
+          downloadUrl: speedtestSettings.downloadUrl,
+          timeoutMs: speedtestSettings.timeoutMs,
+          durationMs: speedtestSettings.durationMs,
+          threads: speedtestSettings.threads,
+          concurrency,
+        });
+
+        if (run.cancelled || activeRunRef.current?.requestId !== requestId) {
+          return;
+        }
+
         let okCount = 0;
         setPoolLatencies((prev) => {
           const next = { ...prev };
           for (const e of entries) {
-            const st = map[e.node.id] ??
+            const st =
               map[e.key] ??
-              map[e.node.name] ?? {
+              map[e.node.id] ??
+              map[e.node.name] ??
+              run.streamFinal.get(e.key) ?? {
                 testing: false,
+                phase: 'done',
                 latencyMs: null,
                 error: '超时',
               };
@@ -363,17 +807,22 @@ export function App() {
           }
           return next;
         });
+
         if (entries.length > 1) {
           notify(`已连通 ${okCount}/${entries.length}`);
         }
       } catch (err) {
+        if (run.cancelled || activeRunRef.current?.requestId !== requestId) {
+          return;
+        }
         setPoolLatencies((prev) => {
           const next = { ...prev };
           for (const e of entries) {
             const fail: LatencyState = {
               testing: false,
+              phase: 'done',
               latencyMs: null,
-              error: '超时',
+              error: '失败',
             };
             next[e.key] = fail;
             next[e.node.id] = fail;
@@ -382,10 +831,20 @@ export function App() {
         });
         notify(formatError(err), true);
       } finally {
-        setTestingPool(false);
+        if (activeRunRef.current?.requestId === requestId) {
+          activeRunRef.current = null;
+          setTestingPool(false);
+          setPoolProgress(null);
+        }
       }
     },
-    [notify],
+    [
+      cancelPreviousRunState,
+      notify,
+      snapshot?.allProfiles,
+      speedtestMode,
+      speedtestSettings,
+    ],
   );
 
   // Drag-and-drop YAML import
@@ -611,8 +1070,15 @@ export function App() {
                 snapshot={snapshot}
                 latencies={latencies}
                 testingLatency={testingLatency}
+                latencyProgress={latencyProgress}
                 poolLatencies={poolLatencies}
                 testingPool={testingPool}
+                poolProgress={poolProgress}
+                speedtestMode={speedtestMode}
+                speedtestSettings={speedtestSettings}
+                onChangeSpeedtestMode={setSpeedtestMode}
+                onChangeSpeedtestSettings={handleChangeSpeedtestSettings}
+                onCancelSpeedtest={handleCancelSpeedtest}
                 onSaveProfile={handleSaveProfile}
                 onCreateBlankProfile={handleCreateBlank}
                 onTestNodes={handleTestNodes}

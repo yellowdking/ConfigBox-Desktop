@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Search, X } from 'lucide-react';
+import { ArrowUpDown, Check, Loader2, Search, X } from 'lucide-react';
 import {
   formatClashRule,
   type DonorSelectionInput,
   type GlobalPoolNode,
   type LatencyState,
+  type SpeedtestSort,
   type SplitProfile,
 } from '../types';
 
@@ -28,6 +29,25 @@ function latencyColorClass(ms: number): string {
   if (ms < 150) return 'text-[#059669] bg-[#ECFDF5] border-[#059669]/25';
   if (ms < 400) return 'text-[#D97706] bg-[#FEF3C7] border-[#D97706]/25';
   return 'text-[#DC2626] bg-[#FEE2E2] border-[#DC2626]/25';
+}
+
+function speedColorClass(speedMBps: number): string {
+  if (speedMBps >= 5) return 'text-[#059669] bg-[#ECFDF5] border-[#059669]/25';
+  if (speedMBps >= 1) return 'text-[#0284C7] bg-[#E0F2FE] border-[#0284C7]/25';
+  return 'text-[#D97706] bg-[#FEF3C7] border-[#D97706]/25';
+}
+
+function formatSpeedMBps(speedMBps: number): string {
+  if (speedMBps >= 1) return `${speedMBps.toFixed(1)} MB/s`;
+  return `${Math.max(1, Math.round(speedMBps * 1024))} KB/s`;
+}
+
+function shortErrorText(err?: string | null): string {
+  if (!err) return '超时';
+  if (err.includes('超时') || /timeout|timed out|deadline/i.test(err)) {
+    return '超时';
+  }
+  return '失败';
 }
 
 export const ComposerModal: React.FC<ComposerModalProps> = ({
@@ -71,6 +91,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
 
   const [poolSourceFilter, setPoolSourceFilter] = useState('全部来源');
   const [poolSearch, setPoolSearch] = useState('');
+  const [poolSort, setPoolSort] = useState<SpeedtestSort>('default');
   const [selectedPoolKeys, setSelectedPoolKeys] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
 
@@ -81,7 +102,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
 
   const filteredPoolNodes = useMemo(() => {
     const q = poolSearch.trim().toLowerCase();
-    return globalNodePool.filter((entry) => {
+    const base = globalNodePool.filter((entry) => {
       const matchSource =
         poolSourceFilter === '全部来源' ||
         entry.originProfileName === poolSourceFilter;
@@ -93,7 +114,47 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
         entry.originProfileName.toLowerCase().includes(q)
       );
     });
-  }, [globalNodePool, poolSourceFilter, poolSearch]);
+    if (poolSort === 'default') return base;
+    return base
+      .map((entry, idx) => ({
+        entry,
+        idx,
+        lat: poolLatencies[entry.key] ?? poolLatencies[entry.node.id],
+      }))
+      .sort((a, b) => {
+        if (poolSort === 'latency') {
+          const la = a.lat?.latencyMs;
+          const lb = b.lat?.latencyMs;
+          const va =
+            typeof la === 'number' && la >= 0 ? la : Number.MAX_SAFE_INTEGER;
+          const vb =
+            typeof lb === 'number' && lb >= 0 ? lb : Number.MAX_SAFE_INTEGER;
+          return va !== vb ? va - vb : a.idx - b.idx;
+        }
+        const sa = a.lat?.speedMBps;
+        const sb = b.lat?.speedMBps;
+        const va = typeof sa === 'number' && sa > 0 ? sa : -1;
+        const vb = typeof sb === 'number' && sb > 0 ? sb : -1;
+        if (va !== vb) return vb - va;
+        const la = a.lat?.latencyMs;
+        const lb = b.lat?.latencyMs;
+        const da =
+          typeof la === 'number' && la >= 0 ? la : Number.MAX_SAFE_INTEGER;
+        const db =
+          typeof lb === 'number' && lb >= 0 ? lb : Number.MAX_SAFE_INTEGER;
+        return da !== db ? da - db : a.idx - b.idx;
+      })
+      .map((x) => x.entry);
+  }, [globalNodePool, poolSourceFilter, poolSearch, poolSort, poolLatencies]);
+
+  const connectedFilteredPool = useMemo(
+    () =>
+      filteredPoolNodes.filter((entry) => {
+        const lat = poolLatencies[entry.key] ?? poolLatencies[entry.node.id];
+        return Boolean(lat && !lat.testing && typeof lat.latencyMs === 'number');
+      }),
+    [filteredPoolNodes, poolLatencies],
+  );
 
   const baseProfile = useMemo(
     () => allProfiles.find((p) => p.meta.id === baseProfileId) ?? allProfiles[0],
@@ -585,11 +646,52 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                 })}
               </div>
 
-              <div className="flex items-center justify-between text-[12px]">
-                <span className="text-[#64748B] font-medium">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                <span className="text-[#64748B] font-medium tabular-nums">
                   已选 {selectedPoolKeys.size} / 筛选 {filteredPoolNodes.length}
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPoolSort((prev) =>
+                        prev === 'default'
+                          ? 'latency'
+                          : prev === 'latency'
+                            ? 'speed'
+                            : 'default',
+                      )
+                    }
+                    className={`inline-flex items-center gap-1 font-medium tabular-nums ${
+                      poolSort !== 'default'
+                        ? 'text-[#0284C7]'
+                        : 'text-[#64748B] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    <ArrowUpDown className="w-3 h-3" />
+                    <span>
+                      {poolSort === 'latency'
+                        ? '按延迟'
+                        : poolSort === 'speed'
+                          ? '按速率'
+                          : '排序'}
+                    </span>
+                  </button>
+                  {connectedFilteredPool.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedPoolKeys((prev) => {
+                          const next = new Set(prev);
+                          for (const n of connectedFilteredPool) next.add(n.key);
+                          return next;
+                        })
+                      }
+                      className="text-[#059669] hover:text-[#047857] font-medium"
+                    >
+                      全选连通
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
@@ -624,6 +726,15 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                     const lat =
                       poolLatencies[entry.key] ?? poolLatencies[entry.node.id];
                     const ms = lat?.latencyMs;
+                    const speed = lat?.speedMBps;
+                    const egress = lat?.egressIp?.trim();
+                    const downMbps =
+                      typeof lat?.downMbps === 'number'
+                        ? lat.downMbps
+                        : typeof speed === 'number'
+                          ? speed * 8
+                          : null;
+
                     return (
                       <button
                         key={entry.key}
@@ -652,15 +763,86 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                             来自:{entry.originProfileName} · {entry.node.server}:{entry.node.port}
                           </div>
                         </div>
-                        {typeof ms === 'number' && (
-                          <span
-                            className={`px-2 py-0.5 rounded-md border font-mono text-[11px] shrink-0 ${latencyColorClass(
-                              ms,
-                            )}`}
-                          >
-                            {ms}ms
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {egress && (
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigator.clipboard?.writeText(egress).catch(() => {});
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.stopPropagation();
+                                  navigator.clipboard?.writeText(egress).catch(() => {});
+                                }
+                              }}
+                              className="px-2 py-0.5 rounded bg-[#FFFFFF] hover:bg-slate-100 border border-[#E2E8F0] font-mono tabular-nums text-[10.5px] text-[#64748B] transition-colors"
+                            >
+                              出口 {egress}
+                            </span>
+                          )}
+                          {lat?.testing && lat.phase === 'speed' ? (
+                            <>
+                              {typeof ms === 'number' && (
+                                <span
+                                  className={`px-2 py-0.5 rounded-md border font-mono tabular-nums text-[11px] ${latencyColorClass(
+                                    ms,
+                                  )}`}
+                                >
+                                  {ms}ms
+                                </span>
+                              )}
+                              <span className="px-2 py-0.5 rounded-md border border-[#0284C7]/25 bg-[#E0F2FE] text-[#0284C7] font-mono tabular-nums text-[11px] inline-flex items-center gap-1">
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                <span>
+                                  {typeof speed === 'number' && speed > 0
+                                    ? `↓ ${formatSpeedMBps(speed)}`
+                                    : '测带宽'}
+                                </span>
+                              </span>
+                            </>
+                          ) : lat?.testing ? (
+                            <span className="px-2 py-0.5 rounded-md border border-[#0284C7]/25 bg-[#E0F2FE] text-[#0284C7] font-mono tabular-nums text-[11px] inline-flex items-center gap-1">
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <span>测速中</span>
+                            </span>
+                          ) : (
+                            <>
+                              {typeof speed === 'number' && speed > 0 && (
+                                <span
+                                  title={
+                                    downMbps !== null
+                                      ? `${downMbps.toFixed(1)} Mbps`
+                                      : undefined
+                                  }
+                                  className={`px-2 py-0.5 rounded-md border font-mono tabular-nums text-[11px] ${speedColorClass(
+                                    speed,
+                                  )}`}
+                                >
+                                  ↓ {formatSpeedMBps(speed)}
+                                </span>
+                              )}
+                              {typeof ms === 'number' ? (
+                                <span
+                                  className={`px-2 py-0.5 rounded-md border font-mono tabular-nums text-[11px] ${latencyColorClass(
+                                    ms,
+                                  )}`}
+                                >
+                                  {ms}ms
+                                </span>
+                              ) : lat?.error ? (
+                                <span
+                                  title={lat.error}
+                                  className="px-2 py-0.5 rounded-md border border-[#DC2626]/25 bg-[#FEE2E2] text-[#DC2626] font-mono text-[11px]"
+                                >
+                                  {shortErrorText(lat.error)}
+                                </span>
+                              ) : null}
+                            </>
+                          )}
+                        </div>
                       </button>
                     );
                   })

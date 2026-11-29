@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeftRight,
@@ -10,9 +10,12 @@ import {
   Gauge,
   Globe,
   Link2,
+  Loader2,
   Plus,
   RefreshCw,
   Search,
+  SlidersHorizontal,
+  Square,
   Trash2,
   Unlink,
   X,
@@ -26,6 +29,9 @@ import {
   type ProfileMeta,
   type ProxyGroupEntry,
   type ProxyNode,
+  type SpeedtestMode,
+  type SpeedtestSettings,
+  type SpeedtestSort,
   type SplitProfile,
 } from '../types';
 
@@ -232,6 +238,85 @@ function makeStarterProfile(initialNodes: ProxyNode[]): SplitProfile {
   };
 }
 
+const LATENCY_URL_PRESETS = [
+  { label: 'Cloudflare', url: 'https://cp.cloudflare.com/generate_204' },
+  { label: 'Google', url: 'https://www.gstatic.com/generate_204' },
+] as const;
+
+const DOWNLOAD_URL_PRESETS = [
+  { label: 'Cloudflare', url: 'https://speed.cloudflare.com/__down?bytes=50000000' },
+  {
+    label: 'Google',
+    url: 'https://dl.google.com/dl/android/studio/install/3.4.1.0/android-studio-ide-183.5522156-windows.exe',
+  },
+  { label: 'CacheFly', url: 'https://cachefly.cachefly.net/100mb.test' },
+] as const;
+
+const TIMEOUT_OPTIONS = [
+  { label: '5s', value: 5000 },
+  { label: '8s', value: 8000 },
+  { label: '12s', value: 12000 },
+] as const;
+
+function shortErrorLabel(err?: string | null): string {
+  if (!err) return '超时';
+  if (err.includes('超时') || /timeout|timed out|deadline/i.test(err)) {
+    return '超时';
+  }
+  return '失败';
+}
+
+function formatSpeedMBps(speedMBps: number): string {
+  if (speedMBps >= 1) return `${speedMBps.toFixed(1)} MB/s`;
+  return `${Math.max(1, Math.round(speedMBps * 1024))} KB/s`;
+}
+
+function nextSortMode(cur: SpeedtestSort): SpeedtestSort {
+  if (cur === 'default') return 'latency';
+  if (cur === 'latency') return 'speed';
+  return 'default';
+}
+
+function sortModeLabel(cur: SpeedtestSort): string {
+  if (cur === 'latency') return '按延迟';
+  if (cur === 'speed') return '按速率';
+  return '排序';
+}
+
+function sortItemsBySpeedtest<T>(
+  items: T[],
+  getLat: (item: T) => LatencyState | undefined,
+  mode: SpeedtestSort,
+): T[] {
+  if (mode === 'default') return items;
+  return items
+    .map((item, idx) => ({ item, idx, lat: getLat(item) }))
+    .sort((a, b) => {
+      if (mode === 'latency') {
+        const la = a.lat?.latencyMs;
+        const lb = b.lat?.latencyMs;
+        const va =
+          typeof la === 'number' && la >= 0 ? la : Number.MAX_SAFE_INTEGER;
+        const vb =
+          typeof lb === 'number' && lb >= 0 ? lb : Number.MAX_SAFE_INTEGER;
+        return va !== vb ? va - vb : a.idx - b.idx;
+      }
+      const sa = a.lat?.speedMBps;
+      const sb = b.lat?.speedMBps;
+      const va = typeof sa === 'number' && sa > 0 ? sa : -1;
+      const vb = typeof sb === 'number' && sb > 0 ? sb : -1;
+      if (va !== vb) return vb - va;
+      const la = a.lat?.latencyMs;
+      const lb = b.lat?.latencyMs;
+      const da =
+        typeof la === 'number' && la >= 0 ? la : Number.MAX_SAFE_INTEGER;
+      const db =
+        typeof lb === 'number' && lb >= 0 ? lb : Number.MAX_SAFE_INTEGER;
+      return da !== db ? da - db : a.idx - b.idx;
+    })
+    .map((x) => x.item);
+}
+
 function LatencyChip({
   latency,
   onClick,
@@ -239,13 +324,28 @@ function LatencyChip({
   latency?: LatencyState;
   onClick: (e: React.MouseEvent) => void;
 }) {
+  const testingLatencyStage = Boolean(
+    latency?.testing && latency?.phase !== 'speed' && latency?.phase !== 'done',
+  );
+
+  if (testingLatencyStage) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="px-2 py-0.5 rounded font-mono tabular-nums text-[11px] font-semibold bg-[#E0F2FE] text-[#0284C7] inline-flex items-center gap-1 shrink-0 transition-colors"
+      >
+        <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+        <span>测速中</span>
+      </button>
+    );
+  }
+
   let label = '测速';
   let cls = 'bg-slate-100 text-[#64748B] hover:bg-[#E0F2FE] hover:text-[#0284C7]';
+  let tip: string | undefined;
 
-  if (latency?.testing) {
-    label = '测速中';
-    cls = 'bg-[#E0F2FE] text-[#0284C7]';
-  } else if (typeof latency?.latencyMs === 'number') {
+  if (typeof latency?.latencyMs === 'number') {
     const ms = latency.latencyMs;
     label = `${ms}ms`;
     if (ms < 150) {
@@ -256,18 +356,320 @@ function LatencyChip({
       cls = 'bg-[#FEE2E2] text-[#DC2626] hover:bg-rose-100';
     }
   } else if (latency?.error) {
-    label = latency.error;
+    label = shortErrorLabel(latency.error);
     cls = 'bg-[#FEE2E2] text-[#DC2626] hover:bg-rose-100';
+    tip = latency.error;
   }
 
   return (
     <button
       type="button"
+      title={tip}
       onClick={onClick}
-      className={`px-2 py-0.5 rounded font-mono text-[11px] font-semibold transition-colors shrink-0 ${cls}`}
+      className={`px-2 py-0.5 rounded font-mono tabular-nums text-[11px] font-semibold transition-colors shrink-0 ${cls}`}
     >
       {label}
     </button>
+  );
+}
+
+function SpeedChip({
+  latency,
+  onClick,
+}: {
+  latency?: LatencyState;
+  onClick: (e: React.MouseEvent) => void;
+}) {
+  const testingSpeedStage = Boolean(
+    latency?.testing && latency?.phase === 'speed',
+  );
+  const speed = latency?.speedMBps;
+
+  if (testingSpeedStage) {
+    const liveLabel =
+      typeof speed === 'number' && speed > 0
+        ? `↓ ${formatSpeedMBps(speed)}`
+        : '测带宽';
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="px-2 py-0.5 rounded font-mono tabular-nums text-[11px] font-semibold bg-[#E0F2FE] text-[#0284C7] inline-flex items-center gap-1 shrink-0 transition-colors"
+      >
+        <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+        <span>{liveLabel}</span>
+      </button>
+    );
+  }
+
+  if (typeof speed !== 'number' || speed <= 0) {
+    return null;
+  }
+
+  let cls = 'bg-[#FEF3C7] text-[#D97706] hover:bg-amber-100';
+  if (speed >= 5) {
+    cls = 'bg-[#ECFDF5] text-[#059669] hover:bg-emerald-100';
+  } else if (speed >= 1) {
+    cls = 'bg-[#E0F2FE] text-[#0284C7] hover:bg-sky-100';
+  }
+
+  const downMbps =
+    typeof latency?.downMbps === 'number' ? latency.downMbps : speed * 8;
+
+  return (
+    <button
+      type="button"
+      title={`${downMbps.toFixed(1)} Mbps`}
+      onClick={onClick}
+      className={`px-2 py-0.5 rounded font-mono tabular-nums text-[11px] font-semibold transition-colors shrink-0 ${cls}`}
+    >
+      ↓ {formatSpeedMBps(speed)}
+    </button>
+  );
+}
+
+function EgressIpChip({
+  egressIp,
+  onCopy,
+}: {
+  egressIp?: string | null;
+  onCopy: (ip: string) => void;
+}) {
+  const ip = egressIp?.trim();
+  if (!ip) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onCopy(ip);
+      }}
+      className="px-2 py-0.5 rounded bg-[#F8FAFC] hover:bg-slate-100 border border-[#E2E8F0] font-mono tabular-nums text-[10.5px] text-[#64748B] transition-colors shrink-0"
+    >
+      出口 {ip}
+    </button>
+  );
+}
+
+function SpeedtestModePill({
+  mode,
+  onChange,
+}: {
+  mode: SpeedtestMode;
+  onChange: (mode: SpeedtestMode) => void;
+}) {
+  const items: Array<{ key: SpeedtestMode; label: string }> = [
+    { key: 'latency', label: '真连接' },
+    { key: 'full', label: '测带宽' },
+    { key: 'tcping', label: 'TCP' },
+  ];
+  return (
+    <div className="h-8 p-0.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] inline-flex items-center">
+      {items.map((item) => {
+        const active = mode === item.key;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => onChange(item.key)}
+            className={`h-7 px-2.5 rounded-md text-[12px] transition-colors ${
+              active
+                ? 'bg-white text-[#0284C7] font-semibold shadow-sm'
+                : 'text-[#64748B] hover:text-[#0F172A] font-medium'
+            }`}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function SpeedtestSettingsPopover({
+  mode,
+  settings,
+  onChange,
+}: {
+  mode: SpeedtestMode;
+  settings: SpeedtestSettings;
+  onChange: (patch: Partial<SpeedtestSettings>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        title="测速设置"
+        onClick={() => setOpen((v) => !v)}
+        className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center transition-colors ${
+          open
+            ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
+            : 'bg-white text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] border-[#E2E8F0]'
+        }`}
+      >
+        <SlidersHorizontal className="w-3.5 h-3.5" />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-9 z-30 w-72 bg-white border border-[#E2E8F0] rounded-xl shadow-lg p-3.5 space-y-3">
+          {/* 并发流 */}
+          <div className="space-y-1.5">
+            <div
+              className={`text-[11.5px] font-medium ${
+                mode === 'full' ? 'text-[#0284C7]' : 'text-[#64748B]'
+              }`}
+            >
+              并发流
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 p-0.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
+              {(
+                [
+                  { threads: 1, label: '单线程' },
+                  { threads: 8, label: '多线程' },
+                ] as const
+              ).map((opt) => {
+                const sel =
+                  (opt.threads === 1 && settings.threads === 1) ||
+                  (opt.threads === 8 && settings.threads !== 1);
+                return (
+                  <button
+                    key={opt.threads}
+                    type="button"
+                    onClick={() => onChange({ threads: opt.threads })}
+                    className={`h-7 rounded-md text-[12px] transition-colors ${
+                      sel
+                        ? 'bg-white text-[#0284C7] font-semibold shadow-sm'
+                        : 'text-[#64748B] hover:text-[#0F172A] font-medium'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 延迟地址 */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11.5px] font-medium text-[#64748B]">
+                延迟地址
+              </span>
+              <div className="flex items-center gap-1">
+                {LATENCY_URL_PRESETS.map((preset) => {
+                  const sel = settings.latencyUrl === preset.url;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => onChange({ latencyUrl: preset.url })}
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+                        sel
+                          ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
+                          : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <input
+              type="text"
+              value={settings.latencyUrl}
+              onChange={(e) => onChange({ latencyUrl: e.target.value })}
+              placeholder="https://..."
+              className="w-full h-7 px-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[11px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+            />
+          </div>
+
+          {/* 测速地址 */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11.5px] font-medium text-[#64748B]">
+                测速地址
+              </span>
+              <div className="flex items-center gap-1">
+                {DOWNLOAD_URL_PRESETS.map((preset) => {
+                  const sel = settings.downloadUrl === preset.url;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => onChange({ downloadUrl: preset.url })}
+                      className={`px-1.5 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+                        sel
+                          ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
+                          : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <input
+              type="text"
+              value={settings.downloadUrl}
+              onChange={(e) => onChange({ downloadUrl: e.target.value })}
+              placeholder="https://..."
+              className="w-full h-7 px-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[11px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+            />
+          </div>
+
+          {/* 超时 */}
+          <div className="space-y-1.5">
+            <div className="text-[11.5px] font-medium text-[#64748B]">超时</div>
+            <div className="grid grid-cols-3 gap-1.5 p-0.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
+              {TIMEOUT_OPTIONS.map((opt) => {
+                const sel = settings.timeoutMs === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onChange({ timeoutMs: opt.value })}
+                    className={`h-7 rounded-md font-mono tabular-nums text-[12px] transition-colors ${
+                      sel
+                        ? 'bg-white text-[#0284C7] font-semibold shadow-sm'
+                        : 'text-[#64748B] hover:text-[#0F172A] font-medium'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -275,8 +677,15 @@ export function NodesTab({
   snapshot,
   latencies,
   testingLatency,
+  latencyProgress,
   poolLatencies,
   testingPool,
+  poolProgress,
+  speedtestMode,
+  speedtestSettings,
+  onChangeSpeedtestMode,
+  onChangeSpeedtestSettings,
+  onCancelSpeedtest,
   onSaveProfile,
   onTestNodes,
   onTestPoolNodes,
@@ -304,6 +713,7 @@ export function NodesTab({
   // Sub-tab 0: Current Nodes state
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState('全部');
+  const [nodeSort, setNodeSort] = useState<SpeedtestSort>('default');
   const [visibleLimit, setVisibleLimit] = useState(150);
 
   // Modals in Sub-tab 0
@@ -312,12 +722,13 @@ export function NodesTab({
   const [transferringNode, setTransferringNode] = useState<ProxyNode | null>(null);
   const [showImportFromProfile, setShowImportFromProfile] = useState(false);
   const [showDomainConfirm, setShowDomainConfirm] = useState(false);
+  const [showCleanFailedConfirm, setShowCleanFailedConfirm] = useState(false);
 
   // Sub-tab 1: Global Pool state
   const [poolSearch, setPoolSearch] = useState('');
   const [poolSourceFilter, setPoolSourceFilter] = useState('全部来源');
   const [poolProtoFilter, setPoolProtoFilter] = useState('全部协议');
-  const [sortByLatency, setSortByLatency] = useState(false);
+  const [poolSort, setPoolSort] = useState<SpeedtestSort>('default');
   const [selectedPoolKeys, setSelectedPoolKeys] = useState<Set<string>>(new Set());
   const [poolVisibleLimit, setPoolVisibleLimit] = useState(150);
   const [showPoolTargetGroups, setShowPoolTargetGroups] = useState(false);
@@ -385,9 +796,18 @@ export function NodesTab({
 
   const effectiveFilter = filterChips.includes(selectedFilter) ? selectedFilter : '全部';
 
+  const copyEgressIp = (ip: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard
+        .writeText(ip)
+        .then(() => onNotify('已复制出口 IP'))
+        .catch(() => {});
+    }
+  };
+
   const filteredNodes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return proxies.filter((node) => {
+    const base = proxies.filter((node) => {
       let matchFilter = true;
       if (effectiveFilter === '已中转') {
         matchFilter = Boolean(node.dialerProxy?.trim());
@@ -406,7 +826,26 @@ export function NodesTab({
         `${node.server}:${node.port}`.toLowerCase().includes(q)
       );
     });
-  }, [proxies, searchQuery, effectiveFilter, subIdByFilterLabel]);
+    return sortItemsBySpeedtest(
+      base,
+      (n) => latencies[n.id] ?? latencies[n.name],
+      nodeSort,
+    );
+  }, [proxies, searchQuery, effectiveFilter, subIdByFilterLabel, nodeSort, latencies]);
+
+  const failedFilteredNodes = useMemo(
+    () =>
+      filteredNodes.filter((n) => {
+        const lat = latencies[n.id] ?? latencies[n.name];
+        return Boolean(
+          lat &&
+            !lat.testing &&
+            lat.error &&
+            typeof lat.latencyMs !== 'number',
+        );
+      }),
+    [filteredNodes, latencies],
+  );
 
   const groupNames = useMemo(() => proxyGroups.map((g) => g.name), [proxyGroups]);
 
@@ -456,22 +895,35 @@ export function NodesTab({
         entry.originProfileName.toLowerCase().includes(q)
       );
     });
-    if (!sortByLatency) return base;
-    return [...base].sort((a, b) => {
-      const la = (poolLatencies[a.key] ?? poolLatencies[a.node.id])?.latencyMs;
-      const lb = (poolLatencies[b.key] ?? poolLatencies[b.node.id])?.latencyMs;
-      const va = typeof la === 'number' && la >= 0 ? la : Number.MAX_SAFE_INTEGER;
-      const vb = typeof lb === 'number' && lb >= 0 ? lb : Number.MAX_SAFE_INTEGER;
-      return va - vb;
-    });
+    return sortItemsBySpeedtest(
+      base,
+      (e) => poolLatencies[e.key] ?? poolLatencies[e.node.id],
+      poolSort,
+    );
   }, [
     pool,
     poolSearch,
     effectivePoolSource,
     effectivePoolProto,
-    sortByLatency,
+    poolSort,
     poolLatencies,
   ]);
+
+  const selectedPoolEntries = useMemo(
+    () => pool.filter((e) => selectedPoolKeys.has(e.key)),
+    [pool, selectedPoolKeys],
+  );
+
+  const connectedPoolEntries = useMemo(
+    () =>
+      filteredPool.filter((e) => {
+        const lat = poolLatencies[e.key] ?? poolLatencies[e.node.id];
+        return Boolean(
+          lat && !lat.testing && typeof lat.latencyMs === 'number',
+        );
+      }),
+    [filteredPool, poolLatencies],
+  );
 
   // Node mutations
   const handleMoveNode = async (nodeId: string, delta: -1 | 1) => {
@@ -729,8 +1181,42 @@ export function NodesTab({
     onNotify('已保存节点');
   };
 
+  const handleCleanFailedNodes = async () => {
+    if (!active || failedFilteredNodes.length === 0) return;
+    const removeIds = new Set(failedFilteredNodes.map((n) => n.id));
+    const removeNames = new Set(failedFilteredNodes.map((n) => n.name));
+    const nextProxies = active.proxies
+      .filter((n) => !removeIds.has(n.id))
+      .map((n) =>
+        n.dialerProxy && removeNames.has(n.dialerProxy)
+          ? syncNodeRawYaml({ ...n, dialerProxy: null })
+          : n,
+      );
+    const nextGroups = active.proxyGroups.map((g) => {
+      const kept = g.proxies.filter((m) => !removeNames.has(m));
+      return {
+        ...g,
+        proxies:
+          kept.length > 0 ? kept : g.proxies.length > 0 ? ['DIRECT'] : [],
+      };
+    });
+    const nextSubs = active.nodeSubscriptions.map((s) => ({
+      ...s,
+      nodeCount: nextProxies.filter((n) => n.subscriptionId === s.id).length,
+    }));
+    await onSaveProfile({
+      ...active,
+      proxies: nextProxies,
+      proxyGroups: nextGroups,
+      nodeSubscriptions: nextSubs,
+    });
+    onNotify(`已移除 ${failedFilteredNodes.length} 个超时节点`);
+  };
+
   const canReorderInList =
-    searchQuery.trim() === '' && effectiveFilter === '全部';
+    searchQuery.trim() === '' &&
+    effectiveFilter === '全部' &&
+    nodeSort === 'default';
 
   return (
     <div className="space-y-4">
@@ -809,21 +1295,72 @@ export function NodesTab({
             {/* Action Row */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
               <div className="flex flex-wrap items-center gap-2">
+                <SpeedtestModePill
+                  mode={speedtestMode}
+                  onChange={onChangeSpeedtestMode}
+                />
+
+                {testingLatency ? (
+                  <button
+                    type="button"
+                    onClick={() => void onCancelSpeedtest()}
+                    className="h-8 px-3 rounded-lg border border-[#DC2626]/40 bg-[#FEE2E2]/60 hover:bg-[#FEE2E2] text-[12px] font-semibold text-[#DC2626] font-mono tabular-nums inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Square className="w-3 h-3 fill-current shrink-0" />
+                    <span>
+                      停止{' '}
+                      {latencyProgress
+                        ? `${latencyProgress.done}/${latencyProgress.total}`
+                        : ''}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={filteredNodes.length === 0}
+                    onClick={() => void onTestNodes(filteredNodes)}
+                    className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+                  >
+                    <Gauge className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <span>一键测速</span>
+                  </button>
+                )}
+
+                <SpeedtestSettingsPopover
+                  mode={speedtestMode}
+                  settings={speedtestSettings}
+                  onChange={onChangeSpeedtestSettings}
+                />
+
                 <button
                   type="button"
-                  disabled={testingLatency || filteredNodes.length === 0}
-                  onClick={() => onTestNodes(filteredNodes)}
-                  className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+                  onClick={() => setNodeSort((prev) => nextSortMode(prev))}
+                  className={`h-8 px-2.5 rounded-lg border text-[12px] font-medium tabular-nums inline-flex items-center gap-1.5 transition-colors ${
+                    nodeSort !== 'default'
+                      ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
+                      : 'bg-white text-[#0F172A] border-[#E2E8F0] hover:bg-[#F8FAFC]'
+                  }`}
                 >
-                  <Gauge className="w-3.5 h-3.5 text-[#0284C7]" />
-                  <span>{testingLatency ? '测速中...' : '一键测速'}</span>
+                  <ArrowUpDown className="w-3.5 h-3.5" />
+                  <span>{sortModeLabel(nodeSort)}</span>
                 </button>
+
+                {!testingLatency && failedFilteredNodes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCleanFailedConfirm(true)}
+                    className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[#DC2626] hover:bg-[#FEE2E2]/50 tabular-nums inline-flex items-center gap-1 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>清理超时 ({failedFilteredNodes.length})</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
                   disabled={domainNodes.length === 0}
                   onClick={() => setShowDomainConfirm(true)}
-                  className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+                  className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] tabular-nums inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
                 >
                   <Globe className="w-3.5 h-3.5 text-[#059669]" />
                   <span>域名转IP ({domainNodes.length})</span>
@@ -921,7 +1458,7 @@ export function NodesTab({
                         ) : null}
                       </div>
 
-                      {/* Line 2: server:port + LatencyChip + 转IP + dialer-proxy */}
+                      {/* Line 2: server:port + Speedtest Chips + 转IP + dialer-proxy */}
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono text-[12px] text-[#64748B] truncate max-w-[320px]">
                           {formatHostPort(node.server, node.port)}
@@ -933,6 +1470,19 @@ export function NodesTab({
                             e.stopPropagation();
                             void onTestNodes([node]);
                           }}
+                        />
+
+                        <SpeedChip
+                          latency={lat}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void onTestNodes([node], 'full');
+                          }}
+                        />
+
+                        <EgressIpChip
+                          egressIp={lat?.egressIp}
+                          onCopy={copyEgressIp}
                         />
 
                         {isDomain && (
@@ -1093,27 +1643,66 @@ export function NodesTab({
 
             {/* Pool Action Row */}
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <button
-                type="button"
-                disabled={testingPool || filteredPool.length === 0}
-                onClick={() => void onTestPoolNodes(filteredPool)}
-                className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
-              >
-                <Gauge className="w-3.5 h-3.5 text-[#0284C7]" />
-                <span>{testingPool ? '测速中...' : '一键测速'}</span>
-              </button>
+              <SpeedtestModePill
+                mode={speedtestMode}
+                onChange={onChangeSpeedtestMode}
+              />
+
+              {testingPool ? (
+                <button
+                  type="button"
+                  onClick={() => void onCancelSpeedtest()}
+                  className="h-8 px-3 rounded-lg border border-[#DC2626]/40 bg-[#FEE2E2]/60 hover:bg-[#FEE2E2] text-[12px] font-semibold text-[#DC2626] font-mono tabular-nums inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Square className="w-3 h-3 fill-current shrink-0" />
+                  <span>
+                    停止{' '}
+                    {poolProgress
+                      ? `${poolProgress.done}/${poolProgress.total}`
+                      : ''}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={
+                    selectedPoolEntries.length === 0 && filteredPool.length === 0
+                  }
+                  onClick={() =>
+                    void onTestPoolNodes(
+                      selectedPoolEntries.length > 0
+                        ? selectedPoolEntries
+                        : filteredPool,
+                    )
+                  }
+                  className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] tabular-nums inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+                >
+                  <Gauge className="w-3.5 h-3.5 text-[#0284C7]" />
+                  <span>
+                    {selectedPoolEntries.length > 0
+                      ? `测速已选 (${selectedPoolEntries.length})`
+                      : '一键测速'}
+                  </span>
+                </button>
+              )}
+
+              <SpeedtestSettingsPopover
+                mode={speedtestMode}
+                settings={speedtestSettings}
+                onChange={onChangeSpeedtestSettings}
+              />
 
               <button
                 type="button"
-                onClick={() => setSortByLatency((v) => !v)}
-                className={`h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors ${
-                  sortByLatency
+                onClick={() => setPoolSort((prev) => nextSortMode(prev))}
+                className={`h-8 px-2.5 rounded-lg border text-[12px] font-medium tabular-nums inline-flex items-center gap-1.5 transition-colors ${
+                  poolSort !== 'default'
                     ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
                     : 'bg-white text-[#0F172A] border-[#E2E8F0] hover:bg-[#F8FAFC]'
                 }`}
               >
                 <ArrowUpDown className="w-3.5 h-3.5" />
-                <span>按延迟排序</span>
+                <span>{sortModeLabel(poolSort)}</span>
               </button>
 
               <button
@@ -1131,11 +1720,27 @@ export function NodesTab({
                 全选筛选
               </button>
 
+              {connectedPoolEntries.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedPoolKeys((prev) => {
+                      const next = new Set(prev);
+                      connectedPoolEntries.forEach((e) => next.add(e.key));
+                      return next;
+                    })
+                  }
+                  className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[#059669] hover:bg-[#ECFDF5] tabular-nums transition-colors"
+                >
+                  全选连通
+                </button>
+              )}
+
               {selectedPoolKeys.size > 0 && (
                 <button
                   type="button"
                   onClick={() => setSelectedPoolKeys(new Set())}
-                  className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[#DC2626] hover:bg-[#FEE2E2]/50 transition-colors"
+                  className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[#DC2626] hover:bg-[#FEE2E2]/50 tabular-nums transition-colors"
                 >
                   清空 ({selectedPoolKeys.size})
                 </button>
@@ -1199,7 +1804,7 @@ export function NodesTab({
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-mono text-[12px] text-[#64748B] truncate max-w-[340px]">
                             {formatHostPort(entry.node.server, entry.node.port)}
                           </span>
@@ -1209,6 +1814,17 @@ export function NodesTab({
                               e.stopPropagation();
                               void onTestPoolNodes([entry]);
                             }}
+                          />
+                          <SpeedChip
+                            latency={lat}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void onTestPoolNodes([entry], 'full');
+                            }}
+                          />
+                          <EgressIpChip
+                            egressIp={lat?.egressIp}
+                            onCopy={copyEgressIp}
                           />
                         </div>
                       </div>
@@ -1480,6 +2096,8 @@ export function NodesTab({
           entryCandidates={entryCandidates}
           latency={latencies[editingNode.id] ?? latencies[editingNode.name]}
           onTestLatency={() => void onTestNodes([editingNode])}
+          onTestSpeed={() => void onTestNodes([editingNode], 'full')}
+          onCopyEgressIp={copyEgressIp}
           onResolveDomain={onResolveDomain}
           onConvertToIp={async (chosenIp) => {
             const targetId = editingNode.id;
@@ -1498,6 +2116,53 @@ export function NodesTab({
             await handleSaveEditedNodeYaml(target, raw);
           }}
         />
+      )}
+
+      {/* Clean Failed / Timeout Nodes Confirm Modal */}
+      {showCleanFailedConfirm && failedFilteredNodes.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowCleanFailedConfirm(false);
+          }}
+        >
+          <div className="w-full max-w-sm bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+              <h3 className="text-[16px] font-semibold text-[#0F172A]">
+                清理超时节点
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCleanFailedConfirm(false)}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 text-[13.5px] text-[#0F172A]">
+              确认移除 {failedFilteredNodes.length} 个超时节点？
+            </div>
+            <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCleanFailedConfirm(false)}
+                className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCleanFailedConfirm(false);
+                  void handleCleanFailedNodes();
+                }}
+                className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#DC2626] hover:bg-rose-700 transition-colors"
+              >
+                确认移除
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Batch Domain -> IP Confirm Modal */}
@@ -1950,6 +2615,8 @@ function EditNodeModal({
   entryCandidates,
   latency,
   onTestLatency,
+  onTestSpeed,
+  onCopyEgressIp,
   onResolveDomain,
   onConvertToIp,
   onClose,
@@ -1960,6 +2627,8 @@ function EditNodeModal({
   entryCandidates: string[];
   latency?: LatencyState;
   onTestLatency: () => void;
+  onTestSpeed: () => void;
+  onCopyEgressIp: (ip: string) => void;
   onResolveDomain: (domain: string) => Promise<string[]>;
   onConvertToIp: (chosenIp: string) => Promise<void>;
   onClose: () => void;
@@ -2008,15 +2677,28 @@ function EditNodeModal({
       }}
     >
       <div className="w-full max-w-lg bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[86vh] overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <h3 className="text-[16px] font-semibold text-[#0F172A]">编辑节点</h3>
+        <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <h3 className="text-[16px] font-semibold text-[#0F172A] shrink-0">
+              编辑节点
+            </h3>
             <LatencyChip
               latency={latency}
               onClick={(e) => {
                 e.stopPropagation();
                 onTestLatency();
               }}
+            />
+            <SpeedChip
+              latency={latency}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTestSpeed();
+              }}
+            />
+            <EgressIpChip
+              egressIp={latency?.egressIp}
+              onCopy={onCopyEgressIp}
             />
           </div>
           <button

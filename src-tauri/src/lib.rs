@@ -1,6 +1,7 @@
 pub mod engine;
 pub mod models;
 pub mod network;
+pub mod speedtest;
 pub mod storage;
 pub mod sub_server;
 pub mod uri_parser;
@@ -10,6 +11,7 @@ use crate::models::{
     DesktopSettings, DonorSelection, GlobalPoolNode, NodeSource, NodeSubscription, PoolSnapshot,
     ProxyGroupEntry, ProxyNode, SplitProfile,
 };
+use crate::speedtest::SpeedtestController;
 use crate::storage::StorageManager;
 use crate::sub_server::{ResolvedSubscription, SubServerController, SubscriptionProvider};
 use serde::{Deserialize, Serialize};
@@ -21,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Manager, State, WindowEvent,
+    AppHandle, Emitter, Manager, State, WindowEvent,
 };
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -40,6 +42,7 @@ pub struct ComposeDonorInput {
 pub struct AppRuntime {
     storage: Mutex<StorageManager>,
     sub_server: SubServerController,
+    speedtest: SpeedtestController,
 }
 
 impl Default for AppRuntime {
@@ -72,6 +75,7 @@ impl AppRuntime {
         Self {
             storage: Mutex::new(storage),
             sub_server: SubServerController::new(),
+            speedtest: SpeedtestController::new(),
         }
     }
 
@@ -672,8 +676,14 @@ async fn compose_profile(
         }
 
         let pool = engine::build_global_node_pool(&all);
-        let pool_by_key: HashMap<&str, &GlobalPoolNode> =
-            pool.iter().map(|e| (e.key.as_str(), e)).collect();
+        let mut pool_by_key: HashMap<String, &GlobalPoolNode> =
+            HashMap::with_capacity(pool.len() * 2);
+        for e in &pool {
+            pool_by_key.insert(e.key.clone(), e);
+            pool_by_key
+                .entry(format!("{}::{}", e.origin_profile_id, e.node.name))
+                .or_insert(e);
+        }
 
         let mut picked_nodes: Vec<GlobalPoolNode> = Vec::new();
         let mut seen_keys: HashSet<String> = HashSet::new();
@@ -813,8 +823,14 @@ async fn add_nodes_from_pool(
             .map_err(|_| "存储锁异常".to_string())?;
         let all = guard.load_all_profiles();
         let pool = engine::build_global_node_pool(&all);
-        let pool_by_key: HashMap<&str, &GlobalPoolNode> =
-            pool.iter().map(|e| (e.key.as_str(), e)).collect();
+        let mut pool_by_key: HashMap<String, &GlobalPoolNode> =
+            HashMap::with_capacity(pool.len() * 2);
+        for e in &pool {
+            pool_by_key.insert(e.key.clone(), e);
+            pool_by_key
+                .entry(format!("{}::{}", e.origin_profile_id, e.node.name))
+                .or_insert(e);
+        }
 
         let picked: Vec<GlobalPoolNode> = pool_keys
             .iter()
@@ -847,6 +863,12 @@ async fn add_nodes_from_pool(
     state.build_snapshot()
 }
 
+fn node_matches_keys(node: &ProxyNode, keys: &HashSet<&str>) -> bool {
+    keys.contains(node.id.as_str())
+        || keys.contains(node.name.as_str())
+        || keys.contains(node.name.trim())
+}
+
 #[tauri::command]
 async fn transfer_nodes(
     state: State<'_, Arc<AppRuntime>>,
@@ -871,11 +893,15 @@ async fn transfer_nodes(
             .load_profile(&target_profile_id)
             .ok_or_else(|| "目标配置不存在".to_string())?;
 
-        let id_set: HashSet<&str> = node_ids.iter().map(String::as_str).collect();
+        let id_set: HashSet<&str> = node_ids
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect();
         let selected: Vec<ProxyNode> = active_before
             .proxies
             .iter()
-            .filter(|n| id_set.contains(n.id.as_str()))
+            .filter(|n| node_matches_keys(n, &id_set))
             .cloned()
             .collect();
 
@@ -901,7 +927,7 @@ async fn transfer_nodes(
             let remaining_proxies: Vec<ProxyNode> = active_before
                 .proxies
                 .iter()
-                .filter(|n| !id_set.contains(n.id.as_str()))
+                .filter(|n| !node_matches_keys(n, &id_set))
                 .map(|n| {
                     if let Some(dp) = n.dialer_proxy.as_deref() {
                         if removed_names.contains(dp) {
@@ -1155,29 +1181,68 @@ async fn test_nodes_latency(
 }
 
 #[tauri::command]
-async fn resolve_domain_ips(domain: String) -> Result<Vec<String>, String> {
-    network::resolve_domain_ips(&domain, network::DEFAULT_DOH_URL).await
-}
-
-#[tauri::command]
-async fn convert_nodes_domain_to_ip(
+async fn run_nodes_speedtest(
+    app: AppHandle,
     state: State<'_, Arc<AppRuntime>>,
-    node_ids: Vec<String>,
-    chosen_ip: Option<String>,
-) -> Result<PoolSnapshot, String> {
-    let before = {
+    mut req: speedtest::SpeedtestRequest,
+) -> Result<HashMap<String, speedtest::SpeedtestNodeResult>, String> {
+    let data_root = {
         let guard = state
             .storage
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        get_or_create_active_locked(&guard)?
+        let root = guard.data_root().to_path_buf();
+        if req.context_proxies.is_empty() && req.context_groups.is_empty() {
+            let settings = guard.load_settings();
+            if !settings.active_profile_id.is_empty() {
+                if let Some(active) = guard.load_profile(&settings.active_profile_id) {
+                    req.context_proxies = active.proxies;
+                    req.context_groups = active.proxy_groups;
+                }
+            }
+        }
+        root
     };
 
+    state
+        .speedtest
+        .run(&data_root, req, move |ev| {
+            let _ = app.emit("speedtest-progress", &ev);
+        })
+        .await
+}
+
+#[tauri::command]
+async fn cancel_nodes_speedtest(state: State<'_, Arc<AppRuntime>>) -> Result<(), String> {
+    state.speedtest.cancel();
+    Ok(())
+}
+
+#[tauri::command]
+async fn resolve_domain_ips(domain: String) -> Result<Vec<String>, String> {
+    network::resolve_domain_ips(&domain, network::DEFAULT_DOH_URL).await
+}
+
+pub async fn convert_profile_domains_with_resolver<F, Fut>(
+    before: &SplitProfile,
+    node_ids: &[String],
+    chosen_ip: Option<&str>,
+    resolver: F,
+) -> Result<Option<SplitProfile>, String>
+where
+    F: Fn(String) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = Result<Vec<String>, String>> + Send + 'static,
+{
     let explicit_ip = chosen_ip
-        .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned);
+        .map(|s| {
+            s.strip_prefix('[')
+                .and_then(|rest| rest.strip_suffix(']'))
+                .unwrap_or(s)
+                .trim()
+                .to_string()
+        });
 
     if let Some(ref ip_str) = explicit_ip {
         let parsed = ip_str
@@ -1188,56 +1253,82 @@ async fn convert_nodes_domain_to_ip(
         }
     }
 
-    let target_ids: HashSet<String> = if node_ids.is_empty() {
-        before
-            .proxies
-            .iter()
-            .filter(|n| !network::is_ip_literal(&n.server))
-            .map(|n| n.id.clone())
-            .collect()
-    } else {
-        node_ids.into_iter().collect()
+    let target_keys: HashSet<&str> = node_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let select_all_domains = target_keys.is_empty();
+    let is_target_node = |n: &ProxyNode| -> bool {
+        if select_all_domains {
+            !network::is_ip_literal(&n.server)
+        } else {
+            node_matches_keys(n, &target_keys)
+        }
     };
 
-    if target_ids.is_empty() {
-        return state.build_snapshot();
+    if select_all_domains && !before.proxies.iter().any(|n| is_target_node(n)) {
+        return Ok(None);
     }
 
     let resolved_map: HashMap<String, String> = if let Some(ip_str) = explicit_ip {
-        target_ids
+        before
+            .proxies
             .iter()
-            .map(|id| (id.clone(), ip_str.clone()))
+            .filter(|n| is_target_node(n))
+            .map(|n| (n.id.clone(), ip_str.clone()))
             .collect()
     } else {
         let unique_domains: HashSet<String> = before
             .proxies
             .iter()
-            .filter(|n| target_ids.contains(&n.id) && !network::is_ip_literal(&n.server))
+            .filter(|n| is_target_node(n) && !network::is_ip_literal(&n.server))
             .map(|n| n.server.trim().to_string())
+            .filter(|s| !s.is_empty())
             .collect();
 
+        let resolver = Arc::new(resolver);
         let sem = Arc::new(Semaphore::new(12));
         let mut set = JoinSet::new();
         for dom in unique_domains {
             let sem_c = sem.clone();
+            let resolver_c = resolver.clone();
             set.spawn(async move {
                 let _permit = sem_c.acquire_owned().await.ok();
-                let ip = network::resolve_domain_ips(&dom, network::DEFAULT_DOH_URL)
+                let ip = resolver_c(dom.clone())
                     .await
                     .ok()
-                    .and_then(|v| v.into_iter().next());
+                    .and_then(|v| {
+                        v.into_iter().find_map(|cand| {
+                            let clean = cand
+                                .trim()
+                                .strip_prefix('[')
+                                .and_then(|r| r.strip_suffix(']'))
+                                .unwrap_or(cand.trim())
+                                .trim();
+                            let parsed = clean.parse::<std::net::IpAddr>().ok()?;
+                            if network::is_rejected_resolved_ip(&parsed) {
+                                None
+                            } else {
+                                Some(parsed.to_string())
+                            }
+                        })
+                    });
                 (dom, ip)
             });
         }
 
         let mut domain_to_ip: HashMap<String, String> = HashMap::new();
-        while let Some(Ok((dom, Some(ip)))) = set.join_next().await {
-            domain_to_ip.insert(dom, ip);
+        while let Some(res) = set.join_next().await {
+            if let Ok((dom, Some(ip))) = res {
+                domain_to_ip.insert(dom, ip);
+            }
         }
 
         let mut by_node_id = HashMap::new();
         for node in &before.proxies {
-            if target_ids.contains(&node.id) {
+            if is_target_node(node) {
                 if let Some(ip) = domain_to_ip.get(node.server.trim()) {
                     by_node_id.insert(node.id.clone(), ip.clone());
                 }
@@ -1263,7 +1354,32 @@ async fn convert_nodes_domain_to_ip(
         })
         .collect();
 
-    {
+    Ok(Some(updated))
+}
+
+#[tauri::command]
+async fn convert_nodes_domain_to_ip(
+    state: State<'_, Arc<AppRuntime>>,
+    node_ids: Vec<String>,
+    chosen_ip: Option<String>,
+) -> Result<PoolSnapshot, String> {
+    let before = {
+        let guard = state
+            .storage
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        get_or_create_active_locked(&guard)?
+    };
+
+    let updated_opt = convert_profile_domains_with_resolver(
+        &before,
+        &node_ids,
+        chosen_ip.as_deref(),
+        |dom| async move { network::resolve_domain_ips(&dom, network::DEFAULT_DOH_URL).await },
+    )
+    .await?;
+
+    if let Some(updated) = updated_opt {
         let guard = state
             .storage
             .lock()
@@ -1286,7 +1402,7 @@ async fn parse_raw_node_yaml(raw_yaml: String) -> Result<Vec<ProxyNode>, String>
             n.source = NodeSource::Custom;
         }
         if !list.is_empty() {
-            return Ok(list);
+            return Ok(engine::deduplicate_nodes(&list));
         }
     }
     if let Some(decoded) = uri_parser::try_decode_base64_subscription(trimmed) {
@@ -1295,7 +1411,7 @@ async fn parse_raw_node_yaml(raw_yaml: String) -> Result<Vec<ProxyNode>, String>
             n.source = NodeSource::Custom;
         }
         if !list.is_empty() {
-            return Ok(list);
+            return Ok(engine::deduplicate_nodes(&list));
         }
     }
     engine::parse_nodes_from_yaml(trimmed, NodeSource::Custom, None)
@@ -1518,6 +1634,8 @@ pub fn run() {
             refresh_all_node_subscriptions,
             delete_node_subscription,
             test_nodes_latency,
+            run_nodes_speedtest,
+            cancel_nodes_speedtest,
             resolve_domain_ips,
             convert_nodes_domain_to_ip,
             parse_raw_node_yaml,
@@ -1542,5 +1660,125 @@ mod tests {
         );
         assert!(build_clash_import_scheme_url("").is_err());
         assert!(build_clash_import_scheme_url("file:///etc/passwd").is_err());
+    }
+
+    #[tokio::test]
+    async fn test_batch_domain_conversion_survives_reload_and_unresolvable_first_task() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "configbox_conv_{}",
+            Uuid::new_v4().simple()
+        ));
+        let mgr = StorageManager::with_root(tmp_dir.clone(), true);
+
+        let raw_yaml = r#"proxies:
+  - name: "Dead-First"
+    type: trojan
+    server: dead.invalid
+    port: 443
+    password: p1
+  - name: "FakeIP-Blocked"
+    type: trojan
+    server: fakeip.example.com
+    port: 443
+    password: p2
+  - name: "VLESS-WS-Slow"
+    type: vless
+    server: ws.example.com
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+    tls: true
+    network: ws
+    ws-opts:
+      path: /ws
+  - name: "Trojan-IPv6-Slow"
+    type: trojan
+    server: v6.example.com
+    port: 443
+    password: p4
+"#;
+        let initial = engine::split_config(raw_yaml, "批量转IP测试", "").unwrap();
+        let saved = mgr.save_profile(&initial).unwrap();
+
+        // Simulate snapshot sent to frontend, then independent reload inside IPC command
+        let frontend_snap = mgr.load_profile(&saved.meta.id).unwrap();
+        let frontend_ids: Vec<String> = frontend_snap.proxies.iter().map(|n| n.id.clone()).collect();
+        let reloaded_active = mgr.load_profile(&saved.meta.id).unwrap();
+        assert_eq!(
+            frontend_ids,
+            reloaded_active.proxies.iter().map(|n| n.id.clone()).collect::<Vec<_>>()
+        );
+
+        let converted = convert_profile_domains_with_resolver(
+            &reloaded_active,
+            &frontend_ids,
+            None,
+            |dom| async move {
+                match dom.as_str() {
+                    // Finishes immediately with Err so JoinSet yields None FIRST!
+                    "dead.invalid" => Err("NXDOMAIN".to_string()),
+                    // Finishes quickly with Fake-IP which must be rejected!
+                    "fakeip.example.com" => Ok(vec!["198.18.0.99".to_string()]),
+                    // Finishes slower — previously dropped by early-exit `while let` bug!
+                    "ws.example.com" => {
+                        tokio::time::sleep(std::time::Duration::from_millis(35)).await;
+                        Ok(vec!["203.0.113.10".to_string()])
+                    }
+                    "v6.example.com" => {
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        Ok(vec!["[2001:db8::42]".to_string()])
+                    }
+                    _ => Err("unexpected domain".to_string()),
+                }
+            },
+        )
+        .await
+        .expect("batch conversion succeeds despite unresolvable & Fake-IP entries")
+        .expect("updated profile returned");
+
+        assert_eq!("dead.invalid", converted.proxies[0].server);
+        assert_eq!("fakeip.example.com", converted.proxies[1].server);
+        assert_eq!("203.0.113.10", converted.proxies[2].server);
+        assert_eq!("2001:db8::42", converted.proxies[3].server);
+
+        let ws_map = yaml_codec::parse_map(&converted.proxies[2].raw_yaml).unwrap();
+        assert_eq!(
+            Some("ws.example.com".to_string()),
+            yaml_codec::val_to_string(ws_map.get("servername"))
+        );
+        let ws_opts = yaml_codec::value_to_map(ws_map.get("ws-opts").unwrap()).unwrap();
+        let ws_headers = yaml_codec::value_to_map(ws_opts.get("headers").unwrap()).unwrap();
+        assert_eq!(
+            Some("ws.example.com".to_string()),
+            yaml_codec::val_to_string(ws_headers.get("Host"))
+        );
+
+        let v6_map = yaml_codec::parse_map(&converted.proxies[3].raw_yaml).unwrap();
+        assert_eq!(
+            Some("v6.example.com".to_string()),
+            yaml_codec::val_to_string(v6_map.get("sni"))
+        );
+
+        // Verify explicit chosen_ip works by node name fallback AND blocks Fake-IP
+        let by_name = convert_profile_domains_with_resolver(
+            &reloaded_active,
+            &["Dead-First".to_string()],
+            Some("[2001:db8::99]"),
+            |_| async { Err::<Vec<String>, String>("unused".to_string()) },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!("2001:db8::99", by_name.proxies[0].server);
+
+        let fake_err = convert_profile_domains_with_resolver(
+            &reloaded_active,
+            &frontend_ids[..1],
+            Some("198.18.0.5"),
+            |_| async { Err::<Vec<String>, String>("unused".to_string()) },
+        )
+        .await;
+        assert!(fake_err.is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

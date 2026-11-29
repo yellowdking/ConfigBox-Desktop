@@ -344,6 +344,8 @@ impl StorageManager {
             }
         }
 
+        let all_proxies = engine::deduplicate_nodes(&all_proxies);
+
         let disabled_groups: HashSet<String> = fs::read_to_string(dir.join("disabled_groups.json"))
             .ok()
             .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
@@ -351,13 +353,14 @@ impl StorageManager {
             .into_iter()
             .collect();
 
-        let groups: Vec<ProxyGroupEntry> = read_group_list_file(&dir.join("groups.yaml"))
+        let raw_groups: Vec<ProxyGroupEntry> = read_group_list_file(&dir.join("groups.yaml"))
             .into_iter()
             .map(|mut g| {
                 g.enabled = !disabled_groups.contains(&g.name);
                 g
             })
             .collect();
+        let groups = engine::normalize_proxy_groups(&raw_groups);
 
         let rules: Vec<RuleEntry> = fs::read_to_string(dir.join("rules.json"))
             .ok()
@@ -395,6 +398,8 @@ impl StorageManager {
 
     pub fn save_profile(&self, profile: &SplitProfile) -> Result<SplitProfile, String> {
         let mut updated = profile.clone();
+        updated.proxies = engine::deduplicate_nodes(&updated.proxies);
+        updated.proxy_groups = engine::normalize_proxy_groups(&updated.proxy_groups);
         updated.meta.updated_at = now_millis();
         if updated.meta.created_at <= 0 {
             updated.meta.created_at = updated.meta.updated_at;
@@ -736,5 +741,103 @@ mod tests {
         assert!(box_dir.join("runtime").is_dir());
 
         let _ = fs::remove_dir_all(&host_tmp);
+    }
+
+    #[test]
+    fn test_save_and_load_profile_preserves_deterministic_node_and_group_ids() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "configbox_det_id_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let mgr = StorageManager::with_root(tmp_dir.clone(), true);
+
+        let raw_clash = r#"mixed-port: 7890
+proxies:
+  - name: "香港 VLESS 01"
+    type: vless
+    server: hk01.example.com
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+    tls: true
+    udp: true
+  - name: "日本 Trojan 02"
+    type: trojan
+    server: jp02.example.com
+    port: 443
+    password: secret
+    udp: true
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies:
+      - "♻️ 自动测速"
+      - "香港 VLESS 01"
+      - "日本 Trojan 02"
+      - DIRECT
+  - name: "♻️ 自动测速"
+    type: url-test
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    proxies:
+      - "香港 VLESS 01"
+      - "日本 Trojan 02"
+rules:
+  - MATCH,🚀 节点选择
+"#;
+
+        let mut split = engine::split_config(raw_clash, "ID 稳定性测试", "").unwrap();
+        let custom_nodes = engine::parse_nodes_from_yaml(
+            "- {name: 自建家宽, type: socks5, server: home.example.com, port: 1080, udp: true}",
+            NodeSource::Custom,
+            None,
+        )
+        .unwrap();
+        split.proxies.extend(custom_nodes);
+
+        let saved = mgr.save_profile(&split).unwrap();
+        let loaded1 = mgr.load_profile(&saved.meta.id).unwrap();
+        let loaded2 = mgr.load_profile(&saved.meta.id).unwrap();
+
+        assert_eq!(saved.proxies.len(), 3);
+        assert_eq!(loaded1.proxies.len(), 3);
+        for i in 0..3 {
+            assert_eq!(split.proxies[i].id, saved.proxies[i].id);
+            assert_eq!(saved.proxies[i].id, loaded1.proxies[i].id);
+            assert_eq!(loaded1.proxies[i].id, loaded2.proxies[i].id);
+        }
+
+        assert_eq!(saved.proxy_groups.len(), 2);
+        for i in 0..2 {
+            assert_eq!(split.proxy_groups[i].id, saved.proxy_groups[i].id);
+            assert_eq!(saved.proxy_groups[i].id, loaded1.proxy_groups[i].id);
+            assert_eq!(loaded1.proxy_groups[i].id, loaded2.proxy_groups[i].id);
+        }
+
+        let pool1 = engine::build_global_node_pool(std::slice::from_ref(&loaded1));
+        let pool2 = engine::build_global_node_pool(std::slice::from_ref(&loaded2));
+        assert_eq!(pool1.len(), 3);
+        for i in 0..3 {
+            assert_eq!(pool1[i].key, pool2[i].key);
+        }
+
+        // Verify duplicate raw names across proxies.yaml and custom_proxies.yaml disambiguate cleanly
+        let prof_dir = tmp_dir.join("profiles").join(&saved.meta.id);
+        write_text_atomic(
+            &prof_dir.join("proxies.yaml"),
+            "proxies:\n  - {name: DupNode, type: trojan, server: a.example.com, port: 443, password: p1}\n",
+        )
+        .unwrap();
+        write_text_atomic(
+            &prof_dir.join("custom_proxies.yaml"),
+            "proxies:\n  - {name: DupNode, type: trojan, server: b.example.com, port: 443, password: p2}\n",
+        )
+        .unwrap();
+
+        let dedup_loaded = mgr.load_profile(&saved.meta.id).unwrap();
+        assert_eq!(dedup_loaded.proxies.len(), 2);
+        assert_ne!(dedup_loaded.proxies[0].name, dedup_loaded.proxies[1].name);
+        assert_ne!(dedup_loaded.proxies[0].id, dedup_loaded.proxies[1].id);
+
+        let _ = fs::remove_dir_all(&tmp_dir);
     }
 }

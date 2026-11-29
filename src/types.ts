@@ -107,10 +107,58 @@ export interface PoolSnapshot {
   dataDir: string;
 }
 
+export type SpeedtestMode = 'latency' | 'full' | 'tcping';
+
+export type SpeedtestSort = 'default' | 'latency' | 'speed';
+
+export interface SpeedtestSettings {
+  latencyUrl: string;
+  downloadUrl: string;
+  timeoutMs: number;
+  durationMs: number;
+  threads: number;
+}
+
 export interface LatencyState {
   testing?: boolean;
+  phase?: 'latency' | 'speed' | 'done';
   latencyMs?: number | null;
-  error?: string;
+  speedMBps?: number | null;
+  downMbps?: number | null;
+  egressIp?: string | null;
+  error?: string | null;
+}
+
+export interface SpeedtestRequest {
+  requestId: string;
+  mode: SpeedtestMode;
+  nodes: ProxyNode[];
+  contextProxies?: ProxyNode[];
+  contextGroups?: ProxyGroupEntry[];
+  latencyUrl?: string;
+  downloadUrl?: string;
+  timeoutMs?: number;
+  durationMs?: number;
+  threads?: number;
+  concurrency?: number;
+}
+
+export interface SpeedtestProgressEvent {
+  requestId: string;
+  id: string;
+  name: string;
+  phase: 'latency' | 'speed' | 'done';
+  done: boolean;
+  latencyMs?: number | null;
+  speedMBps?: number | null;
+  downMbps?: number | null;
+  egressIp?: string | null;
+  error?: string | null;
+}
+
+export interface SpeedtestProgressSummary {
+  done: number;
+  total: number;
 }
 
 export function formatClashRule(rule: RuleEntry): string {
@@ -160,12 +208,19 @@ export interface NodesTabProps {
   snapshot: PoolSnapshot;
   latencies: Record<string, LatencyState>;
   testingLatency: boolean;
+  latencyProgress: SpeedtestProgressSummary | null;
   poolLatencies: Record<string, LatencyState>;
   testingPool: boolean;
+  poolProgress: SpeedtestProgressSummary | null;
+  speedtestMode: SpeedtestMode;
+  speedtestSettings: SpeedtestSettings;
+  onChangeSpeedtestMode: (mode: SpeedtestMode) => void;
+  onChangeSpeedtestSettings: (patch: Partial<SpeedtestSettings>) => void;
+  onCancelSpeedtest: () => Promise<void>;
   onSaveProfile: (profile: SplitProfile, desc?: string) => Promise<void>;
   onCreateBlankProfile: (name?: string, withStarter?: boolean) => Promise<void>;
-  onTestNodes: (nodes: ProxyNode[]) => Promise<void>;
-  onTestPoolNodes: (entries: GlobalPoolNode[]) => Promise<void>;
+  onTestNodes: (nodes: ProxyNode[], modeOverride?: SpeedtestMode) => Promise<void>;
+  onTestPoolNodes: (entries: GlobalPoolNode[], modeOverride?: SpeedtestMode) => Promise<void>;
   onResolveDomain: (domain: string) => Promise<string[]>;
   onConvertDomainToIp: (nodeIds: string[], chosenIp?: string) => Promise<void>;
   onTransferNodes: (

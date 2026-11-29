@@ -259,7 +259,9 @@ func parseNDJSONLines(t *testing.T, raw string) []ProgressEvent {
 }
 
 func TestLatencyMode_ConcurrentBatchAndTimeoutFailFast(t *testing.T) {
+	var http204Hits atomic.Int64
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http204Hits.Add(1)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer ts.Close()
@@ -349,8 +351,11 @@ func TestLatencyMode_ConcurrentBatchAndTimeoutFailFast(t *testing.T) {
 	if !hasOK || okEv.LatencyMs == nil || *okEv.LatencyMs < 1 || okEv.Error != nil {
 		t.Fatalf("expected n_ok connected latency >= 1ms, got %+v", okEv)
 	}
-	if socksHits.Load() < cfLatencySamples {
-		t.Errorf("expected %d latency samples through socks5, got %d", cfLatencySamples, socksHits.Load())
+	if socksHits.Load() < 1 {
+		t.Errorf("expected socks5 tunnel accept >= 1, got %d", socksHits.Load())
+	}
+	if http204Hits.Load() < cfLatencySamples {
+		t.Errorf("expected %d HTTP latency samples over keep-alive tunnel, got %d", cfLatencySamples, http204Hits.Load())
 	}
 
 	toEv, hasTO := finalByID["n_timeout"]
@@ -367,14 +372,18 @@ func TestLatencyMode_ConcurrentBatchAndTimeoutFailFast(t *testing.T) {
 func TestFullMode_TwoHopGroupDialerProxyChainAndLiveSpeed(t *testing.T) {
 	chunk := bytes.Repeat([]byte("ConfigBoxSpeedtestPayload!"), 10*1024) // ~260 KB per chunk
 
+	var latReqHits, traceReqHits, dlReqHits atomic.Int64
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/generate_204":
+			latReqHits.Add(1)
 			w.WriteHeader(http.StatusNoContent)
 		case "/trace":
+			traceReqHits.Add(1)
 			w.Header().Set("Content-Type", "text/plain")
 			_, _ = w.Write([]byte("h=1.1.1.1\nip=198.51.100.42\nvisit_scheme=https\n"))
 		case "/download":
+			dlReqHits.Add(1)
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.WriteHeader(http.StatusOK)
 			flusher, _ := w.(http.Flusher)
@@ -433,8 +442,18 @@ func TestFullMode_TwoHopGroupDialerProxyChainAndLiveSpeed(t *testing.T) {
 	var buf bytes.Buffer
 	executeSpeedtest(context.Background(), req, newNDJSONWriter(&buf))
 
-	if entryHits.Load() < 4 || exitHits.Load() < 4 {
+	// HTTP/1.1 Keep-Alive reuses 1 probe tunnel for /generate_204 + /trace, plus 2 tunnels for Threads=2 -> 3 accepts per hop.
+	if entryHits.Load() < 3 || exitHits.Load() < 3 {
 		t.Fatalf("expected 2-hop chain traffic through both entry (%d) and exit (%d) proxies", entryHits.Load(), exitHits.Load())
+	}
+	if latReqHits.Load() < cfLatencySamples || traceReqHits.Load() < 1 || dlReqHits.Load() < 2 {
+		t.Fatalf(
+			"expected HTTP hits lat>=%d trace>=1 dl>=2, got lat=%d trace=%d dl=%d",
+			cfLatencySamples,
+			latReqHits.Load(),
+			traceReqHits.Load(),
+			dlReqHits.Load(),
+		)
 	}
 
 	events := parseNDJSONLines(t, buf.String())

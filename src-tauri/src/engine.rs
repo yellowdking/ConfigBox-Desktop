@@ -3162,7 +3162,6 @@ rules:
         let settings = DesktopSettings::default();
         assert_eq!(17890, settings.sub_port);
         assert!(settings.sub_running);
-        assert!(settings.close_to_tray);
     }
 
     #[test]

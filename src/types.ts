@@ -93,7 +93,6 @@ export interface DesktopSettings {
   subPort: number;
   subRunning: boolean;
   activeProfileId: string;
-  closeToTray: boolean;
 }
 
 export interface PoolSnapshot {

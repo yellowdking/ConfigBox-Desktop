@@ -258,7 +258,6 @@ pub struct DesktopSettings {
     pub sub_port: u16,
     pub sub_running: bool,
     pub active_profile_id: String,
-    pub close_to_tray: bool,
 }
 
 impl Default for DesktopSettings {
@@ -267,7 +266,6 @@ impl Default for DesktopSettings {
             sub_port: 17890,
             sub_running: true,
             active_profile_id: String::new(),
-            close_to_tray: true,
         }
     }
 }

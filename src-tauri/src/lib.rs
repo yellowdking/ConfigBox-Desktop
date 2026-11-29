@@ -16,15 +16,10 @@ use crate::storage::StorageManager;
 use crate::sub_server::{ResolvedSubscription, SubServerController, SubscriptionProvider};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use tauri::{
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, State, WindowEvent,
-};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use uuid::Uuid;
@@ -302,64 +297,6 @@ fn remove_member_from_groups(
             }
         })
         .collect()
-}
-
-fn copy_text_to_os_clipboard(text: &str) {
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        if let Ok(mut child) = Command::new("clip")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-        {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
-            }
-            let _ = child.wait();
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(mut child) = Command::new("pbcopy")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
-            }
-            let _ = child.wait();
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        let spawned = Command::new("wl-copy")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .or_else(|_| {
-                Command::new("xclip")
-                    .args(["-selection", "clipboard"])
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
-            });
-        if let Ok(mut child) = spawned {
-            if let Some(mut stdin) = child.stdin.take() {
-                let _ = stdin.write_all(text.as_bytes());
-            }
-            let _ = child.wait();
-        }
-    }
 }
 
 fn open_directory_in_os(dir: &Path) -> Result<(), String> {
@@ -1599,72 +1536,8 @@ async fn open_data_dir(state: State<'_, Arc<AppRuntime>>) -> Result<(), String> 
 }
 
 // ============================================================================
-// Native System Tray & Application Bootstrap
+// Application Bootstrap
 // ============================================================================
-
-fn show_main_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-}
-
-fn setup_system_tray(
-    app: &tauri::App,
-    runtime: Arc<AppRuntime>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let show_item = MenuItem::with_id(app, "show", "打开主界面", true, None::<&str>)?;
-    let copy_sub_item = MenuItem::with_id(app, "copy_sub", "复制订阅链接", true, None::<&str>)?;
-    let open_dir_item = MenuItem::with_id(app, "open_dir", "打开 BoxConfig", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-
-    let menu = Menu::with_items(
-        app,
-        &[&show_item, &copy_sub_item, &open_dir_item, &quit_item],
-    )?;
-
-    let rt_for_menu = runtime;
-    let mut builder = TrayIconBuilder::new()
-        .tooltip("ConfigBox")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(move |app_handle, event| match event.id.as_ref() {
-            "show" => {
-                show_main_window(app_handle);
-            }
-            "copy_sub" => {
-                let port = rt_for_menu.settings_snapshot().sub_port;
-                let sub_url = format!("http://127.0.0.1:{port}/sub/active.yaml");
-                copy_text_to_os_clipboard(&sub_url);
-            }
-            "open_dir" => {
-                let dir = rt_for_menu.data_dir_path();
-                let _ = open_directory_in_os(&dir);
-            }
-            "quit" => {
-                app_handle.exit(0);
-            }
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                show_main_window(tray.app_handle());
-            }
-        });
-
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
-
-    let _tray = builder.build(app)?;
-    Ok(())
-}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -1674,10 +1547,8 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(runtime)
-        .setup(move |app| {
-            setup_system_tray(app, runtime_setup.clone())?;
-
-            let rt_bg = runtime_setup.clone();
+        .setup(move |_app| {
+            let rt_bg = runtime_setup;
             tauri::async_runtime::spawn(async move {
                 let settings = rt_bg.settings_snapshot();
                 if settings.sub_running {
@@ -1691,11 +1562,16 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(move |window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let close_to_tray = runtime_close.settings_snapshot().close_to_tray;
-                if close_to_tray {
-                    api.prevent_close();
-                    let _ = window.hide();
+            if window.label() == "main" {
+                match event {
+                    WindowEvent::CloseRequested { .. } => {
+                        runtime_close.speedtest.cancel();
+                    }
+                    WindowEvent::Destroyed => {
+                        runtime_close.speedtest.cancel();
+                        window.app_handle().exit(0);
+                    }
+                    _ => {}
                 }
             }
         })

@@ -700,7 +700,7 @@ mod tests {
         let legacy_json = r#"{
             "subPort": 0,
             "activeProfileId": "prof_abc",
-            "closeToTray": false,
+            "closeToTray": true,
             "legacyField": "ignored"
         }"#;
         write_text_atomic(&tmp_dir.join("settings.json"), legacy_json).unwrap();
@@ -708,7 +708,6 @@ mod tests {
         assert_eq!(loaded_settings.sub_port, 17890);
         assert!(loaded_settings.sub_running);
         assert_eq!(loaded_settings.active_profile_id, "prof_abc");
-        assert!(!loaded_settings.close_to_tray);
 
         let mut p = engine::create_blank_profile("测试配置", true);
         let nodes = engine::parse_nodes_from_yaml(

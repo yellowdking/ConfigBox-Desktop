@@ -293,7 +293,7 @@ jobs:
 
               import json as _json
               with open(os.path.join("src-tauri", "tauri.conf.json"), "r", encoding="utf-8") as _cf:
-                  _ver = _json.load(_cf).get("version", "1.3.1")
+                  _ver = _json.load(_cf).get("version", "1.3.2")
 
               info_plist = {
                   "CFBundleName": "ConfigBox",
@@ -369,8 +369,8 @@ jobs:
             - **Linux (x64)**：`ConfigBox-linux-x64`（`chmod +x` 直接运行，同级生成 `BoxConfig/`）
 
             ### ${{ github.ref_name }} 更新摘要
-            - **域名与 IP 双向转换**：支持单节点与批量一键恢复原域名、「已转IP」筛选及编辑页切换其他候选 IP
-            - **节点测速**：支持真连接延迟、下载速率与出口 IP 检测，支持实时停止、按延迟/速率排序与超时节点清理
-            - **配置与本机订阅**：提供配置、节点、策略组、规则、导出五栏管理与本机 HTTP 订阅一键导入
+            - **关闭窗口直接退出**：移除系统托盘常驻，关闭主窗口即刻停止测速并退出程序
+            - **域名与 IP 双向转换**：支持单节点与批量一键恢复原域名、「已转IP」筛选及编辑页切换候选 IP
+            - **节点测速与本机订阅**：支持真连接延迟、下载速率与出口 IP 检测，提供五栏配置管理与本机订阅一键导入
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -968,6 +968,7 @@ mod tests {
             subscription_id: None,
             origin_profile_id: None,
             origin_profile_name: None,
+            original_domain: None,
             raw_yaml: String::new(),
         };
         let entry_node = ProxyNode {
@@ -982,6 +983,7 @@ mod tests {
             subscription_id: None,
             origin_profile_id: None,
             origin_profile_name: None,
+            original_domain: None,
             raw_yaml: "name: 香港专线\ntype: trojan\nserver: 203.0.113.5\nport: 443\npassword: pwd\n"
                 .to_string(),
         };
@@ -1034,6 +1036,7 @@ mod tests {
             subscription_id: None,
             origin_profile_id: None,
             origin_profile_name: None,
+            original_domain: None,
             raw_yaml: String::new(),
         };
         let events: Arc<Mutex<Vec<SpeedtestProgressEvent>>> = Arc::new(Mutex::new(Vec::new()));

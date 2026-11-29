@@ -42,6 +42,7 @@ export interface ProxyNode {
   subscriptionId?: string | null;
   originProfileId?: string | null;
   originProfileName?: string | null;
+  originalDomain?: string | null;
   rawYaml: string;
 }
 
@@ -223,6 +224,7 @@ export interface NodesTabProps {
   onTestPoolNodes: (entries: GlobalPoolNode[], modeOverride?: SpeedtestMode) => Promise<void>;
   onResolveDomain: (domain: string) => Promise<string[]>;
   onConvertDomainToIp: (nodeIds: string[], chosenIp?: string) => Promise<void>;
+  onRestoreDomain: (nodeIds: string[]) => Promise<void>;
   onTransferNodes: (
     nodeIds: string[],
     targetProfileId: string,

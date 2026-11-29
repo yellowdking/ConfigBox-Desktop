@@ -943,6 +943,9 @@ pub fn compile_config(profile: &SplitProfile) -> String {
         } else {
             map.shift_remove("dialer-proxy");
         }
+        map.shift_remove("originalDomain");
+        map.shift_remove("original_domain");
+        map.shift_remove("original-domain");
 
         compiled_proxies.push(map_to_value(&map));
         valid_node_names.insert(node.name.clone());
@@ -1164,6 +1167,11 @@ pub fn update_node_basic_fields(
     let mut updated = node.clone();
     updated.id = deterministic_node_id(&clean_name);
     updated.name = clean_name;
+    updated.original_domain = if is_ip_address(&clean_server) {
+        clean_non_ip_domain(node.original_domain.as_deref())
+    } else {
+        None
+    };
     updated.server = clean_server;
     updated.port = port;
     updated.udp = udp;
@@ -1209,6 +1217,11 @@ pub fn ensure_unique_node_name(
         let mut copy = candidate.clone();
         copy.name = base_name.to_string();
         copy.id = deterministic_node_id(base_name);
+        copy.original_domain = if is_ip_address(&copy.server) {
+            clean_non_ip_domain(copy.original_domain.as_deref())
+        } else {
+            None
+        };
         return copy;
     }
     let stem = if base_name.is_empty() {
@@ -1237,8 +1250,16 @@ pub fn is_ip_address(host: &str) -> bool {
         .trim()
         .strip_prefix('[')
         .and_then(|s| s.strip_suffix(']'))
-        .unwrap_or(host.trim());
+        .unwrap_or(host.trim())
+        .trim();
     !clean.is_empty() && clean.parse::<IpAddr>().is_ok()
+}
+
+fn clean_non_ip_domain(domain: Option<&str>) -> Option<String> {
+    domain
+        .map(str::trim)
+        .filter(|d| !d.is_empty() && !is_ip_address(d))
+        .map(|d| d.to_string())
 }
 
 pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> ProxyNode {
@@ -1254,6 +1275,11 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
 
     let old_server = node.server.trim();
     let was_domain = !old_server.is_empty() && !is_ip_address(old_server);
+    let preserved_domain = if was_domain {
+        Some(old_server.to_string())
+    } else {
+        clean_non_ip_domain(node.original_domain.as_deref())
+    };
 
     let mut map = parse_map(&node.raw_yaml).unwrap_or_default();
     if !node.name.trim().is_empty() && !map.contains_key("name") {
@@ -1279,7 +1305,7 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
         }
     }
 
-    if was_domain {
+    if let Some(domain_for_sni) = preserved_domain.as_deref() {
         let type_lower = node.proxy_type.to_ascii_lowercase();
         let tls_enabled =
             val_to_bool(map.get("tls")) == Some(true) || map.contains_key("reality-opts");
@@ -1291,7 +1317,7 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
                 let has_sni = val_to_string(map.get("sni"))
                     .is_some_and(|s| !s.trim().is_empty());
                 if !disable_sni && !has_sni {
-                    map.insert("sni".into(), Value::String(old_server.to_string()));
+                    map.insert("sni".into(), Value::String(domain_for_sni.to_string()));
                 }
             }
             "vless" | "vmess" => {
@@ -1301,7 +1327,10 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
                     let has_sni = val_to_string(map.get("sni"))
                         .is_some_and(|s| !s.trim().is_empty());
                     if !has_servername && !has_sni {
-                        map.insert("servername".into(), Value::String(old_server.to_string()));
+                        map.insert(
+                            "servername".into(),
+                            Value::String(domain_for_sni.to_string()),
+                        );
                     }
                 }
             }
@@ -1310,7 +1339,7 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
                     let has_sni = val_to_string(map.get("sni"))
                         .is_some_and(|s| !s.trim().is_empty());
                     if !has_sni {
-                        map.insert("sni".into(), Value::String(old_server.to_string()));
+                        map.insert("sni".into(), Value::String(domain_for_sni.to_string()));
                     }
                 }
             }
@@ -1331,8 +1360,10 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
                             && val_to_string(Some(v)).is_some_and(|vs| !vs.trim().is_empty())
                     });
                     if !has_plugin_host {
-                        plugin_opts
-                            .insert(str_key("host"), Value::String(old_server.to_string()));
+                        plugin_opts.insert(
+                            str_key("host"),
+                            Value::String(domain_for_sni.to_string()),
+                        );
                         map.insert("plugin-opts".into(), Value::Mapping(plugin_opts));
                     }
                 }
@@ -1357,7 +1388,7 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
                     && val_to_string(Some(v)).is_some_and(|vs| !vs.trim().is_empty())
             });
             if !has_host {
-                headers.insert(str_key("Host"), Value::String(old_server.to_string()));
+                headers.insert(str_key("Host"), Value::String(domain_for_sni.to_string()));
             }
             ws_opts.insert(str_key("headers"), Value::Mapping(headers));
             map.insert("ws-opts".into(), Value::Mapping(ws_opts));
@@ -1376,7 +1407,7 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
             if !has_h2_host {
                 h2_opts.insert(
                     str_key("host"),
-                    Value::Sequence(vec![Value::String(old_server.to_string())]),
+                    Value::Sequence(vec![Value::String(domain_for_sni.to_string())]),
                 );
                 map.insert("h2-opts".into(), Value::Mapping(h2_opts));
             }
@@ -1386,8 +1417,44 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
     let mut updated = node.clone();
     updated.id = deterministic_node_id(&updated.name);
     updated.server = clean_ip.to_string();
+    updated.original_domain = preserved_domain;
     updated.raw_yaml = dump_map(&map);
     updated
+}
+
+pub fn restore_node_domain(node: &ProxyNode) -> Option<ProxyNode> {
+    let orig = clean_non_ip_domain(node.original_domain.as_deref())?;
+
+    let mut map = parse_map(&node.raw_yaml).unwrap_or_default();
+    if !node.name.trim().is_empty() && !map.contains_key("name") {
+        map.insert("name".into(), Value::String(node.name.trim().to_string()));
+    }
+    if !node.proxy_type.trim().is_empty() && !map.contains_key("type") {
+        map.insert(
+            "type".into(),
+            Value::String(node.proxy_type.trim().to_string()),
+        );
+    }
+    map.insert("server".into(), Value::String(orig.clone()));
+    if !map.contains_key("port") {
+        map.insert("port".into(), Value::Number(node.port.into()));
+    }
+    if !map.contains_key("udp") {
+        map.insert("udp".into(), Value::Bool(node.udp));
+    }
+    if let Some(ref dp) = node.dialer_proxy {
+        let dp_trim = dp.trim();
+        if !dp_trim.is_empty() && !map.contains_key("dialer-proxy") {
+            map.insert("dialer-proxy".into(), Value::String(dp_trim.to_string()));
+        }
+    }
+
+    let mut updated = node.clone();
+    updated.id = deterministic_node_id(&updated.name);
+    updated.server = orig;
+    updated.original_domain = None;
+    updated.raw_yaml = dump_map(&map);
+    Some(updated)
 }
 
 pub fn copy_node_to_profile(
@@ -1883,6 +1950,7 @@ pub fn sync_nodes_from_pool(target: &SplitProfile, pool: &[GlobalPoolNode]) -> (
                     if merged.raw_yaml != node.raw_yaml
                         || merged.server != node.server
                         || merged.port != node.port
+                        || merged.original_domain != node.original_domain
                     {
                         synced_count += 1;
                     }
@@ -2446,6 +2514,7 @@ pub fn map_to_proxy_node(
         subscription_id: sub_id.map(|s| s.to_string()),
         origin_profile_id: None,
         origin_profile_name: None,
+        original_domain: None,
         raw_yaml: dump_map(map),
     })
 }
@@ -3180,5 +3249,127 @@ rules:
         );
         assert_eq!(deterministic_node_id("SS-Obfs-Renamed"), renamed.id);
         assert_ne!(ss_ip.id, renamed.id);
+        assert_eq!(
+            Some("obfs.example.com".to_string()),
+            renamed.original_domain
+        );
+    }
+
+    #[test]
+    fn bidirectional_domain_ip_conversion_preservation_and_clean_yaml_compilation() {
+        let mut profile = split_config(SAMPLE_CLASH_YAML, "双向转换测试", "").expect("split");
+        let hk_orig = profile
+            .proxies
+            .iter()
+            .find(|n| n.name == "香港 IPLC 01")
+            .expect("hk node")
+            .clone();
+        assert_eq!("hk01.example.com", hk_orig.server);
+        assert_eq!(None, hk_orig.original_domain);
+
+        // 1. Domain -> IP #1 (1.1.1.1) -> IP #2 (1.0.0.1) preserves original_domain
+        let ip1 = replace_node_server_with_ip(&hk_orig, "1.1.1.1");
+        assert_eq!("1.1.1.1", ip1.server);
+        assert_eq!(Some("hk01.example.com".to_string()), ip1.original_domain);
+
+        // JSON wire format uses camelCase `originalDomain`
+        let wire_json = serde_json::to_value(&ip1).expect("serialize ProxyNode");
+        assert_eq!(
+            serde_json::Value::String("hk01.example.com".to_string()),
+            wire_json["originalDomain"]
+        );
+
+        let ip2 = replace_node_server_with_ip(&ip1, "1.0.0.1");
+        assert_eq!("1.0.0.1", ip2.server);
+        assert_eq!(Some("hk01.example.com".to_string()), ip2.original_domain);
+
+        // 2. Rename & relay bind via update_node_basic_fields keep original_domain while server is IP
+        let renamed = update_node_basic_fields(
+            &ip2,
+            "香港 IPLC 01 · 优选",
+            &ip2.server,
+            ip2.port,
+            ip2.udp,
+            Some("♻️ 自动测速".to_string()),
+        );
+        assert_eq!("香港 IPLC 01 · 优选", renamed.name);
+        assert_eq!("1.0.0.1", renamed.server);
+        assert_eq!(
+            Some("hk01.example.com".to_string()),
+            renamed.original_domain
+        );
+
+        // 3. Copy, pool build, compose, deduplicate, and pool sync all preserve original_domain
+        let blank_target = create_blank_profile("目标配置", true);
+        let (with_copy, copied_node) =
+            copy_node_to_profile(&blank_target, &renamed, &["🚀 节点选择".to_string()]);
+        assert_eq!(
+            Some("hk01.example.com".to_string()),
+            copied_node.original_domain
+        );
+        let deduped = deduplicate_nodes(&[copied_node.clone(), copied_node.clone()]);
+        assert_eq!(2, deduped.len());
+        assert_eq!(
+            Some("hk01.example.com".to_string()),
+            deduped[1].original_domain
+        );
+
+        profile.proxies[0] = renamed.clone();
+        let pool = build_global_node_pool(std::slice::from_ref(&profile));
+        let pool_hk = pool
+            .iter()
+            .find(|p| p.node.name == "香港 IPLC 01 · 优选")
+            .expect("pool hk");
+        assert_eq!(
+            Some("hk01.example.com".to_string()),
+            pool_hk.node.original_domain
+        );
+
+        let composed = compose_custom_profile(
+            "撮合测试",
+            &with_copy,
+            true,
+            true,
+            &[],
+            std::slice::from_ref(pool_hk),
+            &HashSet::new(),
+        );
+        assert_eq!(
+            Some("hk01.example.com".to_string()),
+            composed.proxies[0].original_domain
+        );
+
+        // 4. compile_config NEVER leaks originalDomain / original_domain into Clash YAML
+        let mut polluted = renamed.clone();
+        polluted.raw_yaml.push_str("originalDomain: hk01.example.com\noriginal_domain: hk01.example.com\n");
+        profile.proxies[0] = polluted;
+        let compiled_yaml = compile_config(&profile);
+        assert!(!compiled_yaml.contains("originalDomain"));
+        assert!(!compiled_yaml.contains("original_domain"));
+        assert!(!compiled_yaml.contains("original-domain"));
+
+        // 5. Manually editing server to a new domain clears original_domain
+        let edited_to_domain = update_node_basic_fields(
+            &renamed,
+            &renamed.name,
+            "manual-new.example.com",
+            renamed.port,
+            renamed.udp,
+            renamed.dialer_proxy.clone(),
+        );
+        assert_eq!("manual-new.example.com", edited_to_domain.server);
+        assert_eq!(None, edited_to_domain.original_domain);
+        assert!(restore_node_domain(&edited_to_domain).is_none());
+
+        // 6. restore_node_domain restores exact original domain in server & raw_yaml and clears original_domain
+        let restored = restore_node_domain(&renamed).expect("restorable");
+        assert_eq!("hk01.example.com", restored.server);
+        assert_eq!(None, restored.original_domain);
+        assert_eq!(deterministic_node_id(&renamed.name), restored.id);
+        let restored_map = parse_map(&restored.raw_yaml).expect("valid restored yaml");
+        assert_eq!(
+            Some("hk01.example.com".to_string()),
+            val_to_string(restored_map.get("server"))
+        );
     }
 }

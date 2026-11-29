@@ -242,6 +242,10 @@ export const api = {
     });
   },
 
+  restoreNodesDomain(nodeIds: string[]): Promise<PoolSnapshot> {
+    return invoke<PoolSnapshot>('restore_nodes_domain', { nodeIds });
+  },
+
   parseRawNodeYaml(rawYaml: string): Promise<ProxyNode[]> {
     return invoke<ProxyNode[]>('parse_raw_node_yaml', { rawYaml });
   },

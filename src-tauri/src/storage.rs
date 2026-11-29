@@ -298,6 +298,12 @@ impl StorageManager {
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_default();
 
+        let original_domains_map: HashMap<String, String> =
+            fs::read_to_string(dir.join("node_original_domains.json"))
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+
         let sub_proxies: Vec<ProxyNode> =
             read_proxy_list_file(&dir.join("proxies.yaml"), NodeSource::Subscription)
                 .into_iter()
@@ -310,6 +316,15 @@ impl StorageManager {
                         node.origin_profile_id = Some(orig.profile_id.clone());
                         node.origin_profile_name = Some(orig.profile_name.clone());
                     }
+                    if engine::is_ip_address(&node.server) {
+                        if let Some(dom) = original_domains_map
+                            .get(&node.name)
+                            .map(|s| s.trim())
+                            .filter(|d| !d.is_empty() && !engine::is_ip_address(d))
+                        {
+                            node.original_domain = Some(dom.to_string());
+                        }
+                    }
                     node
                 })
                 .collect();
@@ -321,6 +336,15 @@ impl StorageManager {
                     if let Some(orig) = origin_map.get(&node.name) {
                         node.origin_profile_id = Some(orig.profile_id.clone());
                         node.origin_profile_name = Some(orig.profile_name.clone());
+                    }
+                    if engine::is_ip_address(&node.server) {
+                        if let Some(dom) = original_domains_map
+                            .get(&node.name)
+                            .map(|s| s.trim())
+                            .filter(|d| !d.is_empty() && !engine::is_ip_address(d))
+                        {
+                            node.original_domain = Some(dom.to_string());
+                        }
                     }
                     node
                 })
@@ -483,6 +507,26 @@ impl StorageManager {
             .map_err(|e| format!("序列化 node_origins.json 失败: {e}"))?;
         write_text_atomic(&dir.join("node_origins.json"), &origin_json)?;
 
+        let mut original_domains_map: IndexMap<&str, &str> = IndexMap::new();
+        for node in &updated.proxies {
+            if engine::is_ip_address(&node.server) {
+                if let Some(dom) = node
+                    .original_domain
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|d| !d.is_empty() && !engine::is_ip_address(d))
+                {
+                    original_domains_map.insert(node.name.as_str(), dom);
+                }
+            }
+        }
+        let original_domains_json = serde_json::to_string_pretty(&original_domains_map)
+            .map_err(|e| format!("序列化 node_original_domains.json 失败: {e}"))?;
+        write_text_atomic(
+            &dir.join("node_original_domains.json"),
+            &original_domains_json,
+        )?;
+
         write_group_list_file(&dir.join("groups.yaml"), &updated.proxy_groups)?;
 
         let disabled_names: Vec<&str> = updated
@@ -516,8 +560,11 @@ impl StorageManager {
 fn write_proxy_list_file(path: &Path, nodes: &[&ProxyNode]) -> Result<(), String> {
     let mut seq: Vec<serde_yaml_ng::Value> = Vec::with_capacity(nodes.len());
     for node in nodes {
-        if let Ok(map) = yaml_codec::parse_map(&node.raw_yaml) {
+        if let Ok(mut map) = yaml_codec::parse_map(&node.raw_yaml) {
             if !map.is_empty() {
+                map.shift_remove("originalDomain");
+                map.shift_remove("original_domain");
+                map.shift_remove("original-domain");
                 seq.push(yaml_codec::map_to_value(&map));
                 continue;
             }
@@ -837,6 +884,93 @@ rules:
         assert_eq!(dedup_loaded.proxies.len(), 2);
         assert_ne!(dedup_loaded.proxies[0].name, dedup_loaded.proxies[1].name);
         assert_ne!(dedup_loaded.proxies[0].id, dedup_loaded.proxies[1].id);
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_node_original_domains_sidecar_persistence_for_sub_and_custom_nodes() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "configbox_orig_dom_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let mgr = StorageManager::with_root(tmp_dir.clone(), true);
+
+        let raw_clash = r#"proxies:
+  - name: "香港订阅节点"
+    type: vless
+    server: hk01.example.com
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+    tls: true
+    udp: true
+"#;
+        let mut split = engine::split_config(raw_clash, "原域名持久化测试", "").unwrap();
+        let custom_nodes = engine::parse_nodes_from_yaml(
+            "- {name: 自建节点, type: trojan, server: custom.example.com, port: 443, password: sec}",
+            NodeSource::Custom,
+            None,
+        )
+        .unwrap();
+        split.proxies.extend(custom_nodes);
+
+        // Convert both nodes: Domain -> 1.1.1.1 -> 1.0.0.1, then rename first node
+        let ip_sub = engine::replace_node_server_with_ip(&split.proxies[0], "1.1.1.1");
+        let ip_sub_2 = engine::replace_node_server_with_ip(&ip_sub, "1.0.0.1");
+        let ip_sub_renamed = engine::update_node_basic_fields(
+            &ip_sub_2,
+            "香港订阅节点 · 改名",
+            &ip_sub_2.server,
+            ip_sub_2.port,
+            ip_sub_2.udp,
+            None,
+        );
+        let ip_custom = engine::replace_node_server_with_ip(&split.proxies[1], "203.0.113.9");
+        split.proxies = vec![ip_sub_renamed, ip_custom];
+
+        let saved = mgr.save_profile(&split).unwrap();
+        let prof_dir = tmp_dir.join("profiles").join(&saved.meta.id);
+        let sidecar_raw =
+            fs::read_to_string(prof_dir.join("node_original_domains.json")).unwrap();
+        let sidecar_map: HashMap<String, String> = serde_json::from_str(&sidecar_raw).unwrap();
+        assert_eq!(
+            sidecar_map.get("香港订阅节点 · 改名").map(String::as_str),
+            Some("hk01.example.com")
+        );
+        assert_eq!(
+            sidecar_map.get("自建节点").map(String::as_str),
+            Some("custom.example.com")
+        );
+        assert!(!sidecar_map.contains_key("香港订阅节点"));
+
+        // Verify proxies.yaml and custom_proxies.yaml never contain originalDomain
+        let sub_yaml_raw = fs::read_to_string(prof_dir.join("proxies.yaml")).unwrap();
+        let custom_yaml_raw = fs::read_to_string(prof_dir.join("custom_proxies.yaml")).unwrap();
+        assert!(!sub_yaml_raw.contains("original"));
+        assert!(!custom_yaml_raw.contains("original"));
+
+        let loaded = mgr.load_profile(&saved.meta.id).unwrap();
+        assert_eq!(loaded.proxies.len(), 2);
+        assert_eq!(
+            loaded.proxies[0].original_domain.as_deref(),
+            Some("hk01.example.com")
+        );
+        assert_eq!(
+            loaded.proxies[1].original_domain.as_deref(),
+            Some("custom.example.com")
+        );
+
+        // Restoring first node and saving removes it from node_original_domains.json
+        let mut after_restore = loaded.clone();
+        after_restore.proxies[0] = engine::restore_node_domain(&loaded.proxies[0]).unwrap();
+        mgr.save_profile(&after_restore).unwrap();
+        let reloaded = mgr.load_profile(&saved.meta.id).unwrap();
+        assert_eq!(reloaded.proxies[0].server, "hk01.example.com");
+        assert_eq!(reloaded.proxies[0].original_domain, None);
+        assert_eq!(
+            reloaded.proxies[1].original_domain.as_deref(),
+            Some("custom.example.com")
+        );
 
         let _ = fs::remove_dir_all(&tmp_dir);
     }

@@ -1280,12 +1280,30 @@ where
             .map(|n| (n.id.clone(), ip_str.clone()))
             .collect()
     } else {
+        let resolvable_domain = |n: &ProxyNode| -> Option<String> {
+            if !network::is_ip_literal(&n.server) {
+                let s = n.server.trim();
+                if s.is_empty() {
+                    None
+                } else {
+                    Some(s.to_string())
+                }
+            } else if !select_all_domains {
+                n.original_domain
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|d| !d.is_empty() && !network::is_ip_literal(d))
+                    .map(|d| d.to_string())
+            } else {
+                None
+            }
+        };
+
         let unique_domains: HashSet<String> = before
             .proxies
             .iter()
-            .filter(|n| is_target_node(n) && !network::is_ip_literal(&n.server))
-            .map(|n| n.server.trim().to_string())
-            .filter(|s| !s.is_empty())
+            .filter(|n| is_target_node(n))
+            .filter_map(resolvable_domain)
             .collect();
 
         let resolver = Arc::new(resolver);
@@ -1329,8 +1347,10 @@ where
         let mut by_node_id = HashMap::new();
         for node in &before.proxies {
             if is_target_node(node) {
-                if let Some(ip) = domain_to_ip.get(node.server.trim()) {
-                    by_node_id.insert(node.id.clone(), ip.clone());
+                if let Some(dom) = resolvable_domain(node) {
+                    if let Some(ip) = domain_to_ip.get(&dom) {
+                        by_node_id.insert(node.id.clone(), ip.clone());
+                    }
                 }
             }
         }
@@ -1353,7 +1373,54 @@ where
             }
         })
         .collect();
+    updated.meta.updated_at = storage::now_millis();
 
+    Ok(Some(updated))
+}
+
+pub fn restore_profile_nodes_domain(
+    before: &SplitProfile,
+    node_ids: &[String],
+) -> Result<Option<SplitProfile>, String> {
+    let target_keys: HashSet<&str> = node_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let restore_all = target_keys.is_empty();
+    let mut restored_count = 0usize;
+
+    let next_proxies: Vec<ProxyNode> = before
+        .proxies
+        .iter()
+        .map(|node| {
+            let should_try = if restore_all {
+                network::is_ip_literal(&node.server)
+            } else {
+                node_matches_keys(node, &target_keys)
+            };
+            if should_try {
+                if let Some(restored) = engine::restore_node_domain(node) {
+                    restored_count += 1;
+                    return restored;
+                }
+            }
+            node.clone()
+        })
+        .collect();
+
+    if restored_count == 0 {
+        return if restore_all {
+            Ok(None)
+        } else {
+            Err("未找到可恢复原域名的节点".to_string())
+        };
+    }
+
+    let mut updated = before.clone();
+    updated.proxies = next_proxies;
+    updated.meta.updated_at = storage::now_millis();
     Ok(Some(updated))
 }
 
@@ -1387,6 +1454,24 @@ async fn convert_nodes_domain_to_ip(
         guard.save_profile(&updated)?;
     }
 
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn restore_nodes_domain(
+    state: State<'_, Arc<AppRuntime>>,
+    node_ids: Vec<String>,
+) -> Result<PoolSnapshot, String> {
+    {
+        let guard = state
+            .storage
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        let before = get_or_create_active_locked(&guard)?;
+        if let Some(updated) = restore_profile_nodes_domain(&before, &node_ids)? {
+            guard.save_profile(&updated)?;
+        }
+    }
     state.build_snapshot()
 }
 
@@ -1638,6 +1723,7 @@ pub fn run() {
             cancel_nodes_speedtest,
             resolve_domain_ips,
             convert_nodes_domain_to_ip,
+            restore_nodes_domain,
             parse_raw_node_yaml,
             toggle_sub_server,
             open_clash_import,
@@ -1778,6 +1864,131 @@ mod tests {
         )
         .await;
         assert!(fake_err.is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_domain_to_ip_switch_rename_persist_and_restore_roundtrip() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "configbox_restore_{}",
+            Uuid::new_v4().simple()
+        ));
+        let mgr = StorageManager::with_root(tmp_dir.clone(), true);
+
+        let raw_yaml = r#"proxies:
+  - name: "香港节点 01"
+    type: vless
+    server: hk01.example.com
+    port: 443
+    uuid: 11111111-2222-3333-4444-555555555555
+    tls: true
+    udp: true
+  - name: "原生IP节点"
+    type: socks5
+    server: 198.51.100.25
+    port: 1080
+    udp: true
+"#;
+        let initial = engine::split_config(raw_yaml, "恢复域名闭环测试", "").unwrap();
+        let saved0 = mgr.save_profile(&initial).unwrap();
+        let hk_id = saved0.proxies[0].id.clone();
+        let native_ip_id = saved0.proxies[1].id.clone();
+
+        // Step 1: Convert hk01.example.com -> 1.1.1.1
+        let step1 = convert_profile_domains_with_resolver(
+            &saved0,
+            std::slice::from_ref(&hk_id),
+            Some("1.1.1.1"),
+            |_| async { Err::<Vec<String>, String>("unused".to_string()) },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!("1.1.1.1", step1.proxies[0].server);
+        assert_eq!(
+            Some("hk01.example.com".to_string()),
+            step1.proxies[0].original_domain
+        );
+
+        // Step 2: Switch IP 1.1.1.1 -> 1.0.0.1 (explicit chosen_ip AND re-resolve via original_domain)
+        let step2_explicit = convert_profile_domains_with_resolver(
+            &step1,
+            std::slice::from_ref(&hk_id),
+            Some("1.0.0.1"),
+            |_| async { Err::<Vec<String>, String>("unused".to_string()) },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!("1.0.0.1", step2_explicit.proxies[0].server);
+        assert_eq!(
+            Some("hk01.example.com".to_string()),
+            step2_explicit.proxies[0].original_domain
+        );
+
+        let step2_reresolved = convert_profile_domains_with_resolver(
+            &step2_explicit,
+            std::slice::from_ref(&hk_id),
+            None,
+            |dom| async move {
+                assert_eq!("hk01.example.com", dom);
+                Ok(vec!["1.0.0.1".to_string()])
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!("1.0.0.1", step2_reresolved.proxies[0].server);
+        assert_eq!(
+            Some("hk01.example.com".to_string()),
+            step2_reresolved.proxies[0].original_domain
+        );
+
+        // Step 3: Rename node -> save_profile -> load_profile
+        let mut renamed_prof = step2_reresolved.clone();
+        renamed_prof.proxies[0] = engine::update_node_basic_fields(
+            &renamed_prof.proxies[0],
+            "香港节点 01 · 已转IP",
+            &renamed_prof.proxies[0].server,
+            renamed_prof.proxies[0].port,
+            renamed_prof.proxies[0].udp,
+            None,
+        );
+        let saved_renamed = mgr.save_profile(&renamed_prof).unwrap();
+        let loaded = mgr.load_profile(&saved_renamed.meta.id).unwrap();
+        assert_eq!("1.0.0.1", loaded.proxies[0].server);
+        assert_eq!(
+            Some("hk01.example.com".to_string()),
+            loaded.proxies[0].original_domain
+        );
+
+        // Native IP node without original_domain cannot be restored individually
+        assert!(restore_profile_nodes_domain(&loaded, &[native_ip_id]).is_err());
+
+        // Step 4: Restore domain -> restores hk01.example.com in server & raw_yaml and clears original_domain
+        let restored = restore_profile_nodes_domain(&loaded, &[])
+            .expect("batch restore succeeds")
+            .expect("some profile returned");
+        assert_eq!("hk01.example.com", restored.proxies[0].server);
+        assert_eq!(None, restored.proxies[0].original_domain);
+        let restored_map = yaml_codec::parse_map(&restored.proxies[0].raw_yaml).unwrap();
+        assert_eq!(
+            Some("hk01.example.com".to_string()),
+            yaml_codec::val_to_string(restored_map.get("server"))
+        );
+        // Native IP node remains untouched
+        assert_eq!("198.51.100.25", restored.proxies[1].server);
+
+        // Restoring again with empty node_ids returns Ok(None)
+        assert!(restore_profile_nodes_domain(&restored, &[])
+            .unwrap()
+            .is_none());
+
+        // Verify compile_config never leaks originalDomain / original_domain
+        let compiled = engine::compile_config(&loaded);
+        assert!(!compiled.contains("originalDomain"));
+        assert!(!compiled.contains("original_domain"));
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

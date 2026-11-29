@@ -1090,6 +1090,12 @@ export function App() {
                     '已转换真实 IP',
                   )
                 }
+                onRestoreDomain={(nodeIds) =>
+                  runSnapshotAction(
+                    () => api.restoreNodesDomain(nodeIds),
+                    '已恢复原域名',
+                  )
+                }
                 onTransferNodes={(nodeIds, targetProfileId, moveNodes, targetGroups) =>
                   runSnapshotAction(
                     () =>

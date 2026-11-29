@@ -13,6 +13,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Square,
@@ -97,6 +98,11 @@ function syncNodeRawYaml(node: ProxyNode): ProxyNode {
     node.dialerProxy.trim() !== cleanName
       ? node.dialerProxy.trim()
       : null;
+  const preservedOriginalDomain = isIpLiteral(cleanServer)
+    ? node.originalDomain?.trim() && !isIpLiteral(node.originalDomain.trim())
+      ? node.originalDomain.trim()
+      : null
+    : null;
 
   const raw = (node.rawYaml || '').trim();
   if (!raw || raw.startsWith('{')) {
@@ -115,6 +121,7 @@ function syncNodeRawYaml(node: ProxyNode): ProxyNode {
       name: cleanName,
       server: cleanServer,
       dialerProxy: safeDialer,
+      originalDomain: preservedOriginalDomain,
       rawYaml: lines.join('\n'),
     };
   }
@@ -169,6 +176,7 @@ function syncNodeRawYaml(node: ProxyNode): ProxyNode {
     name: cleanName,
     server: cleanServer,
     dialerProxy: safeDialer,
+    originalDomain: preservedOriginalDomain,
     rawYaml: updatedLines.join('\n'),
   };
 }
@@ -691,6 +699,7 @@ export function NodesTab({
   onTestPoolNodes,
   onResolveDomain,
   onConvertDomainToIp,
+  onRestoreDomain,
   onTransferNodes,
   onAddFromPool,
   onParseRawYaml,
@@ -722,6 +731,7 @@ export function NodesTab({
   const [transferringNode, setTransferringNode] = useState<ProxyNode | null>(null);
   const [showImportFromProfile, setShowImportFromProfile] = useState(false);
   const [showDomainConfirm, setShowDomainConfirm] = useState(false);
+  const [showRestoreDomainConfirm, setShowRestoreDomainConfirm] = useState(false);
   const [showCleanFailedConfirm, setShowCleanFailedConfirm] = useState(false);
 
   // Sub-tab 1: Global Pool state
@@ -761,6 +771,11 @@ export function NodesTab({
     [proxies],
   );
 
+  const restorableNodes = useMemo(
+    () => proxies.filter((n) => isIpLiteral(n.server) && Boolean(n.originalDomain?.trim())),
+    [proxies],
+  );
+
   const relayedNodes = useMemo(
     () => proxies.filter((n) => Boolean(n.dialerProxy?.trim())),
     [proxies],
@@ -783,7 +798,11 @@ export function NodesTab({
   }, [nodeSubscriptions]);
 
   const filterChips = useMemo(() => {
-    const list: string[] = ['全部', '已中转', '自定义'];
+    const list: string[] = ['全部', '已中转'];
+    if (restorableNodes.length > 0) {
+      list.push('已转IP');
+    }
+    list.push('自定义');
     for (const s of nodeSubscriptions) {
       list.push(`订阅:${s.name}`);
     }
@@ -792,7 +811,7 @@ export function NodesTab({
     ).sort();
     list.push(...protos);
     return list;
-  }, [proxies, nodeSubscriptions]);
+  }, [proxies, nodeSubscriptions, restorableNodes.length]);
 
   const effectiveFilter = filterChips.includes(selectedFilter) ? selectedFilter : '全部';
 
@@ -811,6 +830,8 @@ export function NodesTab({
       let matchFilter = true;
       if (effectiveFilter === '已中转') {
         matchFilter = Boolean(node.dialerProxy?.trim());
+      } else if (effectiveFilter === '已转IP') {
+        matchFilter = isIpLiteral(node.server) && Boolean(node.originalDomain?.trim());
       } else if (effectiveFilter === '自定义') {
         matchFilter = node.source === 'CUSTOM';
       } else if (subIdByFilterLabel.has(effectiveFilter)) {
@@ -823,7 +844,8 @@ export function NodesTab({
       return (
         node.name.toLowerCase().includes(q) ||
         node.server.toLowerCase().includes(q) ||
-        `${node.server}:${node.port}`.toLowerCase().includes(q)
+        `${node.server}:${node.port}`.toLowerCase().includes(q) ||
+        Boolean(node.originalDomain?.toLowerCase().includes(q))
       );
     });
     return sortItemsBySpeedtest(
@@ -1144,6 +1166,10 @@ export function NodesTab({
       active.proxies.filter((n) => n.id !== original.id).map((n) => n.name),
     );
     const finalName = ensureUniqueName(first.name.trim() || original.name, otherNames);
+    const preservedOriginalDomain =
+      isIpLiteral(first.server) && original.originalDomain?.trim()
+        ? original.originalDomain.trim()
+        : null;
     const updatedNode: ProxyNode = {
       ...first,
       id: original.id,
@@ -1152,6 +1178,7 @@ export function NodesTab({
       subscriptionId: original.subscriptionId,
       originProfileId: original.originProfileId,
       originProfileName: original.originProfileName,
+      originalDomain: preservedOriginalDomain,
       rawYaml:
         finalName !== first.name
           ? syncNodeRawYaml({ ...first, name: finalName }).rawYaml
@@ -1366,6 +1393,17 @@ export function NodesTab({
                   <span>域名转IP ({domainNodes.length})</span>
                 </button>
 
+                {restorableNodes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowRestoreDomainConfirm(true)}
+                    className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <span>恢复域名 ({restorableNodes.length})</span>
+                  </button>
+                )}
+
                 {otherFullProfiles.length > 0 && (
                   <button
                     type="button"
@@ -1485,7 +1523,7 @@ export function NodesTab({
                           onCopy={copyEgressIp}
                         />
 
-                        {isDomain && (
+                        {isDomain ? (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -1496,7 +1534,19 @@ export function NodesTab({
                           >
                             转IP
                           </button>
-                        )}
+                        ) : node.originalDomain?.trim() ? (
+                          <button
+                            type="button"
+                            title={`原域名: ${node.originalDomain.trim()}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void onRestoreDomain([node.id]);
+                            }}
+                            className="px-2 py-0.5 rounded bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] font-mono text-[10px] font-semibold transition-colors"
+                          >
+                            恢复域名
+                          </button>
+                        ) : null}
 
                         {node.dialerProxy && (
                           <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold">
@@ -2104,6 +2154,11 @@ export function NodesTab({
             setEditingNode(null);
             await onConvertDomainToIp([targetId], chosenIp);
           }}
+          onRestoreToDomain={async () => {
+            const targetId = editingNode.id;
+            setEditingNode(null);
+            await onRestoreDomain([targetId]);
+          }}
           onClose={() => setEditingNode(null)}
           onSaveBasic={async (patch) => {
             const target = editingNode;
@@ -2207,6 +2262,54 @@ export function NodesTab({
                 className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1]"
               >
                 开始转换
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Batch IP -> Domain Restore Confirm Modal */}
+      {showRestoreDomainConfirm && restorableNodes.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowRestoreDomainConfirm(false);
+          }}
+        >
+          <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+              <h3 className="text-[16px] font-semibold text-[#0F172A]">
+                批量恢复域名
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowRestoreDomainConfirm(false)}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 text-[13px] text-[#0F172A] leading-relaxed">
+              确认将当前 {restorableNodes.length} 个节点恢复为原域名？
+            </div>
+            <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowRestoreDomainConfirm(false)}
+                className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ids = restorableNodes.map((n) => n.id);
+                  setShowRestoreDomainConfirm(false);
+                  void onRestoreDomain(ids);
+                }}
+                className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] transition-colors"
+              >
+                确认恢复
               </button>
             </div>
           </div>
@@ -2619,6 +2722,7 @@ function EditNodeModal({
   onCopyEgressIp,
   onResolveDomain,
   onConvertToIp,
+  onRestoreToDomain,
   onClose,
   onSaveBasic,
   onSaveYaml,
@@ -2631,6 +2735,7 @@ function EditNodeModal({
   onCopyEgressIp: (ip: string) => void;
   onResolveDomain: (domain: string) => Promise<string[]>;
   onConvertToIp: (chosenIp: string) => Promise<void>;
+  onRestoreToDomain: () => Promise<void>;
   onClose: () => void;
   onSaveBasic: (patch: {
     name: string;
@@ -2654,12 +2759,17 @@ function EditNodeModal({
   const [resolveError, setResolveError] = useState<string | null>(null);
 
   const serverIsDomain = server.trim().length > 0 && !isIpLiteral(server);
+  const effectiveOriginalDomain = !isIpLiteral(server)
+    ? null
+    : (node.originalDomain?.trim() || null);
 
-  const handleResolve = async () => {
+  const handleResolve = async (targetDomain: string) => {
+    const cleanDomain = targetDomain.trim();
+    if (!cleanDomain) return;
     setResolving(true);
     setResolveError(null);
     try {
-      const ips = await onResolveDomain(server.trim());
+      const ips = await onResolveDomain(cleanDomain);
       setResolvedIps(ips);
       if (ips.length === 0) setResolveError('未解析到可用 IP');
     } catch (err) {
@@ -2782,22 +2892,47 @@ function EditNodeModal({
                 </div>
               </div>
 
-              {/* Domain -> Candidate IP Resolution */}
-              {serverIsDomain && (
+              {/* Domain <-> Candidate IP Resolution & Restoration */}
+              {(serverIsDomain || Boolean(effectiveOriginalDomain)) && (
                 <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[12px] text-[#64748B]">
-                      域名解析候选 IP
-                    </span>
-                    <button
-                      type="button"
-                      disabled={resolving}
-                      onClick={() => void handleResolve()}
-                      className="text-[12px] font-medium text-[#0284C7] hover:underline disabled:opacity-50"
-                    >
-                      {resolving ? '解析中...' : '解析域名'}
-                    </button>
-                  </div>
+                  {effectiveOriginalDomain ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] text-[#64748B] truncate min-w-0">
+                        原域名：<span className="font-mono text-[#0F172A]">{effectiveOriginalDomain}</span>
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={resolving}
+                          onClick={() => void handleResolve(effectiveOriginalDomain)}
+                          className="text-[12px] font-medium text-[#0284C7] hover:underline disabled:opacity-50"
+                        >
+                          {resolving ? '解析中...' : '解析其他 IP'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onRestoreToDomain()}
+                          className="px-2.5 py-1 rounded-lg bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] text-[11px] font-semibold transition-colors"
+                        >
+                          恢复域名
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between">
+                      <span className="text-[12px] text-[#64748B]">
+                        域名解析候选 IP
+                      </span>
+                      <button
+                        type="button"
+                        disabled={resolving}
+                        onClick={() => void handleResolve(server)}
+                        className="text-[12px] font-medium text-[#0284C7] hover:underline disabled:opacity-50"
+                      >
+                        {resolving ? '解析中...' : '解析域名'}
+                      </button>
+                    </div>
+                  )}
                   {resolveError && (
                     <div className="text-[11px] text-[#DC2626]">{resolveError}</div>
                   )}

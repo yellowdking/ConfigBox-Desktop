@@ -113,6 +113,8 @@ pub struct ProxyNode {
     pub subscription_id: Option<String>,
     pub origin_profile_id: Option<String>,
     pub origin_profile_name: Option<String>,
+    #[serde(default)]
+    pub original_domain: Option<String>,
     pub raw_yaml: String,
 }
 
@@ -130,6 +132,7 @@ impl Default for ProxyNode {
             subscription_id: None,
             origin_profile_id: None,
             origin_profile_name: None,
+            original_domain: None,
             raw_yaml: String::new(),
         }
     }

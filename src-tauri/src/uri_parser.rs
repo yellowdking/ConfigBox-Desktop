@@ -657,6 +657,7 @@ fn build_custom_node(
         subscription_id: None,
         origin_profile_id: None,
         origin_profile_name: None,
+        original_domain: None,
         raw_yaml: dump_map(map),
     }
 }

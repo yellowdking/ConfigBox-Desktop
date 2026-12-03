@@ -25,6 +25,7 @@ static EMBEDDED_SPEEDTEST_GZ: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/cb-speedtest.gz"));
 
 static EXTRACT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static EXTRACTED_SIZES: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
 
 #[cfg(target_os = "windows")]
 const HELPER_BIN_EXT: &str = ".exe";
@@ -33,6 +34,10 @@ const HELPER_BIN_EXT: &str = "";
 
 fn extract_mutex() -> &'static Mutex<()> {
     EXTRACT_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn extracted_sizes() -> &'static Mutex<HashMap<String, u64>> {
+    EXTRACTED_SIZES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn default_mode() -> String {
@@ -273,6 +278,63 @@ fn ensure_executable_permissions(path: &Path) {
     }
 }
 
+pub fn gzip_expected_isize(gz_bytes: &[u8]) -> Option<u64> {
+    if gz_bytes.len() < 18 {
+        return None;
+    }
+    let len = gz_bytes.len();
+    let isize_u32 = u32::from_le_bytes([
+        gz_bytes[len - 4],
+        gz_bytes[len - 3],
+        gz_bytes[len - 2],
+        gz_bytes[len - 1],
+    ]);
+    if isize_u32 == 0 {
+        None
+    } else {
+        Some(u64::from(isize_u32))
+    }
+}
+
+fn is_valid_extracted_helper(target_path: &Path, file_name: &str, gz_bytes: &[u8]) -> bool {
+    let Ok(meta) = fs::metadata(target_path) else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() == 0 {
+        return false;
+    }
+    let expected = extracted_sizes()
+        .lock()
+        .ok()
+        .and_then(|g| g.get(file_name).copied())
+        .or_else(|| gzip_expected_isize(gz_bytes));
+    match expected {
+        Some(exp) => meta.len() == exp,
+        None => true,
+    }
+}
+
+pub fn cleanup_stale_helpers_for_gz(data_root: &Path, gz_bytes: &[u8]) {
+    let runtime_dir = data_root.join("runtime");
+    let keep_name = if gz_bytes.is_empty() {
+        None
+    } else {
+        Some(helper_binary_filename(gz_bytes))
+    };
+    if let Ok(entries) = fs::read_dir(&runtime_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("cb-speedtest-") && keep_name.as_ref() != Some(&name) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+pub fn cleanup_stale_helpers(data_root: &Path) {
+    cleanup_stale_helpers_for_gz(data_root, EMBEDDED_SPEEDTEST_GZ);
+}
+
 pub fn extract_or_reuse_helper_from_gz(
     data_root: &Path,
     gz_bytes: &[u8],
@@ -295,11 +357,8 @@ pub fn extract_or_reuse_helper_from_gz(
     let file_name = helper_binary_filename(gz_bytes);
     let target_path = runtime_dir.join(&file_name);
 
-    // 0ms fast-path when matching fingerprinted helper already exists on disk
-    if fs::metadata(&target_path)
-        .map(|m| m.is_file() && m.len() > 0)
-        .unwrap_or(false)
-    {
+    // 0ms fast-path when matching fingerprinted helper with exact expected byte size already exists on disk
+    if is_valid_extracted_helper(&target_path, &file_name, gz_bytes) {
         ensure_executable_permissions(&target_path);
         return Ok(Some(target_path));
     }
@@ -308,27 +367,21 @@ pub fn extract_or_reuse_helper_from_gz(
         .lock()
         .map_err(|_| "测速组件解压锁异常".to_string())?;
 
-    if fs::metadata(&target_path)
-        .map(|m| m.is_file() && m.len() > 0)
-        .unwrap_or(false)
-    {
+    if is_valid_extracted_helper(&target_path, &file_name, gz_bytes) {
         ensure_executable_permissions(&target_path);
         return Ok(Some(target_path));
     }
 
     // Best-effort cleanup of stale fingerprinted binaries in runtime/
-    if let Ok(entries) = fs::read_dir(&runtime_dir) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("cb-speedtest-") && name != file_name {
-                let _ = fs::remove_file(entry.path());
-            }
-        }
-    }
+    cleanup_stale_helpers_for_gz(data_root, gz_bytes);
 
     let raw_bin = decompress_gzip_bytes(gz_bytes)?;
+    let raw_len = raw_bin.len() as u64;
     storage::write_bytes_atomic(&target_path, &raw_bin)?;
     ensure_executable_permissions(&target_path);
+    if let Ok(mut guard) = extracted_sizes().lock() {
+        guard.insert(file_name, raw_len);
+    }
 
     Ok(Some(target_path))
 }
@@ -539,7 +592,11 @@ impl SpeedtestController {
         let outcome = if mode_lower == "tcping" {
             run_tcping_batch(&req, &request_id, cancel_rx, on_progress_arc).await
         } else {
-            match ensure_helper_binary(data_root)? {
+            let root_owned = data_root.to_path_buf();
+            let helper_bin = tokio::task::spawn_blocking(move || ensure_helper_binary(&root_owned))
+                .await
+                .map_err(|e| format!("解压测速组件任务异常: {e}"))??;
+            match helper_bin {
                 Some(bin_path) => {
                     run_helper_sidecar(&bin_path, &req, &request_id, cancel_rx, on_progress_arc)
                         .await
@@ -923,6 +980,17 @@ mod tests {
             .unwrap();
         assert_eq!(path_v1, path_v1_again);
 
+        // Truncated file on disk is detected by byte-size check and re-extracted cleanly
+        fs::write(&path_v1, b"trunc").unwrap();
+        let path_v1_repaired = extract_or_reuse_helper_from_gz(&tmp_dir, &gz_v1)
+            .unwrap()
+            .unwrap();
+        assert_eq!(path_v1, path_v1_repaired);
+        assert_eq!(
+            fs::read(&path_v1_repaired).unwrap(),
+            b"mock-cb-speedtest-binary-v1"
+        );
+
         // 3. Upgrade to mock payload v2 removes stale v1 binary
         let mut enc2 = GzEncoder::new(Vec::new(), Compression::fast());
         enc2.write_all(b"mock-cb-speedtest-binary-v2-new").unwrap();
@@ -934,6 +1002,13 @@ mod tests {
         assert_ne!(path_v1, path_v2);
         assert!(path_v2.is_file());
         assert!(!path_v1.exists());
+
+        // Stale sweep helper cleans leftover cb-speedtest-* when empty gz is provided
+        let stale_extra = tmp_dir.join("runtime").join("cb-speedtest-deadbeef");
+        fs::write(&stale_extra, b"old").unwrap();
+        cleanup_stale_helpers_for_gz(&tmp_dir, &gz_v2);
+        assert!(!stale_extra.exists());
+        assert!(path_v2.exists());
 
         let _ = fs::remove_dir_all(&tmp_dir);
     }

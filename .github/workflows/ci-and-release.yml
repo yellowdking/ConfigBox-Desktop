@@ -163,7 +163,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
-          key: ${{ matrix.name }}-nobundle-v130
+          key: ${{ matrix.name }}-nobundle-v140
 
       - name: Install frontend dependencies
         run: npm install
@@ -369,8 +369,8 @@ jobs:
             - **Linux (x64)**：`ConfigBox-linux-x64`（`chmod +x` 直接运行，同级生成 `BoxConfig/`）
 
             ### ${{ github.ref_name }} 更新摘要
-            - **关闭窗口直接退出**：移除系统托盘常驻，关闭主窗口即刻停止测速并退出程序
-            - **域名与 IP 双向转换**：支持单节点与批量一键恢复原域名、「已转IP」筛选及编辑页切换候选 IP
-            - **节点测速与本机订阅**：支持真连接延迟、下载速率与出口 IP 检测，提供五栏配置管理与本机订阅一键导入
+            - **批量操作与撤销**：节点、中转绑定与规则支持多选批量管理，单次删除支持一键撤销
+            - **基础配置与余量**：支持编辑配置常用项与原始 YAML，配置与节点订阅展示流量及到期时间
+            - **编辑与体验优化**：支持节点编辑页管理所属策略组与复制链接，支持 `smart` 策略组、常用协议链接导出及单实例窗口唤起
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

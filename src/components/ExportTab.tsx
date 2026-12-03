@@ -8,6 +8,7 @@ import {
   Plus,
 } from 'lucide-react';
 import type { ExportTabProps } from '../types';
+import { formatError } from '../api';
 
 const MAX_PREVIEW_LINES = 450;
 
@@ -81,7 +82,12 @@ export const ExportTab: React.FC<ExportTabProps> = ({
     if (parsed !== subPort) {
       setToggling(true);
       try {
-        await onToggleSubServer(snapshot.subServerRunning, parsed);
+        const bound = await onToggleSubServer(snapshot.subServerRunning, parsed);
+        if (bound === null) {
+          setPortDraft(String(subPort));
+        } else {
+          setPortDraft(String(bound));
+        }
       } finally {
         setToggling(false);
       }
@@ -102,13 +108,20 @@ export const ExportTab: React.FC<ExportTabProps> = ({
     if (importingClash) return;
     setImportingClash(true);
     try {
+      let targetPort = subPort;
       if (!snapshot.subServerRunning) {
-        await onToggleSubServer(true, subPort);
+        const bound = await onToggleSubServer(true, subPort);
+        if (bound === null) return;
+        targetPort = bound;
       }
-      await onOpenClashImport(chosenUrl);
+      const targetUrl =
+        selectedMode === 'profile' && active
+          ? `http://127.0.0.1:${targetPort}/sub/${encodeURIComponent(active.meta.id)}.yaml`
+          : `http://127.0.0.1:${targetPort}/sub/active.yaml`;
+      await onOpenClashImport(targetUrl);
       onNotify('已唤起 Clash 导入');
-    } catch {
-      onNotify('唤起 Clash 失败', true);
+    } catch (err) {
+      onNotify(formatError(err), true);
     } finally {
       setImportingClash(false);
     }

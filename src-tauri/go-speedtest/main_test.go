@@ -492,3 +492,120 @@ func TestFullMode_TwoHopGroupDialerProxyChainAndLiveSpeed(t *testing.T) {
 		t.Errorf("expected error=nil, got %q", *last.Error)
 	}
 }
+
+func TestFullMode_DownloadFailurePopulatesErrorAlongsideLatency(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/generate_204":
+			w.WriteHeader(http.StatusNoContent)
+		case "/download":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	origEgress := defaultEgressEndpoints
+	defaultEgressEndpoints = nil
+	t.Cleanup(func() { defaultEgressEndpoints = origEgress })
+
+	sHost, sPort := startMinimalSocks5Server(t, nil)
+
+	req := SpeedtestInput{
+		RequestID:   "req_dl_fail",
+		Mode:        "full",
+		LatencyURL:  ts.URL + "/generate_204",
+		DownloadURL: ts.URL + "/download",
+		TimeoutMs:   1500,
+		DurationMs:  1000,
+		Threads:     1,
+		Targets: []TargetNode{
+			{
+				ID:      "n_dl_fail",
+				Name:    "Latency OK Download Fail",
+				RawYAML: fmt.Sprintf("name: Latency OK Download Fail\ntype: socks5\nserver: %s\nport: %d\n", sHost, sPort),
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	executeSpeedtest(context.Background(), req, newNDJSONWriter(&buf))
+
+	events := parseNDJSONLines(t, buf.String())
+	if len(events) == 0 {
+		t.Fatalf("expected events, got none")
+	}
+	last := events[len(events)-1]
+	if !last.Done || last.Phase != "done" {
+		t.Fatalf("expected final done event, got %+v", last)
+	}
+	if last.LatencyMs == nil || *last.LatencyMs < 1 {
+		t.Errorf("expected latencyMs >= 1, got %v", last.LatencyMs)
+	}
+	if last.SpeedMBps != nil || last.DownMbps != nil {
+		t.Errorf("expected nil speeds on failed download, got speedMBps=%v downMbps=%v", last.SpeedMBps, last.DownMbps)
+	}
+	if last.Error == nil || *last.Error == "" {
+		t.Errorf("expected non-empty error when download fails, got %v", last.Error)
+	}
+}
+
+func TestDialerProxyGroup_FallsBackPastUnreachableMember(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer ts.Close()
+
+	// Dead listener that closes connections immediately or blackholes
+	deadLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("dead listen: %v", err)
+	}
+	deadPort := deadLn.Addr().(*net.TCPAddr).Port
+	_ = deadLn.Close()
+
+	var aliveHits, exitHits atomic.Int64
+	aliveHost, alivePort := startMinimalSocks5Server(t, &aliveHits)
+	exitHost, exitPort := startMinimalSocks5Server(t, &exitHits)
+
+	req := SpeedtestInput{
+		RequestID:   "req_group_fallback",
+		Mode:        "latency",
+		LatencyURL:  ts.URL + "/generate_204",
+		TimeoutMs:   1000,
+		Concurrency: 2,
+		ContextProxies: []string{
+			fmt.Sprintf("name: Dead-Entry\ntype: socks5\nserver: 127.0.0.1\nport: %d\n", deadPort),
+			fmt.Sprintf("name: Alive-Entry\ntype: socks5\nserver: %s\nport: %d\n", aliveHost, alivePort),
+		},
+		ContextGroups: []ContextGroup{
+			{
+				Name:    "♻️ 自动入口",
+				Proxies: []string{"Dead-Entry", "Alive-Entry"},
+			},
+		},
+		Targets: []TargetNode{
+			{
+				ID:      "n_fb_exit",
+				Name:    "Exit via Group",
+				RawYAML: fmt.Sprintf("name: Exit via Group\ntype: socks5\nserver: %s\nport: %d\ndialer-proxy: \"♻️ 自动入口\"\n", exitHost, exitPort),
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	executeSpeedtest(context.Background(), req, newNDJSONWriter(&buf))
+
+	events := parseNDJSONLines(t, buf.String())
+	if len(events) == 0 {
+		t.Fatalf("expected events, got none")
+	}
+	last := events[len(events)-1]
+	if !last.Done || last.LatencyMs == nil || *last.LatencyMs < 1 || last.Error != nil {
+		t.Fatalf("expected group fallback to succeed via Alive-Entry, got %+v", last)
+	}
+	if aliveHits.Load() < 1 || exitHits.Load() < 1 {
+		t.Errorf("expected traffic through Alive-Entry (%d) and Exit (%d)", aliveHits.Load(), exitHits.Load())
+	}
+}

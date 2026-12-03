@@ -13,7 +13,7 @@ export interface MixinModalProps {
     groupNames: string[],
     ruleIds: string[],
     populateNodes: boolean,
-  ) => void | Promise<void>;
+  ) => void | boolean | Promise<void | boolean>;
 }
 
 function formatClashRule(rule: RuleEntry): string {
@@ -64,13 +64,16 @@ export function MixinModal({
   }, [donor?.meta.id]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !donor) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !submitting) {
+        e.preventDefault();
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, donor, submitting, onClose]);
 
   const rulesByTarget = useMemo(() => {
     if (!donor) return [];
@@ -140,13 +143,15 @@ export function MixinModal({
     if (!canConfirm || submitting) return;
     setSubmitting(true);
     try {
-      await onConfirm(
+      const ok = await onConfirm(
         donor.meta.id,
         Array.from(selectedGroups),
         Array.from(selectedRuleIds),
         populateNodes,
       );
-      onClose();
+      if (ok !== false) {
+        onClose();
+      }
     } finally {
       setSubmitting(false);
     }

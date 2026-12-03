@@ -34,8 +34,162 @@ pub struct ComposeDonorInput {
     pub selected_rule_ids: Vec<String>,
 }
 
+#[derive(Debug, Default)]
+pub struct ProfileCache {
+    pub profiles_by_id: HashMap<String, SplitProfile>,
+    ordered_ids: Vec<String>,
+    settings: DesktopSettings,
+    last_written_active_yaml: Option<(String, String)>,
+}
+
+struct RuntimeStore {
+    storage: StorageManager,
+    cache: ProfileCache,
+}
+
+impl RuntimeStore {
+    fn from_storage(storage: StorageManager) -> Self {
+        let mut store = Self {
+            storage,
+            cache: ProfileCache::default(),
+        };
+        store.reload_from_disk();
+        if store.cache.ordered_ids.is_empty() {
+            let starter = engine::create_blank_profile("默认配置", true);
+            if let Ok(saved) = store.save_profile(&starter) {
+                let mut settings = store.cache.settings.clone();
+                settings.active_profile_id = saved.meta.id.clone();
+                let _ = store.save_settings(&settings);
+            }
+        }
+        let active_opt = if !store.cache.settings.active_profile_id.is_empty() {
+            store
+                .cache
+                .profiles_by_id
+                .get(&store.cache.settings.active_profile_id)
+                .cloned()
+        } else {
+            store
+                .cache
+                .ordered_ids
+                .first()
+                .and_then(|id| store.cache.profiles_by_id.get(id))
+                .cloned()
+        };
+        if let Some(active) = active_opt {
+            let compiled = engine::compile_config(&active);
+            store.sync_runtime_active_yaml(&active.meta.id, &compiled);
+        }
+        store
+    }
+
+    fn rebuild_ordered_ids(&mut self) {
+        let mut ids_with_ts: Vec<(String, i64)> = self
+            .cache
+            .profiles_by_id
+            .iter()
+            .map(|(id, p)| (id.clone(), p.meta.updated_at))
+            .collect();
+        ids_with_ts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        self.cache.ordered_ids = ids_with_ts.into_iter().map(|(id, _)| id).collect();
+    }
+
+    fn reload_from_disk(&mut self) {
+        let settings = self.storage.load_settings();
+        let all_profiles = self.storage.load_all_profiles();
+        self.cache.profiles_by_id.clear();
+        self.cache.ordered_ids.clear();
+        for p in all_profiles {
+            self.cache.ordered_ids.push(p.meta.id.clone());
+            self.cache.profiles_by_id.insert(p.meta.id.clone(), p);
+        }
+        self.rebuild_ordered_ids();
+        self.cache.settings = settings;
+        self.cache.last_written_active_yaml = None;
+    }
+
+    fn load_settings(&self) -> DesktopSettings {
+        self.cache.settings.clone()
+    }
+
+    fn save_settings(&mut self, settings: &DesktopSettings) -> Result<(), String> {
+        self.storage.save_settings(settings)?;
+        self.cache.settings = settings.clone();
+        Ok(())
+    }
+
+    fn list_profiles(&self) -> Vec<crate::models::ProfileMeta> {
+        self.cache
+            .ordered_ids
+            .iter()
+            .filter_map(|id| self.cache.profiles_by_id.get(id).map(|p| p.meta.clone()))
+            .collect()
+    }
+
+    fn load_profile(&self, profile_id: &str) -> Option<SplitProfile> {
+        self.cache.profiles_by_id.get(profile_id).cloned()
+    }
+
+    fn load_all_profiles(&self) -> Vec<SplitProfile> {
+        self.cache
+            .ordered_ids
+            .iter()
+            .filter_map(|id| self.cache.profiles_by_id.get(id).cloned())
+            .collect()
+    }
+
+    fn save_profile(&mut self, profile: &SplitProfile) -> Result<SplitProfile, String> {
+        let prev = self.cache.profiles_by_id.get(&profile.meta.id);
+        let saved = self.storage.save_profile_diff(prev, profile)?;
+        self.cache
+            .profiles_by_id
+            .insert(saved.meta.id.clone(), saved.clone());
+        self.rebuild_ordered_ids();
+        Ok(saved)
+    }
+
+    fn delete_profile(&mut self, profile_id: &str) -> Result<(), String> {
+        self.storage.delete_profile(profile_id)?;
+        self.cache.profiles_by_id.remove(profile_id);
+        self.cache.ordered_ids.retain(|id| id != profile_id);
+        if self
+            .cache
+            .last_written_active_yaml
+            .as_ref()
+            .is_some_and(|(id, _)| id == profile_id)
+        {
+            self.cache.last_written_active_yaml = None;
+        }
+        Ok(())
+    }
+
+    fn sync_runtime_active_yaml(&mut self, active_id: &str, compiled_yaml: &str) {
+        if compiled_yaml.is_empty() {
+            return;
+        }
+        if self
+            .cache
+            .last_written_active_yaml
+            .as_ref()
+            .is_some_and(|(id, yaml)| id == active_id && yaml == compiled_yaml)
+        {
+            return;
+        }
+        let runtime_yaml_path = self.storage.runtime_yaml_path();
+        if std::fs::read_to_string(&runtime_yaml_path).ok().as_deref() == Some(compiled_yaml) {
+            self.cache.last_written_active_yaml =
+                Some((active_id.to_string(), compiled_yaml.to_string()));
+            return;
+        }
+        if crate::storage::write_text_atomic(&runtime_yaml_path, compiled_yaml).is_ok() {
+            self.cache.last_written_active_yaml =
+                Some((active_id.to_string(), compiled_yaml.to_string()));
+        }
+    }
+}
+
 pub struct AppRuntime {
-    storage: Mutex<StorageManager>,
+    store: Mutex<RuntimeStore>,
     sub_server: SubServerController,
     speedtest: SpeedtestController,
 }
@@ -48,54 +202,117 @@ impl Default for AppRuntime {
 
 impl AppRuntime {
     pub fn new() -> Self {
-        let storage = StorageManager::new();
-        let mut settings = storage.load_settings();
-        let existing = storage.list_profiles();
-        if existing.is_empty() {
-            let starter = engine::create_blank_profile("默认配置", true);
-            if let Ok(saved) = storage.save_profile(&starter) {
-                settings.active_profile_id = saved.meta.id.clone();
-                let _ = storage.save_settings(&settings);
-            }
-        }
-        let active_opt = if !settings.active_profile_id.is_empty() {
-            storage.load_profile(&settings.active_profile_id)
-        } else {
-            storage.load_all_profiles().into_iter().next()
-        };
-        if let Some(active) = active_opt {
-            let compiled = engine::compile_config(&active);
-            let _ = crate::storage::write_text_atomic(&storage.runtime_yaml_path(), &compiled);
-        }
+        Self::with_storage(StorageManager::new())
+    }
+
+    pub fn with_storage(storage: StorageManager) -> Self {
         Self {
-            storage: Mutex::new(storage),
+            store: Mutex::new(RuntimeStore::from_storage(storage)),
             sub_server: SubServerController::new(),
             speedtest: SpeedtestController::new(),
         }
     }
 
-    pub fn data_dir_path(&self) -> std::path::PathBuf {
-        self.storage
+    pub fn reload_from_disk(&self) -> Result<(), String> {
+        let mut guard = self
+            .store
             .lock()
-            .map(|s| s.data_root().to_path_buf())
+            .map_err(|_| "存储状态锁异常".to_string())?;
+        guard.reload_from_disk();
+        Ok(())
+    }
+
+    pub fn data_dir_path(&self) -> std::path::PathBuf {
+        self.store
+            .lock()
+            .map(|s| s.storage.data_root().to_path_buf())
             .unwrap_or_else(|_| std::path::PathBuf::from("./BoxConfig"))
     }
 
     pub fn settings_snapshot(&self) -> DesktopSettings {
-        self.storage
+        self.store
             .lock()
             .map(|s| s.load_settings())
             .unwrap_or_default()
     }
 
+    pub fn update_bound_sub_port(&self, port: u16) -> Result<(), String> {
+        if port == 0 {
+            return Ok(());
+        }
+        let mut guard = self
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        let mut settings = guard.load_settings();
+        if settings.sub_port != port {
+            settings.sub_port = port;
+            guard.save_settings(&settings)?;
+        }
+        Ok(())
+    }
+
+    pub fn update_single_node(
+        &self,
+        profile_id: &str,
+        node: ProxyNode,
+    ) -> Result<PoolSnapshot, String> {
+        {
+            let mut guard = self
+                .store
+                .lock()
+                .map_err(|_| "存储锁异常".to_string())?;
+            let mut profile = guard
+                .load_profile(profile_id)
+                .ok_or_else(|| "目标配置不存在".to_string())?;
+            if let Some(slot) = profile
+                .proxies
+                .iter_mut()
+                .find(|n| n.id == node.id || n.name == node.name)
+            {
+                *slot = node;
+            } else {
+                profile.proxies.push(node);
+            }
+            guard.save_profile(&profile)?;
+        }
+        self.build_snapshot()
+    }
+
+    pub fn update_single_group(
+        &self,
+        profile_id: &str,
+        group: ProxyGroupEntry,
+    ) -> Result<PoolSnapshot, String> {
+        {
+            let mut guard = self
+                .store
+                .lock()
+                .map_err(|_| "存储锁异常".to_string())?;
+            let mut profile = guard
+                .load_profile(profile_id)
+                .ok_or_else(|| "目标配置不存在".to_string())?;
+            if let Some(slot) = profile
+                .proxy_groups
+                .iter_mut()
+                .find(|g| g.id == group.id || g.name == group.name)
+            {
+                *slot = group;
+            } else {
+                profile.proxy_groups.push(group);
+            }
+            guard.save_profile(&profile)?;
+        }
+        self.build_snapshot()
+    }
+
     pub fn build_snapshot(&self) -> Result<PoolSnapshot, String> {
-        let guard = self
-            .storage
+        let mut guard = self
+            .store
             .lock()
             .map_err(|_| "存储状态锁异常".to_string())?;
 
-        let data_dir = guard.data_dir_string();
-        let runtime_yaml_path = guard.runtime_yaml_path();
+        let data_dir = guard.storage.data_dir_string();
         let mut settings = guard.load_settings();
         let all_profiles = guard.load_all_profiles();
         let profiles = all_profiles
@@ -105,10 +322,7 @@ impl AppRuntime {
         let global_node_pool = engine::build_global_node_pool(&all_profiles);
 
         let mut active_profile = if !settings.active_profile_id.is_empty() {
-            all_profiles
-                .iter()
-                .find(|p| p.meta.id == settings.active_profile_id)
-                .cloned()
+            guard.load_profile(&settings.active_profile_id)
         } else {
             None
         };
@@ -129,14 +343,11 @@ impl AppRuntime {
             .map(engine::compile_config)
             .unwrap_or_default();
 
-        drop(guard);
-
-        if !compiled_yaml.is_empty()
-            && std::fs::read_to_string(&runtime_yaml_path).ok().as_deref()
-                != Some(compiled_yaml.as_str())
-        {
-            let _ = crate::storage::write_text_atomic(&runtime_yaml_path, &compiled_yaml);
+        if let Some(ref active) = active_profile {
+            guard.sync_runtime_active_yaml(&active.meta.id, &compiled_yaml);
         }
+
+        drop(guard);
 
         let sub_server_running = self.sub_server.is_running();
         let sub_port = if sub_server_running {
@@ -161,7 +372,7 @@ impl AppRuntime {
 
 impl SubscriptionProvider for AppRuntime {
     fn resolve_active(&self) -> Option<ResolvedSubscription> {
-        let guard = self.storage.lock().ok()?;
+        let guard = self.store.lock().ok()?;
         let settings = guard.load_settings();
         let profile = if !settings.active_profile_id.is_empty() {
             guard
@@ -186,7 +397,7 @@ impl SubscriptionProvider for AppRuntime {
             .or_else(|| key.strip_suffix(".yml"))
             .unwrap_or(key);
 
-        let guard = self.storage.lock().ok()?;
+        let guard = self.store.lock().ok()?;
         if let Some(direct) = guard.load_profile(stem) {
             let yaml_content = engine::compile_config(&direct);
             return Some(ResolvedSubscription {
@@ -249,7 +460,7 @@ pub fn build_clash_import_scheme_url(sub_url: &str) -> Result<String, String> {
     Ok(format!("clash://install-config?url={encoded}"))
 }
 
-fn get_or_create_active_locked(guard: &StorageManager) -> Result<SplitProfile, String> {
+fn get_or_create_active_locked(guard: &mut RuntimeStore) -> Result<SplitProfile, String> {
     let mut settings = guard.load_settings();
     if !settings.active_profile_id.is_empty() {
         if let Some(p) = guard.load_profile(&settings.active_profile_id) {
@@ -359,10 +570,15 @@ fn open_directory_in_os(dir: &Path) -> Result<(), String> {
 async fn get_snapshot(state: State<'_, Arc<AppRuntime>>) -> Result<PoolSnapshot, String> {
     let settings = state.settings_snapshot();
     if settings.sub_running {
-        let _ = state
+        if let Ok(bound_port) = state
             .sub_server
             .start_or_restart(settings.sub_port, state.inner().clone())
-            .await;
+            .await
+        {
+            if bound_port != settings.sub_port {
+                let _ = state.update_bound_sub_port(bound_port);
+            }
+        }
     } else if state.sub_server.is_running() {
         state.sub_server.stop().await;
     }
@@ -375,8 +591,8 @@ async fn select_profile(
     profile_id: String,
 ) -> Result<PoolSnapshot, String> {
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         if guard.load_profile(&profile_id).is_none() {
@@ -401,8 +617,8 @@ async fn create_blank_profile(
         name.trim()
     };
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         let blank = engine::create_blank_profile(clean_name, with_starter.unwrap_or(true));
@@ -427,8 +643,8 @@ async fn import_yaml(
     };
     let split = engine::split_config(&raw_yaml, clean_name, "")?;
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         let saved = guard.save_profile(&split)?;
@@ -466,8 +682,8 @@ async fn import_url(
     }
 
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         let saved = guard.save_profile(&split)?;
@@ -486,8 +702,8 @@ async fn rename_profile(
     alias: Option<String>,
 ) -> Result<PoolSnapshot, String> {
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         let mut profile = guard
@@ -515,8 +731,8 @@ async fn delete_profile(
     profile_id: String,
 ) -> Result<PoolSnapshot, String> {
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         guard.delete_profile(&profile_id)?;
@@ -541,7 +757,7 @@ async fn refresh_profile_subscription(
 ) -> Result<PoolSnapshot, String> {
     let target = {
         let guard = state
-            .storage
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         guard
@@ -561,8 +777,8 @@ async fn refresh_profile_subscription(
     }
 
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         guard.save_profile(&refreshed)?;
@@ -582,8 +798,8 @@ async fn compose_profile(
     auto_populate_groups: Vec<String>,
 ) -> Result<PoolSnapshot, String> {
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         let all = guard.load_all_profiles();
@@ -670,11 +886,11 @@ async fn mixin_from_donor(
         return state.build_snapshot();
     }
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let active = get_or_create_active_locked(&guard)?;
+        let active = get_or_create_active_locked(&mut guard)?;
         if active.meta.id == donor_profile_id {
             return Err("来源配置不能与当前配置相同".to_string());
         }
@@ -698,8 +914,8 @@ async fn sync_profile_from_pool(
     profile_id: Option<String>,
 ) -> Result<PoolSnapshot, String> {
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         let all = guard.load_all_profiles();
@@ -729,8 +945,8 @@ async fn save_active_profile(
 ) -> Result<PoolSnapshot, String> {
     let _ = description;
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         let saved = guard.save_profile(&profile)?;
@@ -754,8 +970,8 @@ async fn add_nodes_from_pool(
         return state.build_snapshot();
     }
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         let all = guard.load_all_profiles();
@@ -782,7 +998,7 @@ async fn add_nodes_from_pool(
                 .load_profile(target_profile_id.trim())
                 .ok_or_else(|| "目标配置不存在".to_string())?
         } else {
-            get_or_create_active_locked(&guard)?
+            get_or_create_active_locked(&mut guard)?
         };
 
         let mut current = before;
@@ -818,11 +1034,11 @@ async fn transfer_nodes(
         return state.build_snapshot();
     }
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let active_before = get_or_create_active_locked(&guard)?;
+        let active_before = get_or_create_active_locked(&mut guard)?;
         if active_before.meta.id == target_profile_id {
             return Err("目标配置不能与当前配置相同".to_string());
         }
@@ -927,11 +1143,11 @@ async fn upsert_node_subscription(
     };
 
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let before = get_or_create_active_locked(&guard)?;
+        let before = get_or_create_active_locked(&mut guard)?;
 
         let updated = if let Some((raw_content, userinfo_opt)) = fetched {
             if let Some(ui) = userinfo_opt {
@@ -968,11 +1184,11 @@ async fn refresh_node_subscription(
     sub_id: String,
 ) -> Result<PoolSnapshot, String> {
     let (before, mut sub) = {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let active = get_or_create_active_locked(&guard)?;
+        let active = get_or_create_active_locked(&mut guard)?;
         if let Some(found) = active
             .node_subscriptions
             .iter()
@@ -1005,8 +1221,8 @@ async fn refresh_node_subscription(
     }
 
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         guard.save_profile(&updated)?;
@@ -1019,11 +1235,11 @@ async fn refresh_all_node_subscriptions(
     state: State<'_, Arc<AppRuntime>>,
 ) -> Result<PoolSnapshot, String> {
     let before = {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        get_or_create_active_locked(&guard)?
+        get_or_create_active_locked(&mut guard)?
     };
 
     if before.node_subscriptions.is_empty() {
@@ -1054,8 +1270,8 @@ async fn refresh_all_node_subscriptions(
     }
 
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         guard.save_profile(&current)?;
@@ -1070,11 +1286,11 @@ async fn delete_node_subscription(
     remove_nodes: bool,
 ) -> Result<PoolSnapshot, String> {
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let before = get_or_create_active_locked(&guard)?;
+        let before = get_or_create_active_locked(&mut guard)?;
         let updated = engine::remove_node_subscription(&before, &sub_id, remove_nodes);
         guard.save_profile(&updated)?;
     }
@@ -1125,10 +1341,10 @@ async fn run_nodes_speedtest(
 ) -> Result<HashMap<String, speedtest::SpeedtestNodeResult>, String> {
     let data_root = {
         let guard = state
-            .storage
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let root = guard.data_root().to_path_buf();
+        let root = guard.storage.data_root().to_path_buf();
         if req.context_proxies.is_empty() && req.context_groups.is_empty() {
             let settings = guard.load_settings();
             if !settings.active_profile_id.is_empty() {
@@ -1368,11 +1584,11 @@ async fn convert_nodes_domain_to_ip(
     chosen_ip: Option<String>,
 ) -> Result<PoolSnapshot, String> {
     let before = {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        get_or_create_active_locked(&guard)?
+        get_or_create_active_locked(&mut guard)?
     };
 
     let updated_opt = convert_profile_domains_with_resolver(
@@ -1384,8 +1600,8 @@ async fn convert_nodes_domain_to_ip(
     .await?;
 
     if let Some(updated) = updated_opt {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         guard.save_profile(&updated)?;
@@ -1400,11 +1616,11 @@ async fn restore_nodes_domain(
     node_ids: Vec<String>,
 ) -> Result<PoolSnapshot, String> {
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let before = get_or_create_active_locked(&guard)?;
+        let before = get_or_create_active_locked(&mut guard)?;
         if let Some(updated) = restore_profile_nodes_domain(&before, &node_ids)? {
             guard.save_profile(&updated)?;
         }
@@ -1469,8 +1685,8 @@ async fn toggle_sub_server(
     }
 
     {
-        let guard = state
-            .storage
+        let mut guard = state
+            .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
         guard.save_settings(&settings)?;
@@ -1535,9 +1751,51 @@ async fn open_data_dir(state: State<'_, Arc<AppRuntime>>) -> Result<(), String> 
     open_directory_in_os(&dir)
 }
 
+#[tauri::command]
+async fn export_nodes_uris(nodes: Vec<ProxyNode>) -> Result<Vec<String>, String> {
+    Ok(uri_parser::nodes_to_uri_list(&nodes))
+}
+
+#[tauri::command]
+async fn patch_node_raw_yaml(
+    node: ProxyNode,
+    name: String,
+    server: String,
+    port: u16,
+    udp: bool,
+    dialer_proxy: Option<String>,
+) -> Result<ProxyNode, String> {
+    if name.trim().is_empty() {
+        return Err("节点名称不能为空".to_string());
+    }
+    if server.trim().is_empty() {
+        return Err("服务器地址不能为空".to_string());
+    }
+    if port == 0 {
+        return Err("端口号无效".to_string());
+    }
+    Ok(engine::update_node_basic_fields(
+        &node,
+        &name,
+        &server,
+        port,
+        udp,
+        dialer_proxy,
+    ))
+}
+
 // ============================================================================
 // Application Bootstrap
 // ============================================================================
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn show_and_focus_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -1545,17 +1803,36 @@ pub fn run() {
     let runtime_setup = runtime.clone();
     let runtime_close = runtime.clone();
 
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_and_focus_main(app);
+        }));
+    }
+
+    builder
         .manage(runtime)
         .setup(move |_app| {
             let rt_bg = runtime_setup;
             tauri::async_runtime::spawn(async move {
+                let data_root = rt_bg.data_dir_path();
+                let _ = tokio::task::spawn_blocking(move || {
+                    speedtest::cleanup_stale_helpers(&data_root);
+                })
+                .await;
+
                 let settings = rt_bg.settings_snapshot();
                 if settings.sub_running {
-                    let _ = rt_bg
+                    if let Ok(bound_port) = rt_bg
                         .sub_server
                         .start_or_restart(settings.sub_port, rt_bg.clone())
-                        .await;
+                        .await
+                    {
+                        if bound_port != settings.sub_port {
+                            let _ = rt_bg.update_bound_sub_port(bound_port);
+                        }
+                    }
                 }
             });
 
@@ -1601,6 +1878,8 @@ pub fn run() {
             convert_nodes_domain_to_ip,
             restore_nodes_domain,
             parse_raw_node_yaml,
+            export_nodes_uris,
+            patch_node_raw_yaml,
             toggle_sub_server,
             open_clash_import,
             open_data_dir,
@@ -1865,6 +2144,64 @@ mod tests {
         let compiled = engine::compile_config(&loaded);
         assert!(!compiled.contains("originalDomain"));
         assert!(!compiled.contains("original_domain"));
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_app_runtime_cache_single_item_update_and_flow_map_patch() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "configbox_rt_cache_{}",
+            Uuid::new_v4().simple()
+        ));
+        let mgr = StorageManager::with_root(tmp_dir.clone(), true);
+        let rt = AppRuntime::with_storage(mgr);
+
+        let snap0 = rt.build_snapshot().unwrap();
+        let active_id = snap0.active_profile.as_ref().unwrap().meta.id.clone();
+
+        let flow_nodes = engine::parse_nodes_from_yaml(
+            "- {name: FlowNode, type: vless, server: flow.example.com, port: 443, uuid: 11111111-2222-3333-4444-555555555555, tls: true, network: ws, ws-opts: {path: /ws, headers: {Host: flow.example.com}}}",
+            NodeSource::Custom,
+            None,
+        )
+        .unwrap();
+        let patched = patch_node_raw_yaml(
+            flow_nodes[0].clone(),
+            "FlowNode-Edited".to_string(),
+            "198.51.100.88".to_string(),
+            8443,
+            false,
+            Some("DIRECT".to_string()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(patched.name, "FlowNode-Edited");
+        assert_eq!(patched.server, "198.51.100.88");
+        assert_eq!(patched.port, 8443);
+        assert!(!patched.udp);
+        let patched_map = yaml_codec::parse_map(&patched.raw_yaml).unwrap();
+        assert!(patched_map.contains_key("ws-opts"));
+
+        let snap1 = rt.update_single_node(&active_id, patched.clone()).unwrap();
+        assert_eq!(snap1.active_profile.as_ref().unwrap().proxies.len(), 1);
+        let runtime_yaml = std::fs::read_to_string(tmp_dir.join("runtime").join("active.yaml")).unwrap();
+        assert!(runtime_yaml.contains("FlowNode-Edited"));
+        assert!(runtime_yaml.contains("198.51.100.88"));
+
+        let uris = export_nodes_uris(vec![patched]).await.unwrap();
+        assert_eq!(uris.len(), 1);
+        assert!(uris[0].starts_with("vless://"));
+        assert!(uris[0].contains("FlowNode-Edited"));
+
+        let mut g = snap1.active_profile.as_ref().unwrap().proxy_groups[0].clone();
+        g.enabled = false;
+        let snap2 = rt.update_single_group(&active_id, g).unwrap();
+        assert!(!snap2.active_profile.as_ref().unwrap().proxy_groups[0].enabled);
+
+        rt.reload_from_disk().unwrap();
+        let snap3 = rt.build_snapshot().unwrap();
+        assert_eq!(snap3.active_profile.as_ref().unwrap().proxies[0].name, "FlowNode-Edited");
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

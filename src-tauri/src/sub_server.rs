@@ -32,6 +32,14 @@ struct ServerAppState {
     provider: Arc<dyn SubscriptionProvider>,
 }
 
+fn with_cors(mut resp: Response) -> Response {
+    resp.headers_mut().insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    resp
+}
+
 fn build_yaml_response(sub: ResolvedSubscription) -> Response {
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -41,6 +49,10 @@ fn build_yaml_response(sub: ResolvedSubscription) -> Response {
     headers.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
     );
     headers.insert(
         HeaderName::from_static("profile-update-interval"),
@@ -87,21 +99,21 @@ fn build_yaml_response(sub: ResolvedSubscription) -> Response {
     (StatusCode::OK, headers, sub.yaml_content).into_response()
 }
 
-async fn handle_health() -> impl IntoResponse {
-    (StatusCode::OK, "ok")
+async fn handle_health() -> Response {
+    with_cors((StatusCode::OK, "ok").into_response())
 }
 
 async fn handle_active(State(state): State<ServerAppState>) -> Response {
     match state.provider.resolve_active() {
         Some(sub) => build_yaml_response(sub),
-        None => (StatusCode::NOT_FOUND, "No active profile").into_response(),
+        None => with_cors((StatusCode::NOT_FOUND, "No active profile").into_response()),
     }
 }
 
 async fn handle_profile_by_id(
     Path(raw_id): Path<String>,
     State(state): State<ServerAppState>,
-  ) -> Response {
+) -> Response {
     let decoded = percent_encoding::percent_decode_str(&raw_id)
         .decode_utf8_lossy()
         .trim()
@@ -110,13 +122,15 @@ async fn handle_profile_by_id(
     if decoded == "active" || decoded == "active.yaml" || decoded == "active.yml" {
         return match state.provider.resolve_active() {
             Some(sub) => build_yaml_response(sub),
-            None => (StatusCode::NOT_FOUND, "No active profile").into_response(),
+            None => with_cors((StatusCode::NOT_FOUND, "No active profile").into_response()),
         };
     }
 
     match state.provider.resolve_by_key(&decoded) {
         Some(sub) => build_yaml_response(sub),
-        None => (StatusCode::NOT_FOUND, format!("Profile not found: {decoded}")).into_response(),
+        None => with_cors(
+            (StatusCode::NOT_FOUND, format!("Profile not found: {decoded}")).into_response(),
+        ),
     }
 }
 
@@ -192,32 +206,7 @@ impl SubServerController {
             tokio::time::sleep(Duration::from_millis(35)).await;
         }
 
-        let bind_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
-        let mut last_err = None;
-        let mut bound_listener = None;
-        for _ in 0..5 {
-            match TcpListener::bind(bind_addr).await {
-                Ok(l) => {
-                    bound_listener = Some(l);
-                    break;
-                }
-                Err(e) => {
-                    last_err = Some(e);
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-            }
-        }
-
-        let listener = bound_listener.ok_or_else(|| {
-            format!(
-                "本地订阅端口 {port} 绑定失败: {}",
-                last_err
-                    .map(|e| e.to_string())
-                    .unwrap_or_else(|| "未知错误".to_string())
-            )
-        })?;
-
-        let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+        let (listener, actual_port) = bind_with_fallback(port).await?;
 
         let app_state = ServerAppState { provider };
         let router = Router::new()
@@ -254,6 +243,62 @@ impl SubServerController {
 
         Ok(actual_port)
     }
+}
+
+pub async fn bind_with_fallback(preferred_port: u16) -> Result<(TcpListener, u16), String> {
+    if preferred_port == 0 {
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+        let mut last_err = None;
+        for _ in 0..3 {
+            match TcpListener::bind(addr).await {
+                Ok(listener) => {
+                    let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
+                    return Ok((listener, port));
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                }
+            }
+        }
+        return Err(format!(
+            "本地订阅端口绑定失败: {}",
+            last_err
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "未知错误".to_string())
+        ));
+    }
+
+    let end_port = preferred_port.saturating_add(15);
+    let mut last_err = None;
+    for candidate in preferred_port..=end_port {
+        if candidate == 0 {
+            continue;
+        }
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), candidate);
+        let attempts = if candidate == preferred_port { 3 } else { 1 };
+        for attempt in 0..attempts {
+            match TcpListener::bind(addr).await {
+                Ok(listener) => {
+                    let actual = listener.local_addr().map(|a| a.port()).unwrap_or(candidate);
+                    return Ok((listener, actual));
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    if attempt + 1 < attempts {
+                        tokio::time::sleep(Duration::from_millis(40)).await;
+                    }
+                }
+            }
+        }
+    }
+
+    Err(format!(
+        "本地订阅端口 {preferred_port}..{end_port} 绑定失败: {}",
+        last_err
+            .map(|e| e.to_string())
+            .unwrap_or_else(|| "未知错误".to_string())
+    ))
 }
 
 #[cfg(test)]
@@ -294,14 +339,19 @@ mod tests {
         assert!(port > 0);
 
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        let active_body = client
+        let active_resp = client
             .get(format!("http://127.0.0.1:{port}/sub/active.yaml"))
             .send()
             .await
-            .unwrap()
-            .text()
-            .await
             .unwrap();
+        assert_eq!(
+            active_resp
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|v| v.to_str().ok()),
+            Some("*")
+        );
+        let active_body = active_resp.text().await.unwrap();
         assert!(active_body.contains("mixed-port: 7890"));
 
         let by_id_body = client
@@ -316,5 +366,27 @@ mod tests {
 
         ctrl.stop().await;
         assert!(!ctrl.is_running());
+    }
+
+    #[tokio::test]
+    async fn test_bind_with_fallback_skips_occupied_port() {
+        let blocker = TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0))
+            .await
+            .unwrap();
+        let occupied = blocker.local_addr().unwrap().port();
+        if occupied > u16::MAX - 15 {
+            return;
+        }
+
+        let ctrl = SubServerController::new();
+        let bound = ctrl
+            .start_or_restart(occupied, Arc::new(DummyProvider))
+            .await
+            .expect("falls back to next free port");
+        assert!(bound > occupied && bound <= occupied.saturating_add(15));
+        assert!(ctrl.is_running());
+
+        ctrl.stop().await;
+        drop(blocker);
     }
 }

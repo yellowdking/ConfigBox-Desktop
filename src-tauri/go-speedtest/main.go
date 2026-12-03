@@ -660,8 +660,24 @@ func cloneVisited(src map[string]bool, add string) map[string]bool {
 	return out
 }
 
+type upstreamCandidate struct {
+	proxy    C.Proxy
+	isDirect bool
+}
+
 // buildTargetProxy parses a single TargetNode and wires any recursive dialer-proxy chain.
 func (r *proxyRegistry) buildTargetProxy(t TargetNode) (C.Proxy, error) {
+	cands, err := r.buildTargetProxyCandidates(t)
+	if err != nil {
+		return nil, err
+	}
+	for i := 1; i < len(cands); i++ {
+		_ = cands[i].Close()
+	}
+	return cands[0], nil
+}
+
+func (r *proxyRegistry) buildTargetProxyCandidates(t TargetNode) ([]C.Proxy, error) {
 	maps, err := parseProxyMapsFromYAML(t.RawYAML)
 	if err != nil || len(maps) == 0 {
 		return nil, fmt.Errorf("invalid proxy yaml: %w", err)
@@ -679,7 +695,105 @@ func (r *proxyRegistry) buildTargetProxy(t TargetNode) (C.Proxy, error) {
 	}
 
 	visited := map[string]bool{name: true}
-	return r.instantiateProxyMap(cfg, visited)
+	dpName := stringField(cfg, "dialer-proxy")
+	delete(cfg, "dialer-proxy")
+
+	if dpName == "" || isDirectBuiltin(dpName) {
+		p, perr := adapter.ParseProxy(cfg)
+		if perr != nil {
+			return nil, perr
+		}
+		return []C.Proxy{p}, nil
+	}
+	if isRejectBuiltin(dpName) {
+		return nil, fmt.Errorf("dialer-proxy rejected: %s", dpName)
+	}
+
+	upstreams, err := r.resolveUpstreamCandidates(dpName, visited)
+	if err != nil {
+		return nil, err
+	}
+
+	built := make([]C.Proxy, 0, len(upstreams))
+	var lastErr error
+	for _, up := range upstreams {
+		cfgCopy := cloneProxyMap(cfg)
+		var p C.Proxy
+		var perr error
+		if up.isDirect || up.proxy == nil {
+			p, perr = adapter.ParseProxy(cfgCopy)
+		} else {
+			dialer := proxydialer.New(up.proxy.Adapter(), false)
+			p, perr = adapter.ParseProxy(cfgCopy, adapter.WithDialerForAPI(dialer))
+		}
+		if perr == nil {
+			built = append(built, p)
+		} else {
+			lastErr = perr
+		}
+	}
+	if len(built) == 0 {
+		if lastErr != nil {
+			return nil, lastErr
+		}
+		return nil, fmt.Errorf("dialer-proxy %q produced no usable proxy", dpName)
+	}
+	return built, nil
+}
+
+func (r *proxyRegistry) resolveUpstreamCandidates(name string, visited map[string]bool) ([]upstreamCandidate, error) {
+	clean := strings.TrimSpace(name)
+	if clean == "" || isDirectBuiltin(clean) {
+		return []upstreamCandidate{{isDirect: true}}, nil
+	}
+	if isRejectBuiltin(clean) {
+		return nil, fmt.Errorf("upstream policy is %s", clean)
+	}
+	if visited[clean] {
+		return nil, fmt.Errorf("dialer-proxy cycle detected at %q", clean)
+	}
+
+	if _, ok := r.proxyMaps[clean]; ok {
+		p, err := r.resolveUpstreamByName(clean, visited)
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			return []upstreamCandidate{{isDirect: true}}, nil
+		}
+		return []upstreamCandidate{{proxy: p}}, nil
+	}
+
+	if members, isGroup := r.groups[clean]; isGroup {
+		nextVisited := cloneVisited(visited, clean)
+		out := make([]upstreamCandidate, 0, len(members))
+		var lastErr error
+		for _, member := range members {
+			mTrim := strings.TrimSpace(member)
+			if mTrim == "" || isRejectBuiltin(mTrim) {
+				continue
+			}
+			cands, err := r.resolveUpstreamCandidates(mTrim, nextVisited)
+			if err == nil {
+				out = append(out, cands...)
+				if len(out) >= 8 {
+					out = out[:8]
+					break
+				}
+				continue
+			}
+			lastErr = err
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+		if lastErr != nil {
+			return nil, lastErr
+		}
+		return nil, fmt.Errorf("proxy group %q has no usable upstream proxy", clean)
+	}
+
+	return nil, fmt.Errorf("dialer-proxy %q not found", clean)
 }
 
 func (r *proxyRegistry) instantiateProxyMap(cfg map[string]any, visited map[string]bool) (C.Proxy, error) {
@@ -1262,7 +1376,7 @@ func runLatencyConcurrent(
 				Done:      false,
 			})
 
-			proxy, err := reg.buildTargetProxy(t)
+			proxies, err := reg.buildTargetProxyCandidates(t)
 			if err != nil {
 				failMsg := "失败"
 				out.Emit(ProgressEvent{
@@ -1275,12 +1389,31 @@ func runLatencyConcurrent(
 				})
 				return
 			}
-			defer func() { _ = proxy.Close() }()
+			defer func() {
+				for _, p := range proxies {
+					_ = p.Close()
+				}
+			}()
 
-			tr := newProxyTransport(proxy, defaultBufSize)
-			defer tr.CloseIdleConnections()
-
-			ms, errLabel, ok := measureLatencySamples(ctx, tr, latencyURL, sampleTimeout)
+			var ms uint64
+			errLabel := "失败"
+			ok := false
+			for _, proxy := range proxies {
+				if ctx.Err() != nil {
+					break
+				}
+				tr := newProxyTransport(proxy, defaultBufSize)
+				m, label, hit := measureLatencySamples(ctx, tr, latencyURL, sampleTimeout)
+				tr.CloseIdleConnections()
+				if hit {
+					ms = m
+					ok = true
+					break
+				}
+				if label != "" {
+					errLabel = label
+				}
+			}
 			if !ok {
 				out.Emit(ProgressEvent{
 					RequestID: requestID,
@@ -1335,7 +1468,7 @@ func runFullSequential(
 			Done:      false,
 		})
 
-		proxy, err := reg.buildTargetProxy(t)
+		proxies, err := reg.buildTargetProxyCandidates(t)
 		if err != nil {
 			failMsg := "失败"
 			out.Emit(ProgressEvent{
@@ -1350,13 +1483,36 @@ func runFullSequential(
 		}
 
 		func() {
-			defer func() { _ = proxy.Close() }()
+			defer func() {
+				for _, p := range proxies {
+					_ = p.Close()
+				}
+			}()
 
-			probeTr := newProxyTransport(proxy, defaultBufSize)
-			defer probeTr.CloseIdleConnections()
-
-			latencyMs, errLabel, ok := measureLatencySamples(ctx, probeTr, latencyURL, sampleTimeout)
-			if !ok {
+			var proxy C.Proxy
+			var probeTr *http.Transport
+			var latencyMs uint64
+			errLabel := "失败"
+			ok := false
+			for _, cand := range proxies {
+				if ctx.Err() != nil {
+					break
+				}
+				tr := newProxyTransport(cand, defaultBufSize)
+				m, label, hit := measureLatencySamples(ctx, tr, latencyURL, sampleTimeout)
+				if hit {
+					proxy = cand
+					probeTr = tr
+					latencyMs = m
+					ok = true
+					break
+				}
+				tr.CloseIdleConnections()
+				if label != "" {
+					errLabel = label
+				}
+			}
+			if !ok || proxy == nil {
 				out.Emit(ProgressEvent{
 					RequestID: requestID,
 					ID:        t.ID,
@@ -1367,6 +1523,7 @@ func runFullSequential(
 				})
 				return
 			}
+			defer probeTr.CloseIdleConnections()
 
 			out.Emit(ProgressEvent{
 				RequestID: requestID,
@@ -1426,10 +1583,17 @@ func runFullSequential(
 
 			var speedMBpsPtr *float64
 			var downMbpsPtr *float64
+			var errPtr *string
 			if dlErr == nil && nBytes > 0 {
 				mbB, mbits := calcSpeeds(nBytes, elapsed)
 				speedMBpsPtr = &mbB
 				downMbpsPtr = &mbits
+			} else if ctx.Err() == nil {
+				errMsg := "测速失败"
+				if isTimeoutError(dlErr) {
+					errMsg = "下载超时"
+				}
+				errPtr = &errMsg
 			}
 
 			out.Emit(ProgressEvent{
@@ -1442,7 +1606,7 @@ func runFullSequential(
 				SpeedMBps: speedMBpsPtr,
 				DownMbps:  downMbpsPtr,
 				EgressIP:  currentEgressPtr(),
-				Error:     nil,
+				Error:     errPtr,
 			})
 		}()
 	}

@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  ArrowDownToLine,
   ArrowLeftRight,
   ArrowUp,
   ArrowUpDown,
+  ArrowUpToLine,
   Check,
+  Copy,
   Edit3,
   FolderInput,
   Gauge,
@@ -21,7 +24,9 @@ import {
   Unlink,
   X,
 } from 'lucide-react';
+import { formatError } from '../api';
 import {
+  formatSubscriptionUserinfo,
   isIpLiteral,
   type GlobalPoolNode,
   type LatencyState,
@@ -37,6 +42,8 @@ import {
 } from '../types';
 
 type NodeSubTab = 0 | 1 | 2 | 3;
+
+const PAGE_STEP = 150;
 
 const DEFAULT_BASE_YAML = [
   'mixed-port: 7890',
@@ -244,6 +251,20 @@ function makeStarterProfile(initialNodes: ProxyNode[]): SplitProfile {
     ruleProvidersYaml: '',
     nodeSubscriptions: [],
   };
+}
+
+function useEscapeClose(active: boolean, onClose: () => void, disabled = false) {
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !disabled) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [active, onClose, disabled]);
 }
 
 const LATENCY_URL_PRESETS = [
@@ -544,7 +565,7 @@ function SpeedtestSettingsPopover({
       </button>
 
       {open && (
-        <div className="absolute left-0 top-9 z-30 w-72 bg-white border border-[#E2E8F0] rounded-xl shadow-lg p-3.5 space-y-3">
+        <div className="absolute right-0 top-9 z-30 w-72 bg-white border border-[#E2E8F0] rounded-xl shadow-lg p-3.5 space-y-3">
           {/* 并发流 */}
           <div className="space-y-1.5">
             <div
@@ -695,6 +716,7 @@ export function NodesTab({
   onChangeSpeedtestSettings,
   onCancelSpeedtest,
   onSaveProfile,
+  onSaveProfileWithUndo,
   onTestNodes,
   onTestPoolNodes,
   onResolveDomain,
@@ -703,6 +725,8 @@ export function NodesTab({
   onTransferNodes,
   onAddFromPool,
   onParseRawYaml,
+  onPatchNodeRawYaml,
+  onExportUris,
   onUpsertSub,
   onRefreshSub,
   onRefreshAllSubs,
@@ -723,16 +747,19 @@ export function NodesTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState('全部');
   const [nodeSort, setNodeSort] = useState<SpeedtestSort>('default');
-  const [visibleLimit, setVisibleLimit] = useState(150);
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_STEP);
+  const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(new Set());
 
   // Modals in Sub-tab 0
   const [showAddNodeModal, setShowAddNodeModal] = useState(false);
   const [editingNode, setEditingNode] = useState<ProxyNode | null>(null);
-  const [transferringNode, setTransferringNode] = useState<ProxyNode | null>(null);
+  const [transferringNodes, setTransferringNodes] = useState<ProxyNode[] | null>(null);
   const [showImportFromProfile, setShowImportFromProfile] = useState(false);
   const [showDomainConfirm, setShowDomainConfirm] = useState(false);
   const [showRestoreDomainConfirm, setShowRestoreDomainConfirm] = useState(false);
   const [showCleanFailedConfirm, setShowCleanFailedConfirm] = useState(false);
+  const [showBatchGroupModal, setShowBatchGroupModal] = useState(false);
+  const [showBatchRenameModal, setShowBatchRenameModal] = useState(false);
 
   // Sub-tab 1: Global Pool state
   const [poolSearch, setPoolSearch] = useState('');
@@ -740,7 +767,7 @@ export function NodesTab({
   const [poolProtoFilter, setPoolProtoFilter] = useState('全部协议');
   const [poolSort, setPoolSort] = useState<SpeedtestSort>('default');
   const [selectedPoolKeys, setSelectedPoolKeys] = useState<Set<string>>(new Set());
-  const [poolVisibleLimit, setPoolVisibleLimit] = useState(150);
+  const [poolVisibleLimit, setPoolVisibleLimit] = useState(PAGE_STEP);
   const [showPoolTargetGroups, setShowPoolTargetGroups] = useState(false);
 
   // Sub-tab 2: Node Subscriptions state
@@ -748,13 +775,89 @@ export function NodesTab({
   const [editingSub, setEditingSub] = useState<NodeSubscription | null>(null);
   const [deletingSub, setDeletingSub] = useState<NodeSubscription | null>(null);
   const [subBusy, setSubBusy] = useState(false);
+  const [refreshingSubId, setRefreshingSubId] = useState<string | null>(null);
 
   // Sub-tab 3: Relay Binding state
-  const [showBindRelayModal, setShowBindRelayModal] = useState(false);
+  const [bindRelayInitialExits, setBindRelayInitialExits] = useState<string[] | null>(null);
+  const [selectedRelayIds, setSelectedRelayIds] = useState<Set<string>>(new Set());
+  const [showBatchRebindModal, setShowBatchRebindModal] = useState(false);
+
+  const nodeSearchRef = useRef<HTMLInputElement>(null);
+  const poolSearchRef = useRef<HTMLInputElement>(null);
+  const lastClickedNodeIdRef = useRef<string | null>(null);
+  const lastClickedRelayIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    setVisibleLimit(150);
+    setVisibleLimit(PAGE_STEP);
   }, [activeId, searchQuery, selectedFilter]);
+
+  useEffect(() => {
+    setSelectedNodeIds(new Set());
+    setSelectedRelayIds(new Set());
+    lastClickedNodeIdRef.current = null;
+    lastClickedRelayIdRef.current = null;
+  }, [activeId]);
+
+  useEffect(() => {
+    const validIds = new Set(proxies.map((n) => n.id));
+    setSelectedNodeIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (validIds.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+    const validRelayIds = new Set(
+      proxies.filter((n) => Boolean(n.dialerProxy?.trim())).map((n) => n.id),
+    );
+    setSelectedRelayIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      prev.forEach((id) => {
+        if (validRelayIds.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [proxies]);
+
+  const anyModalOpen = Boolean(
+    showAddNodeModal ||
+      editingNode ||
+      transferringNodes ||
+      showImportFromProfile ||
+      showDomainConfirm ||
+      showRestoreDomainConfirm ||
+      showCleanFailedConfirm ||
+      showBatchGroupModal ||
+      showBatchRenameModal ||
+      showPoolTargetGroups ||
+      showSubModal ||
+      deletingSub ||
+      bindRelayInitialExits !== null ||
+      showBatchRebindModal,
+  );
+
+  useEffect(() => {
+    if (anyModalOpen || (subTab !== 0 && subTab !== 1)) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        const ref = subTab === 0 ? nodeSearchRef : poolSearchRef;
+        ref.current?.focus();
+        ref.current?.select();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [anyModalOpen, subTab]);
+
+  useEscapeClose(showCleanFailedConfirm, () => setShowCleanFailedConfirm(false));
+  useEscapeClose(showDomainConfirm, () => setShowDomainConfirm(false));
+  useEscapeClose(showRestoreDomainConfirm, () => setShowRestoreDomainConfirm(false));
+  useEscapeClose(Boolean(deletingSub), () => setDeletingSub(null));
 
   const otherProfiles = useMemo(
     () => snapshot.profiles.filter((p) => p.id !== activeId),
@@ -780,6 +883,47 @@ export function NodesTab({
     () => proxies.filter((n) => Boolean(n.dialerProxy?.trim())),
     [proxies],
   );
+
+  const enabledGroupNames = useMemo(
+    () => new Set(proxyGroups.filter((g) => g.enabled).map((g) => g.name)),
+    [proxyGroups],
+  );
+
+  const disabledGroupNames = useMemo(
+    () => new Set(proxyGroups.filter((g) => !g.enabled).map((g) => g.name)),
+    [proxyGroups],
+  );
+
+  const proxyNameSet = useMemo(
+    () => new Set(proxies.map((n) => n.name)),
+    [proxies],
+  );
+
+  const existingEndpointKeys = useMemo(
+    () =>
+      new Set(
+        proxies.map(
+          (n) => `${n.type.toLowerCase()}|${n.server.toLowerCase()}|${n.port}`,
+        ),
+      ),
+    [proxies],
+  );
+
+  const getRelayStatus = (
+    dialerProxy: string | null | undefined,
+    nodeName: string,
+  ): 'ok' | 'disabled' | 'missing' | null => {
+    const target = dialerProxy?.trim();
+    if (!target) return null;
+    if (disabledGroupNames.has(target)) return 'disabled';
+    if (
+      target === nodeName ||
+      (!enabledGroupNames.has(target) && !proxyNameSet.has(target))
+    ) {
+      return 'missing';
+    }
+    return 'ok';
+  };
 
   const subNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -824,6 +968,25 @@ export function NodesTab({
     }
   };
 
+  const copyNodeUris = async (nodes: ProxyNode[]) => {
+    if (nodes.length === 0) return;
+    const uris = await onExportUris(nodes);
+    if (uris.length === 0) {
+      onNotify('暂无可导出的链接', true);
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(uris.join('\n'));
+        onNotify(
+          uris.length === 1 ? '已复制节点链接' : `已复制 ${uris.length} 条链接`,
+        );
+      } catch {
+        onNotify('复制失败', true);
+      }
+    }
+  };
+
   const filteredNodes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const base = proxies.filter((node) => {
@@ -848,17 +1011,31 @@ export function NodesTab({
         Boolean(node.originalDomain?.toLowerCase().includes(q))
       );
     });
-    return sortItemsBySpeedtest(
-      base,
-      (n) => latencies[n.id] ?? latencies[n.name],
-      nodeSort,
-    );
+    return sortItemsBySpeedtest(base, (n) => latencies[n.id], nodeSort);
   }, [proxies, searchQuery, effectiveFilter, subIdByFilterLabel, nodeSort, latencies]);
+
+  const selectedNodes = useMemo(
+    () => proxies.filter((n) => selectedNodeIds.has(n.id)),
+    [proxies, selectedNodeIds],
+  );
+
+  const selectedDomainIds = useMemo(
+    () => selectedNodes.filter((n) => !isIpLiteral(n.server)).map((n) => n.id),
+    [selectedNodes],
+  );
+
+  const selectedRestorableIds = useMemo(
+    () =>
+      selectedNodes
+        .filter((n) => isIpLiteral(n.server) && Boolean(n.originalDomain?.trim()))
+        .map((n) => n.id),
+    [selectedNodes],
+  );
 
   const failedFilteredNodes = useMemo(
     () =>
       filteredNodes.filter((n) => {
-        const lat = latencies[n.id] ?? latencies[n.name];
+        const lat = latencies[n.id];
         return Boolean(
           lat &&
             !lat.testing &&
@@ -947,73 +1124,343 @@ export function NodesTab({
     [filteredPool, poolLatencies],
   );
 
+  // Selection helpers
+  const toggleRangeSelect = (
+    items: ProxyNode[],
+    nodeId: string,
+    shiftKey: boolean,
+    lastRef: React.MutableRefObject<string | null>,
+    setter: React.Dispatch<React.SetStateAction<Set<string>>>,
+  ) => {
+    if (shiftKey && lastRef.current) {
+      const a = items.findIndex((n) => n.id === lastRef.current);
+      const b = items.findIndex((n) => n.id === nodeId);
+      if (a >= 0 && b >= 0) {
+        const [start, end] = a <= b ? [a, b] : [b, a];
+        setter((prev) => {
+          const next = new Set(prev);
+          for (let i = start; i <= end; i += 1) {
+            next.add(items[i].id);
+          }
+          return next;
+        });
+        lastRef.current = nodeId;
+        return;
+      }
+    }
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      return next;
+    });
+    lastRef.current = nodeId;
+  };
+
+  // Flow-map safe patch helper
+  const patchNodeSafely = async (
+    node: ProxyNode,
+    fields: {
+      name?: string;
+      server?: string;
+      port?: number;
+      udp?: boolean;
+      dialerProxy?: string | null;
+    },
+  ): Promise<ProxyNode> => {
+    const nextName = fields.name ?? node.name;
+    const nextServer = fields.server ?? node.server;
+    const nextPort = fields.port ?? node.port;
+    const nextUdp = fields.udp ?? node.udp;
+    const nextDialer =
+      fields.dialerProxy !== undefined ? fields.dialerProxy : (node.dialerProxy ?? null);
+    return onPatchNodeRawYaml(
+      node,
+      nextName,
+      nextServer,
+      nextPort,
+      nextUdp,
+      nextDialer,
+    );
+  };
+
   // Node mutations
-  const handleMoveNode = async (nodeId: string, delta: -1 | 1) => {
+  const handleMoveNode = async (
+    nodeId: string,
+    mode: 'up' | 'down' | 'top' | 'bottom',
+  ) => {
     if (!active) return;
     const idx = active.proxies.findIndex((n) => n.id === nodeId);
-    const targetIdx = idx + delta;
-    if (idx < 0 || targetIdx < 0 || targetIdx >= active.proxies.length) return;
+    if (idx < 0) return;
+    const targetIdx =
+      mode === 'top'
+        ? 0
+        : mode === 'bottom'
+          ? active.proxies.length - 1
+          : mode === 'up'
+            ? idx - 1
+            : idx + 1;
+    if (targetIdx < 0 || targetIdx >= active.proxies.length || targetIdx === idx) {
+      return;
+    }
     const nextProxies = [...active.proxies];
     const [moved] = nextProxies.splice(idx, 1);
     nextProxies.splice(targetIdx, 0, moved);
     await onSaveProfile({ ...active, proxies: nextProxies });
   };
 
-  const handleDeleteNode = async (nodeId: string) => {
-    if (!active) return;
-    const target = active.proxies.find((n) => n.id === nodeId);
-    if (!target) return;
-    const nextProxies = active.proxies
-      .filter((n) => n.id !== nodeId)
-      .map((n) =>
-        n.dialerProxy === target.name ? syncNodeRawYaml({ ...n, dialerProxy: null }) : n,
+  const deleteNodesByIds = async (ids: Set<string>, undoMsg: string) => {
+    if (!active || ids.size === 0) return false;
+    const removedNames = new Set(
+      active.proxies.filter((n) => ids.has(n.id)).map((n) => n.name),
+    );
+    if (removedNames.size === 0) return false;
+
+    const kept = active.proxies.filter((n) => !ids.has(n.id));
+    let nextProxies: ProxyNode[];
+    try {
+      nextProxies = await Promise.all(
+        kept.map((n) =>
+          n.dialerProxy && removedNames.has(n.dialerProxy)
+            ? patchNodeSafely(n, { dialerProxy: null })
+            : Promise.resolve(n),
+        ),
       );
+    } catch (err) {
+      onNotify(formatError(err), true);
+      return false;
+    }
+
     const nextGroups = active.proxyGroups.map((g) => ({
       ...g,
-      proxies: g.proxies.filter((m) => m !== target.name),
+      proxies: g.proxies.filter((m) => !removedNames.has(m)),
     }));
     const nextSubs = active.nodeSubscriptions.map((s) => ({
       ...s,
       nodeCount: nextProxies.filter((n) => n.subscriptionId === s.id).length,
     }));
-    await onSaveProfile({
-      ...active,
-      proxies: nextProxies,
-      proxyGroups: nextGroups,
-      nodeSubscriptions: nextSubs,
-    });
-    onNotify('已删除节点');
+    return onSaveProfileWithUndo(
+      active,
+      {
+        ...active,
+        proxies: nextProxies,
+        proxyGroups: nextGroups,
+        nodeSubscriptions: nextSubs,
+      },
+      undoMsg,
+    );
+  };
+
+  const handleDeleteNode = async (nodeId: string) => {
+    await deleteNodesByIds(new Set([nodeId]), '已删除节点');
+  };
+
+  const handleBatchDeleteNodes = async () => {
+    const count = selectedNodeIds.size;
+    const ok = await deleteNodesByIds(selectedNodeIds, `已删除 ${count} 个节点`);
+    if (ok) setSelectedNodeIds(new Set());
   };
 
   const handleUnbindRelay = async (nodeId: string) => {
     if (!active) return;
-    const nextProxies = active.proxies.map((n) =>
-      n.id === nodeId ? syncNodeRawYaml({ ...n, dialerProxy: null }) : n,
-    );
-    await onSaveProfile({ ...active, proxies: nextProxies });
-    onNotify('已解绑中转');
+    try {
+      const nextProxies = await Promise.all(
+        active.proxies.map((n) =>
+          n.id === nodeId
+            ? patchNodeSafely(n, { dialerProxy: null })
+            : Promise.resolve(n),
+        ),
+      );
+      const ok = await onSaveProfileWithUndo(
+        active,
+        { ...active, proxies: nextProxies },
+        '已解绑中转',
+      );
+      if (ok) {
+        setSelectedRelayIds((prev) => {
+          const next = new Set(prev);
+          next.delete(nodeId);
+          return next;
+        });
+      }
+    } catch (err) {
+      onNotify(formatError(err), true);
+    }
   };
 
-  const handleBindRelay = async (entryProxy: string, exitIds: string[]) => {
-    if (!active || !entryProxy.trim() || exitIds.length === 0) return;
+  const handleBatchUnbindRelays = async () => {
+    if (!active || selectedRelayIds.size === 0) return;
+    const count = selectedRelayIds.size;
+    try {
+      const nextProxies = await Promise.all(
+        active.proxies.map((n) =>
+          selectedRelayIds.has(n.id)
+            ? patchNodeSafely(n, { dialerProxy: null })
+            : Promise.resolve(n),
+        ),
+      );
+      const ok = await onSaveProfileWithUndo(
+        active,
+        { ...active, proxies: nextProxies },
+        `已解绑 ${count} 个中转`,
+      );
+      if (ok) setSelectedRelayIds(new Set());
+    } catch (err) {
+      onNotify(formatError(err), true);
+    }
+  };
+
+  const handleBindRelay = async (
+    entryProxy: string,
+    exitIds: string[],
+    msgPrefix = '已绑定',
+  ): Promise<boolean> => {
+    if (!active || !entryProxy.trim() || exitIds.length === 0) return false;
     const idSet = new Set(exitIds);
-    const nextProxies = active.proxies.map((n) =>
-      idSet.has(n.id) && n.name !== entryProxy
-        ? syncNodeRawYaml({ ...n, dialerProxy: entryProxy })
-        : n,
+    try {
+      const nextProxies = await Promise.all(
+        active.proxies.map((n) =>
+          idSet.has(n.id) && n.name !== entryProxy
+            ? patchNodeSafely(n, { dialerProxy: entryProxy })
+            : Promise.resolve(n),
+        ),
+      );
+      const ok = await onSaveProfile({ ...active, proxies: nextProxies });
+      if (ok) onNotify(`${msgPrefix} ${exitIds.length} 个节点`);
+      return ok;
+    } catch (err) {
+      onNotify(formatError(err), true);
+      return false;
+    }
+  };
+
+  const handleBatchAssignGroups = async (
+    targetGroups: string[],
+    addMode: boolean,
+  ): Promise<boolean> => {
+    if (!active || selectedNodeIds.size === 0 || targetGroups.length === 0) {
+      return false;
+    }
+    const groupSet = new Set(targetGroups);
+    const chosenNames = active.proxies
+      .filter((n) => selectedNodeIds.has(n.id))
+      .map((n) => n.name);
+    const chosenNameSet = new Set(chosenNames);
+
+    const nextGroups = active.proxyGroups.map((g) => {
+      if (!groupSet.has(g.name)) return g;
+      if (addMode) {
+        return {
+          ...g,
+          proxies: Array.from(new Set([...g.proxies, ...chosenNames])),
+        };
+      }
+      return {
+        ...g,
+        proxies: g.proxies.filter((m) => !chosenNameSet.has(m)),
+      };
+    });
+
+    const ok = await onSaveProfile({ ...active, proxyGroups: nextGroups });
+    if (ok) {
+      onNotify(
+        `已${addMode ? '加入' : '移出'} ${targetGroups.length} 个策略组`,
+      );
+    }
+    return ok;
+  };
+
+  const handleBatchRenameNodes = async (
+    prefix: string,
+    findText: string,
+    replaceText: string,
+  ): Promise<boolean> => {
+    if (!active || selectedNodeIds.size === 0) return false;
+    const unselectedNames = new Set(
+      active.proxies
+        .filter((n) => !selectedNodeIds.has(n.id))
+        .map((n) => n.name),
     );
-    await onSaveProfile({ ...active, proxies: nextProxies });
-    onNotify(`已绑定 ${exitIds.length} 个节点`);
+    const usedNames = new Set(unselectedNames);
+    const renameMap = new Map<string, string>();
+    const pendingPatches: Array<{ node: ProxyNode; newName: string }> = [];
+
+    for (const n of active.proxies) {
+      if (!selectedNodeIds.has(n.id)) continue;
+      let candidate = n.name;
+      if (findText) {
+        candidate = candidate.split(findText).join(replaceText);
+      }
+      if (prefix) {
+        candidate = `${prefix}${candidate}`;
+      }
+      const unique = ensureUniqueName(candidate, usedNames);
+      usedNames.add(unique);
+      if (unique !== n.name) {
+        renameMap.set(n.name, unique);
+      }
+      pendingPatches.push({ node: n, newName: unique });
+    }
+
+    if (renameMap.size === 0) {
+      onNotify('名称无变化');
+      return true;
+    }
+
+    const patchById = new Map<string, string>(
+      pendingPatches.map((p) => [p.node.id, p.newName]),
+    );
+
+    try {
+      const nextProxies = await Promise.all(
+        active.proxies.map((n) => {
+          const newName = patchById.get(n.id);
+          const mappedDialer =
+            n.dialerProxy && renameMap.has(n.dialerProxy)
+              ? renameMap.get(n.dialerProxy)!
+              : n.dialerProxy ?? null;
+          if (newName !== undefined || mappedDialer !== (n.dialerProxy ?? null)) {
+            return patchNodeSafely(n, {
+              name: newName ?? n.name,
+              dialerProxy: mappedDialer,
+            });
+          }
+          return Promise.resolve(n);
+        }),
+      );
+
+      const nextGroups = active.proxyGroups.map((g) => ({
+        ...g,
+        proxies: g.proxies.map((m) => renameMap.get(m) ?? m),
+      }));
+
+      const ok = await onSaveProfile({
+        ...active,
+        proxies: nextProxies,
+        proxyGroups: nextGroups,
+      });
+      if (ok) onNotify(`已重命名 ${renameMap.size} 个节点`);
+      return ok;
+    } catch (err) {
+      onNotify(formatError(err), true);
+      return false;
+    }
   };
 
   const handleAddParsedNodes = async (
     rawText: string,
     targetGroups: string[],
-  ) => {
-    const parsed = await onParseRawYaml(rawText);
+  ): Promise<boolean> => {
+    let parsed: ProxyNode[];
+    try {
+      parsed = await onParseRawYaml(rawText);
+    } catch (err) {
+      onNotify(formatError(err), true);
+      return false;
+    }
     if (parsed.length === 0) {
       onNotify('未识别到有效节点', true);
-      return;
+      return false;
     }
 
     if (!active) {
@@ -1030,9 +1477,9 @@ export function NodesTab({
         });
       });
       const starter = makeStarterProfile(prepared);
-      await onSaveProfile(starter);
-      onNotify(`已添加 ${prepared.length} 个节点`);
-      return;
+      const ok = await onSaveProfile(starter);
+      if (ok) onNotify(`已添加 ${prepared.length} 个节点`);
+      return ok;
     }
 
     const existingNames = new Set(active.proxies.map((n) => n.name));
@@ -1057,23 +1504,24 @@ export function NodesTab({
       return { ...g, proxies: merged };
     });
 
-    await onSaveProfile({
+    const ok = await onSaveProfile({
       ...active,
       proxies: [...prepared, ...active.proxies],
       proxyGroups: nextGroups,
     });
-    onNotify(`已添加 ${prepared.length} 个节点`);
+    if (ok) onNotify(`已添加 ${prepared.length} 个节点`);
+    return ok;
   };
 
   const handleImportNodesFromOtherProfile = async (
     donor: SplitProfile,
     nodeIds: string[],
     targetGroups: string[],
-  ) => {
-    if (!active || nodeIds.length === 0) return;
+  ): Promise<boolean> => {
+    if (!active || nodeIds.length === 0) return false;
     const idSet = new Set(nodeIds);
     const picked = donor.proxies.filter((n) => idSet.has(n.id));
-    if (picked.length === 0) return;
+    if (picked.length === 0) return false;
 
     const existingNames = new Set(active.proxies.map((n) => n.name));
     const addedNames: string[] = [];
@@ -1098,12 +1546,37 @@ export function NodesTab({
       return { ...g, proxies: Array.from(new Set([...g.proxies, ...addedNames])) };
     });
 
-    await onSaveProfile({
+    const ok = await onSaveProfile({
       ...active,
       proxies: [...copied, ...active.proxies],
       proxyGroups: nextGroups,
     });
-    onNotify(`已引入 ${copied.length} 个节点`);
+    if (ok) onNotify(`已引入 ${copied.length} 个节点`);
+    return ok;
+  };
+
+  const applyGroupMemberships = (
+    groups: ProxyGroupEntry[],
+    oldName: string,
+    newName: string,
+    selectedGroups: Set<string>,
+  ): ProxyGroupEntry[] => {
+    return groups.map((g) => {
+      const wantsMember = selectedGroups.has(g.name);
+      const cleaned = g.proxies
+        .map((m) => (m === oldName ? newName : m))
+        .filter((m, i, arr) => arr.indexOf(m) === i);
+      if (wantsMember) {
+        if (!cleaned.includes(newName)) {
+          return { ...g, proxies: [...cleaned, newName] };
+        }
+        return { ...g, proxies: cleaned };
+      }
+      return {
+        ...g,
+        proxies: cleaned.filter((m) => m !== newName && m !== oldName),
+      };
+    });
   };
 
   const handleSaveEditedNodeBasic = async (
@@ -1114,52 +1587,85 @@ export function NodesTab({
       port: number;
       udp: boolean;
       dialerProxy: string | null;
+      selectedGroups: Set<string>;
     },
-  ) => {
-    if (!active) return;
+  ): Promise<boolean> => {
+    if (!active) return false;
     const otherNames = new Set(
       active.proxies.filter((n) => n.id !== original.id).map((n) => n.name),
     );
     const finalName = ensureUniqueName(patch.name.trim() || original.name, otherNames);
-    const updatedNode = syncNodeRawYaml({
-      ...original,
-      name: finalName,
-      server: patch.server.trim() || original.server,
-      port: patch.port > 0 ? patch.port : original.port,
-      udp: patch.udp,
-      dialerProxy: patch.dialerProxy,
-    });
+    const cleanServer = patch.server.trim() || original.server;
+    const cleanPort = patch.port > 0 ? patch.port : original.port;
+    const cleanDialer =
+      patch.dialerProxy?.trim() && patch.dialerProxy.trim() !== finalName
+        ? patch.dialerProxy.trim()
+        : null;
+
+    let updatedNode: ProxyNode;
+    try {
+      updatedNode = await onPatchNodeRawYaml(
+        original,
+        finalName,
+        cleanServer,
+        cleanPort,
+        patch.udp,
+        cleanDialer,
+      );
+    } catch (err) {
+      onNotify(formatError(err), true);
+      return false;
+    }
 
     const renamed = finalName !== original.name;
-    const nextProxies = active.proxies.map((n) => {
-      if (n.id === original.id) return updatedNode;
-      if (renamed && n.dialerProxy === original.name) {
-        return syncNodeRawYaml({ ...n, dialerProxy: finalName });
-      }
-      return n;
-    });
+    let nextProxies: ProxyNode[];
+    try {
+      nextProxies = await Promise.all(
+        active.proxies.map((n) => {
+          if (n.id === original.id) return Promise.resolve(updatedNode);
+          if (renamed && n.dialerProxy === original.name) {
+            return patchNodeSafely(n, { dialerProxy: finalName });
+          }
+          return Promise.resolve(n);
+        }),
+      );
+    } catch (err) {
+      onNotify(formatError(err), true);
+      return false;
+    }
 
-    const nextGroups = renamed
-      ? active.proxyGroups.map((g) => ({
-          ...g,
-          proxies: g.proxies.map((m) => (m === original.name ? finalName : m)),
-        }))
-      : active.proxyGroups;
+    const nextGroups = applyGroupMemberships(
+      active.proxyGroups,
+      original.name,
+      finalName,
+      patch.selectedGroups,
+    );
 
-    await onSaveProfile({
+    const ok = await onSaveProfile({
       ...active,
       proxies: nextProxies,
       proxyGroups: nextGroups,
     });
-    onNotify('已保存节点');
+    if (ok) onNotify('已保存节点');
+    return ok;
   };
 
-  const handleSaveEditedNodeYaml = async (original: ProxyNode, rawYaml: string) => {
-    if (!active) return;
-    const parsed = await onParseRawYaml(rawYaml);
+  const handleSaveEditedNodeYaml = async (
+    original: ProxyNode,
+    rawYaml: string,
+    selectedGroups: Set<string>,
+  ): Promise<boolean> => {
+    if (!active) return false;
+    let parsed: ProxyNode[];
+    try {
+      parsed = await onParseRawYaml(rawYaml);
+    } catch (err) {
+      onNotify(formatError(err), true);
+      return false;
+    }
     if (parsed.length === 0) {
       onNotify('YAML 格式无效', true);
-      return;
+      return false;
     }
     const first = parsed[0];
     const otherNames = new Set(
@@ -1170,7 +1676,7 @@ export function NodesTab({
       isIpLiteral(first.server) && original.originalDomain?.trim()
         ? original.originalDomain.trim()
         : null;
-    const updatedNode: ProxyNode = {
+    let updatedNode: ProxyNode = {
       ...first,
       id: original.id,
       name: finalName,
@@ -1179,65 +1685,64 @@ export function NodesTab({
       originProfileId: original.originProfileId,
       originProfileName: original.originProfileName,
       originalDomain: preservedOriginalDomain,
-      rawYaml:
-        finalName !== first.name
-          ? syncNodeRawYaml({ ...first, name: finalName }).rawYaml
-          : first.rawYaml,
     };
 
-    const renamed = finalName !== original.name;
-    const nextProxies = active.proxies.map((n) => {
-      if (n.id === original.id) return updatedNode;
-      if (renamed && n.dialerProxy === original.name) {
-        return syncNodeRawYaml({ ...n, dialerProxy: finalName });
+    if (finalName !== first.name) {
+      try {
+        updatedNode = await patchNodeSafely(updatedNode, { name: finalName });
+      } catch (err) {
+        onNotify(formatError(err), true);
+        return false;
       }
-      return n;
-    });
-    const nextGroups = renamed
-      ? active.proxyGroups.map((g) => ({
-          ...g,
-          proxies: g.proxies.map((m) => (m === original.name ? finalName : m)),
-        }))
-      : active.proxyGroups;
+    }
 
-    await onSaveProfile({
+    const renamed = finalName !== original.name;
+    let nextProxies: ProxyNode[];
+    try {
+      nextProxies = await Promise.all(
+        active.proxies.map((n) => {
+          if (n.id === original.id) return Promise.resolve(updatedNode);
+          if (renamed && n.dialerProxy === original.name) {
+            return patchNodeSafely(n, { dialerProxy: finalName });
+          }
+          return Promise.resolve(n);
+        }),
+      );
+    } catch (err) {
+      onNotify(formatError(err), true);
+      return false;
+    }
+
+    const nextGroups = applyGroupMemberships(
+      active.proxyGroups,
+      original.name,
+      finalName,
+      selectedGroups,
+    );
+
+    const ok = await onSaveProfile({
       ...active,
       proxies: nextProxies,
       proxyGroups: nextGroups,
     });
-    onNotify('已保存节点');
+    if (ok) onNotify('已保存节点');
+    return ok;
   };
 
   const handleCleanFailedNodes = async () => {
     if (!active || failedFilteredNodes.length === 0) return;
-    const removeIds = new Set(failedFilteredNodes.map((n) => n.id));
-    const removeNames = new Set(failedFilteredNodes.map((n) => n.name));
-    const nextProxies = active.proxies
-      .filter((n) => !removeIds.has(n.id))
-      .map((n) =>
-        n.dialerProxy && removeNames.has(n.dialerProxy)
-          ? syncNodeRawYaml({ ...n, dialerProxy: null })
-          : n,
-      );
-    const nextGroups = active.proxyGroups.map((g) => {
-      const kept = g.proxies.filter((m) => !removeNames.has(m));
-      return {
-        ...g,
-        proxies:
-          kept.length > 0 ? kept : g.proxies.length > 0 ? ['DIRECT'] : [],
-      };
-    });
-    const nextSubs = active.nodeSubscriptions.map((s) => ({
-      ...s,
-      nodeCount: nextProxies.filter((n) => n.subscriptionId === s.id).length,
-    }));
-    await onSaveProfile({
-      ...active,
-      proxies: nextProxies,
-      proxyGroups: nextGroups,
-      nodeSubscriptions: nextSubs,
-    });
-    onNotify(`已移除 ${failedFilteredNodes.length} 个超时节点`);
+    const count = failedFilteredNodes.length;
+    const ok = await deleteNodesByIds(
+      new Set(failedFilteredNodes.map((n) => n.id)),
+      `已移除 ${count} 个超时节点`,
+    );
+    if (ok) {
+      setSelectedNodeIds((prev) => {
+        const next = new Set(prev);
+        failedFilteredNodes.forEach((n) => next.delete(n.id));
+        return next;
+      });
+    }
   };
 
   const canReorderInList =
@@ -1281,6 +1786,7 @@ export function NodesTab({
             <div className="relative">
               <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                ref={nodeSearchRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -1345,11 +1851,19 @@ export function NodesTab({
                   <button
                     type="button"
                     disabled={filteredNodes.length === 0}
-                    onClick={() => void onTestNodes(filteredNodes)}
+                    onClick={() =>
+                      void onTestNodes(
+                        selectedNodes.length > 0 ? selectedNodes : filteredNodes,
+                      )
+                    }
                     className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
                   >
                     <Gauge className="w-3.5 h-3.5 text-[#0284C7]" />
-                    <span>一键测速</span>
+                    <span>
+                      {selectedNodes.length > 0
+                        ? `测速已选 (${selectedNodes.length})`
+                        : '一键测速'}
+                    </span>
                   </button>
                 )}
 
@@ -1371,6 +1885,29 @@ export function NodesTab({
                   <ArrowUpDown className="w-3.5 h-3.5" />
                   <span>{sortModeLabel(nodeSort)}</span>
                 </button>
+
+                {filteredNodes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedNodeIds((prev) => {
+                        const allSelected = filteredNodes.every((n) => prev.has(n.id));
+                        const next = new Set(prev);
+                        if (allSelected) {
+                          filteredNodes.forEach((n) => next.delete(n.id));
+                        } else {
+                          filteredNodes.forEach((n) => next.add(n.id));
+                        }
+                        return next;
+                      })
+                    }
+                    className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[#0284C7] hover:bg-[#E0F2FE]/50 transition-colors"
+                  >
+                    {filteredNodes.every((n) => selectedNodeIds.has(n.id))
+                      ? '取消全选'
+                      : '全选筛选'}
+                  </button>
+                )}
 
                 {!testingLatency && failedFilteredNodes.length > 0 && (
                   <button
@@ -1458,101 +1995,142 @@ export function NodesTab({
               无匹配节点
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className={`space-y-2 ${selectedNodeIds.size > 0 ? 'pb-16' : ''}`}>
               {filteredNodes.slice(0, visibleLimit).map((node, idx) => {
                 const subName = node.subscriptionId
                   ? subNameById.get(node.subscriptionId)
                   : undefined;
-                const lat = latencies[node.id] ?? latencies[node.name];
+                const lat = latencies[node.id];
                 const isDomain = !isIpLiteral(node.server);
+                const isSelected = selectedNodeIds.has(node.id);
+                const relayStatus = getRelayStatus(node.dialerProxy, node.name);
 
                 return (
                   <div
                     key={node.id}
                     onClick={() => setEditingNode(node)}
-                    className="bg-white border border-[#E2E8F0] hover:border-slate-300 rounded-xl px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                    className={`rounded-xl px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'bg-[#E0F2FE]/20 border-[1.5px] border-[#0284C7]'
+                        : 'bg-white border border-[#E2E8F0] hover:border-slate-300'
+                    }`}
                   >
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      {/* Line 1: Name + Protocol + Source */}
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[14px] font-semibold text-[#0F172A] truncate max-w-[360px]">
-                          {node.name}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0284C7] font-mono text-[10px] font-semibold shrink-0">
-                          {node.type.toUpperCase()}
-                        </span>
-                        {node.source === 'CUSTOM' ? (
-                          <span className="px-2 py-0.5 rounded bg-[#ECFDF5] text-[#059669] font-mono text-[10px] font-semibold shrink-0">
-                            自定义
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleRangeSelect(
+                            filteredNodes,
+                            node.id,
+                            e.shiftKey,
+                            lastClickedNodeIdRef,
+                            setSelectedNodeIds,
+                          );
+                        }}
+                        aria-label="选择节点"
+                        className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                          isSelected
+                            ? 'bg-[#0284C7] border-[#0284C7] text-white'
+                            : 'bg-white border-slate-300 hover:border-[#0284C7]'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3 h-3 stroke-[2.5]" />}
+                      </button>
+
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        {/* Line 1: Name + Protocol + Source */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[14px] font-semibold text-[#0F172A] truncate max-w-[360px]">
+                            {node.name}
                           </span>
-                        ) : subName ? (
-                          <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold shrink-0">
-                            {subName}
+                          <span className="px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0284C7] font-mono text-[10px] font-semibold shrink-0">
+                            {node.type.toUpperCase()}
                           </span>
-                        ) : node.originProfileName ? (
-                          <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold shrink-0">
-                            池:{node.originProfileName}
+                          {node.source === 'CUSTOM' ? (
+                            <span className="px-2 py-0.5 rounded bg-[#ECFDF5] text-[#059669] font-mono text-[10px] font-semibold shrink-0">
+                              自定义
+                            </span>
+                          ) : subName ? (
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold shrink-0">
+                              {subName}
+                            </span>
+                          ) : node.originProfileName ? (
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold shrink-0">
+                              池:{node.originProfileName}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {/* Line 2: server:port + Speedtest Chips + 转IP + 中转 */}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-[12px] text-[#64748B] truncate max-w-[320px]">
+                            {formatHostPort(node.server, node.port)}
                           </span>
-                        ) : null}
-                      </div>
 
-                      {/* Line 2: server:port + Speedtest Chips + 转IP + dialer-proxy */}
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-[12px] text-[#64748B] truncate max-w-[320px]">
-                          {formatHostPort(node.server, node.port)}
-                        </span>
-
-                        <LatencyChip
-                          latency={lat}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void onTestNodes([node]);
-                          }}
-                        />
-
-                        <SpeedChip
-                          latency={lat}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void onTestNodes([node], 'full');
-                          }}
-                        />
-
-                        <EgressIpChip
-                          egressIp={lat?.egressIp}
-                          onCopy={copyEgressIp}
-                        />
-
-                        {isDomain ? (
-                          <button
-                            type="button"
+                          <LatencyChip
+                            latency={lat}
                             onClick={(e) => {
                               e.stopPropagation();
-                              void onConvertDomainToIp([node.id]);
+                              void onTestNodes([node]);
                             }}
-                            className="px-2 py-0.5 rounded bg-[#ECFDF5] hover:bg-emerald-100 text-[#059669] font-mono text-[10px] font-semibold transition-colors"
-                          >
-                            转IP
-                          </button>
-                        ) : node.originalDomain?.trim() ? (
-                          <button
-                            type="button"
-                            title={`原域名: ${node.originalDomain.trim()}`}
+                          />
+
+                          <SpeedChip
+                            latency={lat}
                             onClick={(e) => {
                               e.stopPropagation();
-                              void onRestoreDomain([node.id]);
+                              void onTestNodes([node], 'full');
                             }}
-                            className="px-2 py-0.5 rounded bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] font-mono text-[10px] font-semibold transition-colors"
-                          >
-                            恢复域名
-                          </button>
-                        ) : null}
+                          />
 
-                        {node.dialerProxy && (
-                          <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold">
-                            dialer-proxy: {node.dialerProxy}
-                          </span>
-                        )}
+                          <EgressIpChip
+                            egressIp={lat?.egressIp}
+                            onCopy={copyEgressIp}
+                          />
+
+                          {isDomain ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void onConvertDomainToIp([node.id]);
+                              }}
+                              className="px-2 py-0.5 rounded bg-[#ECFDF5] hover:bg-emerald-100 text-[#059669] font-mono text-[10px] font-semibold transition-colors"
+                            >
+                              转IP
+                            </button>
+                          ) : node.originalDomain?.trim() ? (
+                            <button
+                              type="button"
+                              title={`原域名: ${node.originalDomain.trim()}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void onRestoreDomain([node.id]);
+                              }}
+                              className="px-2 py-0.5 rounded bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] font-mono text-[10px] font-semibold transition-colors"
+                            >
+                              恢复域名
+                            </button>
+                          ) : null}
+
+                          {node.dialerProxy && (
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold">
+                              中转: {node.dialerProxy}
+                            </span>
+                          )}
+
+                          {relayStatus === 'disabled' && (
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[10px] font-semibold">
+                              目标已停用
+                            </span>
+                          )}
+                          {relayStatus === 'missing' && (
+                            <span className="px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] text-[10px] font-semibold">
+                              目标缺失
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -1566,7 +2144,16 @@ export function NodesTab({
                           <button
                             type="button"
                             disabled={idx === 0}
-                            onClick={() => void handleMoveNode(node.id, -1)}
+                            onClick={() => void handleMoveNode(node.id, 'top')}
+                            title="置顶"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                          >
+                            <ArrowUpToLine className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => void handleMoveNode(node.id, 'up')}
                             title="上移"
                             className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                           >
@@ -1575,11 +2162,20 @@ export function NodesTab({
                           <button
                             type="button"
                             disabled={idx === filteredNodes.length - 1}
-                            onClick={() => void handleMoveNode(node.id, 1)}
+                            onClick={() => void handleMoveNode(node.id, 'down')}
                             title="下移"
                             className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                           >
                             <ArrowDown className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === filteredNodes.length - 1}
+                            onClick={() => void handleMoveNode(node.id, 'bottom')}
+                            title="置底"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                          >
+                            <ArrowDownToLine className="w-3.5 h-3.5" />
                           </button>
                         </>
                       )}
@@ -1587,7 +2183,7 @@ export function NodesTab({
                       {otherProfiles.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => setTransferringNode(node)}
+                          onClick={() => setTransferringNodes([node])}
                           title="跨配置复制/移动"
                           className="w-7 h-7 rounded-lg flex items-center justify-center text-[#0284C7] hover:bg-[#E0F2FE]/60 transition-colors"
                         >
@@ -1609,14 +2205,117 @@ export function NodesTab({
               })}
 
               {filteredNodes.length > visibleLimit && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit((v) => v + PAGE_STEP)}
+                    className="flex-1 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#0284C7] transition-colors"
+                  >
+                    加载更多（已显示 {visibleLimit} / {filteredNodes.length}）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit(filteredNodes.length)}
+                    className="px-4 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] transition-colors"
+                  >
+                    显示全部
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Floating Bottom Batch Action Bar */}
+          {selectedNodes.length > 0 && (
+            <div className="sticky bottom-3 z-20 bg-white border-[1.5px] border-[#0284C7] shadow-lg rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <span className="text-[13px] font-semibold text-[#0F172A] tabular-nums">
+                  已选 {selectedNodes.length} 个
+                </span>
                 <button
                   type="button"
-                  onClick={() => setVisibleLimit((v) => v + 150)}
-                  className="w-full py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#0284C7] transition-colors"
+                  onClick={() => setSelectedNodeIds(new Set())}
+                  className="text-[12px] text-[#64748B] hover:text-[#0F172A]"
                 >
-                  加载更多（已显示 {visibleLimit} / {filteredNodes.length}）
+                  清空
                 </button>
-              )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void copyNodeUris(selectedNodes)}
+                  className="h-8 px-2.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[#0F172A] text-[12px] font-medium transition-colors"
+                >
+                  导出链接
+                </button>
+
+                {groupNames.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowBatchGroupModal(true)}
+                    className="h-8 px-2.5 rounded-lg bg-[#ECFDF5] hover:bg-emerald-100 text-[#059669] text-[12px] font-medium transition-colors"
+                  >
+                    入策略组
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowBatchRenameModal(true)}
+                  className="h-8 px-2.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[#0F172A] text-[12px] font-medium transition-colors"
+                >
+                  批量改名
+                </button>
+
+                {selectedDomainIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void onConvertDomainToIp(selectedDomainIds)}
+                    className="h-8 px-2.5 rounded-lg bg-[#ECFDF5] hover:bg-emerald-100 text-[#059669] text-[12px] font-medium transition-colors"
+                  >
+                    转IP ({selectedDomainIds.length})
+                  </button>
+                )}
+
+                {selectedRestorableIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void onRestoreDomain(selectedRestorableIds)}
+                    className="h-8 px-2.5 rounded-lg bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] text-[12px] font-medium transition-colors"
+                  >
+                    恢复域名 ({selectedRestorableIds.length})
+                  </button>
+                )}
+
+                {otherProfiles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTransferringNodes(selectedNodes)}
+                    className="h-8 px-2.5 rounded-lg bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] text-[12px] font-medium transition-colors"
+                  >
+                    转配置
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBindRelayInitialExits(selectedNodes.map((n) => n.id))
+                  }
+                  className="h-8 px-2.5 rounded-lg bg-[#FEF3C7] hover:bg-amber-200/70 text-[#D97706] text-[12px] font-medium transition-colors"
+                >
+                  绑中转
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleBatchDeleteNodes()}
+                  className="h-8 px-2.5 rounded-lg bg-[#FEE2E2] hover:bg-rose-200 text-[#DC2626] text-[12px] font-medium transition-colors"
+                >
+                  删除
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -1629,11 +2328,12 @@ export function NodesTab({
             <div className="relative">
               <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                ref={poolSearchRef}
                 type="text"
                 value={poolSearch}
                 onChange={(e) => {
                   setPoolSearch(e.target.value);
-                  setPoolVisibleLimit(150);
+                  setPoolVisibleLimit(PAGE_STEP);
                 }}
                 placeholder="搜索节点池（名称 / 地址 / 来源配置）..."
                 className="w-full h-9 pl-9 pr-8 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#0284C7] focus:bg-white transition-colors"
@@ -1808,6 +2508,10 @@ export function NodesTab({
                 const isSelected = selectedPoolKeys.has(entry.key);
                 const lat =
                   poolLatencies[entry.key] ?? poolLatencies[entry.node.id];
+                const endpointKey = `${entry.node.type.toLowerCase()}|${entry.node.server.toLowerCase()}|${entry.node.port}`;
+                const alreadyInActive =
+                  proxyNameSet.has(entry.node.name) ||
+                  existingEndpointKeys.has(endpointKey);
 
                 return (
                   <div
@@ -1852,6 +2556,11 @@ export function NodesTab({
                           <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold shrink-0">
                             来自:{entry.originProfileName}
                           </span>
+                          {alreadyInActive && (
+                            <span className="px-2 py-0.5 rounded bg-slate-100 text-[#64748B] text-[10px] font-medium shrink-0">
+                              已在当前配置
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-2 flex-wrap">
@@ -1884,13 +2593,22 @@ export function NodesTab({
               })}
 
               {filteredPool.length > poolVisibleLimit && (
-                <button
-                  type="button"
-                  onClick={() => setPoolVisibleLimit((v) => v + 150)}
-                  className="w-full py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#0284C7] transition-colors"
-                >
-                  加载更多（已显示 {poolVisibleLimit} / {filteredPool.length}）
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPoolVisibleLimit((v) => v + PAGE_STEP)}
+                    className="flex-1 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#0284C7] transition-colors"
+                  >
+                    加载更多（已显示 {poolVisibleLimit} / {filteredPool.length}）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPoolVisibleLimit(filteredPool.length)}
+                    className="px-4 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] transition-colors"
+                  >
+                    显示全部
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -1946,7 +2664,9 @@ export function NodesTab({
                   className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 disabled:opacity-45 transition-colors"
                 >
                   <RefreshCw
-                    className={`w-3.5 h-3.5 text-[#0284C7] ${subBusy ? 'animate-spin' : ''}`}
+                    className={`w-3.5 h-3.5 text-[#0284C7] ${
+                      subBusy && !refreshingSubId ? 'animate-spin' : ''
+                    }`}
                   />
                   <span>更新全部</span>
                 </button>
@@ -1971,90 +2691,110 @@ export function NodesTab({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {nodeSubscriptions.map((sub) => (
-                <div
-                  key={sub.id}
-                  className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[14px] font-semibold text-[#0F172A] truncate">
-                          {sub.name}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0284C7] font-mono text-[10px] font-semibold">
-                          {sub.nodeCount} 节点
-                        </span>
-                        {sub.namePrefix.trim() && (
-                          <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold">
-                            前缀:{sub.namePrefix.trim()}
+              {nodeSubscriptions.map((sub) => {
+                const quota = formatSubscriptionUserinfo(sub.userinfo);
+                const isThisRefreshing = refreshingSubId === sub.id;
+
+                return (
+                  <div
+                    key={sub.id}
+                    className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[14px] font-semibold text-[#0F172A] truncate">
+                            {sub.name}
                           </span>
-                        )}
+                          <span className="px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0284C7] font-mono text-[10px] font-semibold">
+                            {sub.nodeCount} 节点
+                          </span>
+                          {sub.namePrefix.trim() && (
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold">
+                              前缀:{sub.namePrefix.trim()}
+                            </span>
+                          )}
+                          {quota && (
+                            <span
+                              className={`px-2 py-0.5 rounded font-mono text-[10px] font-semibold ${
+                                quota.expired
+                                  ? 'bg-[#FEE2E2] text-[#DC2626]'
+                                  : 'bg-[#F8FAFC] border border-[#E2E8F0] text-[#64748B]'
+                              }`}
+                            >
+                              {quota.text}
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono text-[11px] text-[#64748B] truncate">
+                          {sub.url}
+                        </div>
                       </div>
-                      <div className="font-mono text-[11px] text-[#64748B] truncate">
-                        {sub.url}
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={subBusy}
+                          onClick={async () => {
+                            setSubBusy(true);
+                            setRefreshingSubId(sub.id);
+                            try {
+                              await onRefreshSub(sub.id);
+                            } finally {
+                              setRefreshingSubId(null);
+                              setSubBusy(false);
+                            }
+                          }}
+                          title="更新订阅"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[#0284C7] hover:bg-[#E0F2FE]/60 disabled:opacity-45 transition-colors"
+                        >
+                          <RefreshCw
+                            className={`w-4 h-4 ${isThisRefreshing ? 'animate-spin' : ''}`}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={subBusy}
+                          onClick={() => {
+                            setEditingSub(sub);
+                            setShowSubModal(true);
+                          }}
+                          title="编辑订阅"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-45 transition-colors"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={subBusy}
+                          onClick={() => setDeletingSub(sub)}
+                          title="删除订阅"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[#DC2626] hover:bg-[#FEE2E2]/60 disabled:opacity-45 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        disabled={subBusy}
-                        onClick={async () => {
-                          setSubBusy(true);
-                          try {
-                            await onRefreshSub(sub.id);
-                          } finally {
-                            setSubBusy(false);
-                          }
-                        }}
-                        title="更新订阅"
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-[#0284C7] hover:bg-[#E0F2FE]/60 disabled:opacity-45 transition-colors"
+                    <div className="flex items-center justify-between gap-3 pt-0.5">
+                      <span
+                        className={`text-[11px] truncate ${
+                          sub.autoAddToGroups.length > 0
+                            ? 'text-[#059669] font-medium'
+                            : 'text-[#64748B]'
+                        }`}
                       >
-                        <RefreshCw className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={subBusy}
-                        onClick={() => {
-                          setEditingSub(sub);
-                          setShowSubModal(true);
-                        }}
-                        title="编辑订阅"
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-45 transition-colors"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={subBusy}
-                        onClick={() => setDeletingSub(sub)}
-                        title="删除订阅"
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-[#DC2626] hover:bg-[#FEE2E2]/60 disabled:opacity-45 transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                        {sub.autoAddToGroups.length > 0
+                          ? `自动加入: ${sub.autoAddToGroups.join('、')}`
+                          : '仅导入节点'}
+                      </span>
+                      <span className="font-mono text-[11px] text-[#64748B] shrink-0">
+                        {formatTimestamp(sub.lastUpdatedAt)}
+                      </span>
                     </div>
                   </div>
-
-                  <div className="flex items-center justify-between gap-3 pt-0.5">
-                    <span
-                      className={`text-[11px] truncate ${
-                        sub.autoAddToGroups.length > 0
-                          ? 'text-[#059669] font-medium'
-                          : 'text-[#64748B]'
-                      }`}
-                    >
-                      {sub.autoAddToGroups.length > 0
-                        ? `自动加入: ${sub.autoAddToGroups.join('、')}`
-                        : '仅导入节点'}
-                    </span>
-                    <span className="font-mono text-[11px] text-[#64748B] shrink-0">
-                      {formatTimestamp(sub.lastUpdatedAt)}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -2064,13 +2804,32 @@ export function NodesTab({
       {subTab === 3 && (
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-medium text-[#64748B]">
-              共 {relayedNodes.length} 条中转绑定
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-[13px] font-medium text-[#64748B]">
+                共 {relayedNodes.length} 条中转绑定
+              </span>
+              {relayedNodes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedRelayIds(
+                      selectedRelayIds.size === relayedNodes.length
+                        ? new Set()
+                        : new Set(relayedNodes.map((n) => n.id)),
+                    )
+                  }
+                  className="text-[12px] font-medium text-[#0284C7] hover:underline"
+                >
+                  {selectedRelayIds.size === relayedNodes.length
+                    ? '取消全选'
+                    : '全选'}
+                </button>
+              )}
+            </div>
             <button
               type="button"
               disabled={proxies.length === 0}
-              onClick={() => setShowBindRelayModal(true)}
+              onClick={() => setBindRelayInitialExits([])}
               className="h-8 px-3.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[12px] font-medium inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
             >
               <Link2 className="w-3.5 h-3.5" />
@@ -2083,31 +2842,118 @@ export function NodesTab({
               暂无中转绑定
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {relayedNodes.map((node) => (
-                <div
-                  key={node.id}
-                  className="bg-white border-[1.5px] border-[#059669] rounded-xl px-4 py-3.5 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="font-mono text-[13px] font-semibold text-[#0F172A] truncate">
-                      入口 [{node.dialerProxy}] → 出口 [{node.name}]
-                    </div>
-                    <div className="font-mono text-[11px] text-[#64748B] truncate">
-                      dialer-proxy: {node.dialerProxy} ·{' '}
-                      {formatHostPort(node.server, node.port)}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleUnbindRelay(node.id)}
-                    title="解绑中转"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-[#DC2626] hover:bg-[#FEE2E2]/60 shrink-0 transition-colors"
+            <div className={`space-y-2.5 ${selectedRelayIds.size > 0 ? 'pb-16' : ''}`}>
+              {relayedNodes.map((node) => {
+                const isSelected = selectedRelayIds.has(node.id);
+                const relayStatus = getRelayStatus(node.dialerProxy, node.name);
+                const borderCls = isSelected
+                  ? 'border-[1.5px] border-[#0284C7] bg-[#E0F2FE]/15'
+                  : relayStatus === 'missing'
+                    ? 'border-[1.5px] border-[#DC2626]/60 bg-white'
+                    : relayStatus === 'disabled'
+                      ? 'border-[1.5px] border-[#D97706]/60 bg-white'
+                      : 'border-[1.5px] border-[#059669] bg-white';
+
+                return (
+                  <div
+                    key={node.id}
+                    onClick={() => setEditingNode(node)}
+                    className={`${borderCls} rounded-xl px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer hover:shadow-sm transition-all`}
                   >
-                    <Unlink className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleRangeSelect(
+                            relayedNodes,
+                            node.id,
+                            e.shiftKey,
+                            lastClickedRelayIdRef,
+                            setSelectedRelayIds,
+                          );
+                        }}
+                        aria-label="选择中转项"
+                        className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+                          isSelected
+                            ? 'bg-[#0284C7] border-[#0284C7] text-white'
+                            : 'bg-white border-slate-300 hover:border-[#0284C7]'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3 h-3 stroke-[2.5]" />}
+                      </button>
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono text-[13px] font-semibold text-[#0F172A] truncate">
+                            入口 [{node.dialerProxy}] → 出口 [{node.name}]
+                          </span>
+                          {relayStatus === 'disabled' && (
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[10px] font-semibold shrink-0">
+                              目标已停用
+                            </span>
+                          )}
+                          {relayStatus === 'missing' && (
+                            <span className="px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] text-[10px] font-semibold shrink-0">
+                              目标缺失
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono text-[11px] text-[#64748B] truncate">
+                          中转: {node.dialerProxy} ·{' '}
+                          {formatHostPort(node.server, node.port)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleUnbindRelay(node.id);
+                      }}
+                      title="解绑中转"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-[#DC2626] hover:bg-[#FEE2E2]/60 shrink-0 transition-colors"
+                    >
+                      <Unlink className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Floating Bottom Batch Bar for Relays */}
+          {selectedRelayIds.size > 0 && (
+            <div className="sticky bottom-3 z-20 bg-white border-[1.5px] border-[#0284C7] shadow-lg rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <span className="text-[13px] font-semibold text-[#0F172A] tabular-nums">
+                  已选 {selectedRelayIds.size} 项
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedRelayIds(new Set())}
+                  className="text-[12px] text-[#64748B] hover:text-[#0F172A]"
+                >
+                  清空
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowBatchRebindModal(true)}
+                  className="h-8 px-3 rounded-lg bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] text-[12px] font-medium transition-colors"
+                >
+                  批量换绑入口
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleBatchUnbindRelays()}
+                  className="h-8 px-3 rounded-lg bg-[#FEE2E2] hover:bg-rose-200 text-[#DC2626] text-[12px] font-medium transition-colors"
+                >
+                  批量解绑
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -2120,8 +2966,8 @@ export function NodesTab({
         <AddNodeModal
           groupNames={groupNames}
           onClose={() => setShowAddNodeModal(false)}
-          onAddSubscription={async (name, url, prefix, groups) => {
-            await onUpsertSub(
+          onAddSubscription={(name, url, prefix, groups) =>
+            onUpsertSub(
               {
                 id: '',
                 name,
@@ -2133,8 +2979,8 @@ export function NodesTab({
                 userinfo: '',
               },
               true,
-            );
-          }}
+            )
+          }
           onAddRaw={handleAddParsedNodes}
         />
       )}
@@ -2144,31 +2990,95 @@ export function NodesTab({
         <EditNodeModal
           node={editingNode}
           entryCandidates={entryCandidates}
-          latency={latencies[editingNode.id] ?? latencies[editingNode.name]}
+          groupNames={groupNames}
+          initialMemberGroups={proxyGroups
+            .filter((g) => g.proxies.includes(editingNode.name))
+            .map((g) => g.name)}
+          latency={latencies[editingNode.id]}
           onTestLatency={() => void onTestNodes([editingNode])}
           onTestSpeed={() => void onTestNodes([editingNode], 'full')}
           onCopyEgressIp={copyEgressIp}
+          onCopyUri={() => void copyNodeUris([editingNode])}
           onResolveDomain={onResolveDomain}
           onConvertToIp={async (chosenIp) => {
-            const targetId = editingNode.id;
-            setEditingNode(null);
-            await onConvertDomainToIp([targetId], chosenIp);
+            const ok = await onConvertDomainToIp([editingNode.id], chosenIp);
+            if (ok) setEditingNode(null);
           }}
           onRestoreToDomain={async () => {
-            const targetId = editingNode.id;
-            setEditingNode(null);
-            await onRestoreDomain([targetId]);
+            const ok = await onRestoreDomain([editingNode.id]);
+            if (ok) setEditingNode(null);
           }}
           onClose={() => setEditingNode(null)}
           onSaveBasic={async (patch) => {
-            const target = editingNode;
-            setEditingNode(null);
-            await handleSaveEditedNodeBasic(target, patch);
+            const ok = await handleSaveEditedNodeBasic(editingNode, patch);
+            if (ok) setEditingNode(null);
+            return ok;
           }}
-          onSaveYaml={async (raw) => {
-            const target = editingNode;
-            setEditingNode(null);
-            await handleSaveEditedNodeYaml(target, raw);
+          onSaveYaml={async (raw, selectedGroups) => {
+            const ok = await handleSaveEditedNodeYaml(
+              editingNode,
+              raw,
+              selectedGroups,
+            );
+            if (ok) setEditingNode(null);
+            return ok;
+          }}
+        />
+      )}
+
+      {/* Batch Assign/Remove Groups Modal */}
+      {showBatchGroupModal && selectedNodeIds.size > 0 && (
+        <BatchGroupModal
+          selectedCount={selectedNodeIds.size}
+          groupNames={groupNames}
+          onClose={() => setShowBatchGroupModal(false)}
+          onConfirm={async (chosenGroups, addMode) => {
+            const ok = await handleBatchAssignGroups(chosenGroups, addMode);
+            if (ok) setShowBatchGroupModal(false);
+            return ok;
+          }}
+        />
+      )}
+
+      {/* Batch Rename Modal */}
+      {showBatchRenameModal && selectedNodes.length > 0 && (
+        <BatchRenameModal
+          selectedNodes={selectedNodes}
+          onClose={() => setShowBatchRenameModal(false)}
+          onConfirm={async (prefix, findText, replaceText) => {
+            const ok = await handleBatchRenameNodes(
+              prefix,
+              findText,
+              replaceText,
+            );
+            if (ok) setShowBatchRenameModal(false);
+            return ok;
+          }}
+        />
+      )}
+
+      {/* Batch Rebind Relay Modal (from 中转绑定) */}
+      {showBatchRebindModal && selectedRelayIds.size > 0 && (
+        <BatchRebindRelayModal
+          count={selectedRelayIds.size}
+          entryCandidates={entryCandidates.filter(
+            (c) =>
+              !proxies.some(
+                (n) => selectedRelayIds.has(n.id) && n.name === c,
+              ),
+          )}
+          onClose={() => setShowBatchRebindModal(false)}
+          onConfirm={async (entry) => {
+            const ok = await handleBindRelay(
+              entry,
+              Array.from(selectedRelayIds),
+              '已换绑',
+            );
+            if (ok) {
+              setShowBatchRebindModal(false);
+              setSelectedRelayIds(new Set());
+            }
+            return ok;
           }}
         />
       )}
@@ -2242,7 +3152,7 @@ export function NodesTab({
               </button>
             </div>
             <div className="p-5 text-[13px] text-[#0F172A] leading-relaxed">
-              确认将当前 {domainNodes.length} 个域名节点解析并替换为 IP（保留原域名 SNI）？
+              确认将当前 {domainNodes.length} 个域名节点解析并替换为 IP？
             </div>
             <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
               <button
@@ -2316,22 +3226,32 @@ export function NodesTab({
         </div>
       )}
 
-      {/* Cross-profile Transfer Node Modal */}
-      {transferringNode && otherProfiles.length > 0 && (
+      {/* Cross-profile Transfer Node Modal (Single or Batch) */}
+      {transferringNodes && transferringNodes.length > 0 && otherProfiles.length > 0 && (
         <TransferNodeModal
-          node={transferringNode}
+          nodes={transferringNodes}
           otherProfiles={otherProfiles}
           allProfiles={snapshot.allProfiles}
-          onClose={() => setTransferringNode(null)}
+          onClose={() => setTransferringNodes(null)}
           onConfirm={async (targetProfileId, moveMode, targetGroups) => {
-            const targetNode = transferringNode;
-            setTransferringNode(null);
-            await onTransferNodes(
-              [targetNode.id],
+            const ids = transferringNodes.map((n) => n.id);
+            const ok = await onTransferNodes(
+              ids,
               targetProfileId,
               moveMode,
               targetGroups,
             );
+            if (ok) {
+              setTransferringNodes(null);
+              if (moveMode) {
+                setSelectedNodeIds((prev) => {
+                  const next = new Set(prev);
+                  ids.forEach((id) => next.delete(id));
+                  return next;
+                });
+              }
+            }
+            return ok;
           }}
         />
       )}
@@ -2343,8 +3263,13 @@ export function NodesTab({
           currentGroupNames={groupNames}
           onClose={() => setShowImportFromProfile(false)}
           onConfirm={async (donor, nodeIds, targetGroups) => {
-            setShowImportFromProfile(false);
-            await handleImportNodesFromOtherProfile(donor, nodeIds, targetGroups);
+            const ok = await handleImportNodesFromOtherProfile(
+              donor,
+              nodeIds,
+              targetGroups,
+            );
+            if (ok) setShowImportFromProfile(false);
+            return ok;
           }}
         />
       )}
@@ -2358,9 +3283,12 @@ export function NodesTab({
           onClose={() => setShowPoolTargetGroups(false)}
           onConfirm={async (chosenGroups) => {
             const keys = Array.from(selectedPoolKeys);
-            setShowPoolTargetGroups(false);
-            setSelectedPoolKeys(new Set());
-            await onAddFromPool(keys, activeId, chosenGroups);
+            const ok = await onAddFromPool(keys, activeId, chosenGroups);
+            if (ok) {
+              setShowPoolTargetGroups(false);
+              setSelectedPoolKeys(new Set());
+            }
+            return ok;
           }}
         />
       )}
@@ -2375,22 +3303,24 @@ export function NodesTab({
             setEditingSub(null);
           }}
           onConfirm={async (name, url, prefix, groups) => {
-            const existing = editingSub;
-            setShowSubModal(false);
-            setEditingSub(null);
-            await onUpsertSub(
+            const ok = await onUpsertSub(
               {
-                id: existing?.id ?? '',
+                id: editingSub?.id ?? '',
                 name,
                 url,
                 namePrefix: prefix,
                 autoAddToGroups: groups,
-                lastUpdatedAt: existing?.lastUpdatedAt ?? 0,
-                nodeCount: existing?.nodeCount ?? 0,
-                userinfo: existing?.userinfo ?? '',
+                lastUpdatedAt: editingSub?.lastUpdatedAt ?? 0,
+                nodeCount: editingSub?.nodeCount ?? 0,
+                userinfo: editingSub?.userinfo ?? '',
               },
               true,
             );
+            if (ok) {
+              setShowSubModal(false);
+              setEditingSub(null);
+            }
+            return ok;
           }}
         />
       )}
@@ -2455,14 +3385,16 @@ export function NodesTab({
       )}
 
       {/* Bind Relay Modal */}
-      {showBindRelayModal && (
+      {bindRelayInitialExits !== null && (
         <BindRelayModal
           entryCandidates={entryCandidates}
           nodes={proxies}
-          onClose={() => setShowBindRelayModal(false)}
+          initialExitIds={bindRelayInitialExits}
+          onClose={() => setBindRelayInitialExits(null)}
           onBind={async (entry, exitIds) => {
-            setShowBindRelayModal(false);
-            await handleBindRelay(entry, exitIds);
+            const ok = await handleBindRelay(entry, exitIds);
+            if (ok) setBindRelayInitialExits(null);
+            return ok;
           }}
         />
       )}
@@ -2487,8 +3419,8 @@ function AddNodeModal({
     url: string,
     prefix: string,
     groups: string[],
-  ) => Promise<void>;
-  onAddRaw: (raw: string, groups: string[]) => Promise<void>;
+  ) => Promise<boolean>;
+  onAddRaw: (raw: string, groups: string[]) => Promise<boolean>;
 }) {
   const [tab, setTab] = useState<0 | 1 | 2>(0);
   const [subName, setSubName] = useState('');
@@ -2498,6 +3430,8 @@ function AddNodeModal({
   const [yamlInput, setYamlInput] = useState('');
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+
+  useEscapeClose(true, onClose, busy);
 
   const toggleGroup = (g: string) => {
     setSelectedGroups((prev) => {
@@ -2520,19 +3454,20 @@ function AddNodeModal({
     setBusy(true);
     try {
       const chosenGroups = groupNames.filter((g) => selectedGroups.has(g));
+      let ok = false;
       if (tab === 0) {
-        await onAddSubscription(
+        ok = await onAddSubscription(
           subName.trim() || '节点订阅',
           subUrl.trim(),
           subPrefix,
           chosenGroups,
         );
       } else if (tab === 1) {
-        await onAddRaw(uriInput, chosenGroups);
+        ok = await onAddRaw(uriInput, chosenGroups);
       } else {
-        await onAddRaw(yamlInput, chosenGroups);
+        ok = await onAddRaw(yamlInput, chosenGroups);
       }
-      onClose();
+      if (ok) onClose();
     } finally {
       setBusy(false);
     }
@@ -2542,7 +3477,7 @@ function AddNodeModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
       <div className="w-full max-w-lg bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[85vh] overflow-hidden">
@@ -2550,8 +3485,9 @@ function AddNodeModal({
           <h3 className="text-[16px] font-semibold text-[#0F172A]">添加节点</h3>
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-45"
           >
             <X className="w-4 h-4" />
           </button>
@@ -2694,8 +3630,9 @@ function AddNodeModal({
         <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] disabled:opacity-45"
           >
             取消
           </button>
@@ -2716,10 +3653,13 @@ function AddNodeModal({
 function EditNodeModal({
   node,
   entryCandidates,
+  groupNames,
+  initialMemberGroups,
   latency,
   onTestLatency,
   onTestSpeed,
   onCopyEgressIp,
+  onCopyUri,
   onResolveDomain,
   onConvertToIp,
   onRestoreToDomain,
@@ -2729,10 +3669,13 @@ function EditNodeModal({
 }: {
   node: ProxyNode;
   entryCandidates: string[];
+  groupNames: string[];
+  initialMemberGroups: string[];
   latency?: LatencyState;
   onTestLatency: () => void;
   onTestSpeed: () => void;
   onCopyEgressIp: (ip: string) => void;
+  onCopyUri: () => void;
   onResolveDomain: (domain: string) => Promise<string[]>;
   onConvertToIp: (chosenIp: string) => Promise<void>;
   onRestoreToDomain: () => Promise<void>;
@@ -2743,8 +3686,12 @@ function EditNodeModal({
     port: number;
     udp: boolean;
     dialerProxy: string | null;
-  }) => Promise<void>;
-  onSaveYaml: (rawYaml: string) => Promise<void>;
+    selectedGroups: Set<string>;
+  }) => Promise<boolean>;
+  onSaveYaml: (
+    rawYaml: string,
+    selectedGroups: Set<string>,
+  ) => Promise<boolean>;
 }) {
   const [tab, setTab] = useState<0 | 1>(0);
   const [name, setName] = useState(node.name);
@@ -2753,6 +3700,10 @@ function EditNodeModal({
   const [udp, setUdp] = useState(node.udp);
   const [dialerProxy, setDialerProxy] = useState(node.dialerProxy ?? '');
   const [rawYaml, setRawYaml] = useState(node.rawYaml);
+  const [selectedGroups, setSelectedGroups] = useState<Set<string>>(
+    () => new Set(initialMemberGroups),
+  );
+  const [saving, setSaving] = useState(false);
 
   const [resolving, setResolving] = useState(false);
   const [resolvedIps, setResolvedIps] = useState<string[]>([]);
@@ -2762,6 +3713,43 @@ function EditNodeModal({
   const effectiveOriginalDomain = !isIpLiteral(server)
     ? null
     : (node.originalDomain?.trim() || null);
+
+  const triggerSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (tab === 0) {
+        await onSaveBasic({
+          name,
+          server,
+          port: Number(portText) || node.port,
+          udp,
+          dialerProxy: dialerProxy.trim() || null,
+          selectedGroups,
+        });
+      } else {
+        await onSaveYaml(rawYaml, selectedGroups);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void triggerSave();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const handleResolve = async (targetDomain: string) => {
     const cleanDomain = targetDomain.trim();
@@ -2783,7 +3771,7 @@ function EditNodeModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
       <div className="w-full max-w-lg bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[86vh] overflow-hidden">
@@ -2811,13 +3799,23 @@ function EditNodeModal({
               onCopy={onCopyEgressIp}
             />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={onCopyUri}
+              className="h-7 px-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#E0F2FE]/60 hover:border-[#0284C7] hover:text-[#0284C7] text-[11.5px] font-medium text-[#0F172A] inline-flex items-center gap-1 transition-colors"
+            >
+              <Copy className="w-3 h-3" />
+              <span>复制链接</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4">
@@ -2953,10 +3951,45 @@ function EditNodeModal({
                 </div>
               )}
 
+              {/* Group Memberships */}
+              {groupNames.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[12px] font-medium text-[#64748B]">
+                    所属策略组
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                    {groupNames.map((g) => {
+                      const sel = selectedGroups.has(g);
+                      return (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() =>
+                            setSelectedGroups((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(g)) next.delete(g);
+                              else next.add(g);
+                              return next;
+                            })
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                            sel
+                              ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
+                              : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          {g}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Relay Pre-Proxy Picker */}
               <div className="space-y-1.5">
                 <label className="text-[12px] font-medium text-[#64748B]">
-                  中转前置 (dialer-proxy)
+                  中转前置
                 </label>
                 <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
                   <button
@@ -3039,6 +4072,121 @@ function EditNodeModal({
         <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
           <button
             type="button"
+            disabled={saving}
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] disabled:opacity-45"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void triggerSave()}
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+          >
+            {saving ? '保存中...' : '保存'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BatchGroupModal({
+  selectedCount,
+  groupNames,
+  onClose,
+  onConfirm,
+}: {
+  selectedCount: number;
+  groupNames: string[];
+  onClose: () => void;
+  onConfirm: (chosenGroups: string[], addMode: boolean) => Promise<boolean>;
+}) {
+  const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set());
+  const [addMode, setAddMode] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  useEscapeClose(true, onClose, busy);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+            批量策略组归属（{selectedCount} 个节点）
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setAddMode(true)}
+              className={`h-8 rounded-xl border text-[12px] font-medium transition-colors ${
+                addMode
+                  ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
+                  : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0]'
+              }`}
+            >
+              加入策略组
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddMode(false)}
+              className={`h-8 rounded-xl border text-[12px] font-medium transition-colors ${
+                !addMode
+                  ? 'bg-[#FEE2E2]/60 text-[#DC2626] border-[#DC2626]'
+                  : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0]'
+              }`}
+            >
+              移出策略组
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
+            {groupNames.map((g) => {
+              const sel = selectedGroups.has(g);
+              return (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() =>
+                    setSelectedGroups((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(g)) next.delete(g);
+                      else next.add(g);
+                      return next;
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
+                    sel
+                      ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
+                      : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                  }`}
+                >
+                  {g}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
+          <button
+            type="button"
             onClick={onClose}
             className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
           >
@@ -3046,22 +4194,254 @@ function EditNodeModal({
           </button>
           <button
             type="button"
-            onClick={() => {
-              if (tab === 0) {
-                void onSaveBasic({
-                  name,
-                  server,
-                  port: Number(portText) || node.port,
-                  udp,
-                  dialerProxy: dialerProxy.trim() || null,
-                });
-              } else {
-                void onSaveYaml(rawYaml);
+            disabled={selectedGroups.size === 0 || busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onConfirm(
+                  groupNames.filter((g) => selectedGroups.has(g)),
+                  addMode,
+                );
+              } finally {
+                setBusy(false);
               }
             }}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
           >
-            保存
+            {busy ? '处理中...' : '确认'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BatchRenameModal({
+  selectedNodes,
+  onClose,
+  onConfirm,
+}: {
+  selectedNodes: ProxyNode[];
+  onClose: () => void;
+  onConfirm: (
+    prefix: string,
+    findText: string,
+    replaceText: string,
+  ) => Promise<boolean>;
+}) {
+  const [prefix, setPrefix] = useState('');
+  const [findText, setFindText] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEscapeClose(true, onClose, busy);
+
+  const previewNames = useMemo(
+    () =>
+      selectedNodes.slice(0, 3).map((n) => {
+        let next = n.name;
+        if (findText) next = next.split(findText).join(replaceText);
+        if (prefix) next = `${prefix}${next}`;
+        return { before: n.name, after: next.trim() || n.name };
+      }),
+    [selectedNodes, prefix, findText, replaceText],
+  );
+
+  const canApply = prefix.length > 0 || findText.length > 0;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+            批量改名（{selectedNodes.length} 个节点）
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-3">
+          <div className="space-y-1">
+            <label className="text-[12px] font-medium text-[#64748B]">
+              添加前缀
+            </label>
+            <input
+              type="text"
+              value={prefix}
+              onChange={(e) => setPrefix(e.target.value)}
+              placeholder="[备用] "
+              className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <label className="text-[12px] font-medium text-[#64748B]">
+                查找内容
+              </label>
+              <input
+                type="text"
+                value={findText}
+                onChange={(e) => setFindText(e.target.value)}
+                placeholder="原文本"
+                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[12px] font-medium text-[#64748B]">
+                替换为
+              </label>
+              <input
+                type="text"
+                value={replaceText}
+                onChange={(e) => setReplaceText(e.target.value)}
+                placeholder="留空即删除"
+                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+              />
+            </div>
+          </div>
+
+          {canApply && (
+            <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-1">
+              {previewNames.map((p, i) => (
+                <div
+                  key={i}
+                  className="font-mono text-[11px] text-[#64748B] truncate"
+                >
+                  {p.before} → <span className="text-[#0F172A]">{p.after}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            disabled={!canApply || busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onConfirm(prefix, findText, replaceText);
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+          >
+            {busy ? '处理中...' : '应用改名'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BatchRebindRelayModal({
+  count,
+  entryCandidates,
+  onClose,
+  onConfirm,
+}: {
+  count: number;
+  entryCandidates: string[];
+  onClose: () => void;
+  onConfirm: (entryProxy: string) => Promise<boolean>;
+}) {
+  const [entryProxy, setEntryProxy] = useState(entryCandidates[0] ?? '');
+  const [busy, setBusy] = useState(false);
+
+  useEscapeClose(true, onClose, busy);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+            批量换绑入口（{count} 项）
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-3">
+          <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+            {entryCandidates.map((c) => {
+              const sel = entryProxy === c;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setEntryProxy(c)}
+                  className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
+                    sel
+                      ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
+                      : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                  }`}
+                >
+                  {c}
+                </button>
+              );
+            })}
+          </div>
+          <input
+            type="text"
+            value={entryProxy}
+            onChange={(e) => setEntryProxy(e.target.value)}
+            placeholder="入口节点或策略组名"
+            className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+          />
+        </div>
+
+        <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            disabled={!entryProxy.trim() || busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onConfirm(entryProxy.trim());
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+          >
+            {busy ? '换绑中...' : '确认换绑'}
           </button>
         </div>
       </div>
@@ -3083,7 +4463,7 @@ function NodeSubscriptionModal({
     url: string,
     prefix: string,
     groups: string[],
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 }) {
   const [name, setName] = useState(existing?.name ?? '');
   const [url, setUrl] = useState(existing?.url ?? '');
@@ -3093,11 +4473,13 @@ function NodeSubscriptionModal({
   );
   const [busy, setBusy] = useState(false);
 
+  useEscapeClose(true, onClose, busy);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
       <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
@@ -3107,8 +4489,9 @@ function NodeSubscriptionModal({
           </h3>
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-45"
           >
             <X className="w-4 h-4" />
           </button>
@@ -3192,8 +4575,9 @@ function NodeSubscriptionModal({
         <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] disabled:opacity-45"
           >
             取消
           </button>
@@ -3203,12 +4587,13 @@ function NodeSubscriptionModal({
             onClick={async () => {
               setBusy(true);
               try {
-                await onConfirm(
+                const ok = await onConfirm(
                   name.trim() || '节点订阅',
                   url.trim(),
                   prefix,
                   groupNames.filter((g) => selectedGroups.has(g)),
                 );
+                if (ok) onClose();
               } finally {
                 setBusy(false);
               }
@@ -3226,17 +4611,24 @@ function NodeSubscriptionModal({
 function BindRelayModal({
   entryCandidates,
   nodes,
+  initialExitIds,
   onClose,
   onBind,
 }: {
   entryCandidates: string[];
   nodes: ProxyNode[];
+  initialExitIds: string[];
   onClose: () => void;
-  onBind: (entryProxy: string, exitIds: string[]) => Promise<void>;
+  onBind: (entryProxy: string, exitIds: string[]) => Promise<boolean>;
 }) {
   const [entryProxy, setEntryProxy] = useState(entryCandidates[0] ?? '');
-  const [selectedExitIds, setSelectedExitIds] = useState<Set<string>>(new Set());
+  const [selectedExitIds, setSelectedExitIds] = useState<Set<string>>(
+    () => new Set(initialExitIds),
+  );
   const [search, setSearch] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEscapeClose(true, onClose, busy);
 
   const availableExits = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -3253,7 +4645,7 @@ function BindRelayModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
       <div className="w-full max-w-lg bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[85vh] overflow-hidden">
@@ -3345,6 +4737,7 @@ function BindRelayModal({
             <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
               {availableExits.map((n) => {
                 const sel = selectedExitIds.has(n.id);
+                const existingRelay = n.dialerProxy?.trim();
                 return (
                   <div
                     key={n.id}
@@ -3356,7 +4749,7 @@ function BindRelayModal({
                         return next;
                       })
                     }
-                    className={`px-3 py-2 rounded-xl border cursor-pointer flex items-center justify-between transition-colors ${
+                    className={`px-3 py-2 rounded-xl border cursor-pointer flex items-center justify-between gap-2 transition-colors ${
                       sel
                         ? 'bg-[#ECFDF5] border-[#059669]'
                         : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-slate-300'
@@ -3379,6 +4772,11 @@ function BindRelayModal({
                       >
                         {n.name}
                       </span>
+                      {existingRelay && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold shrink-0">
+                          中转: {existingRelay}
+                        </span>
+                      )}
                     </div>
                     <span className="font-mono text-[10px] text-[#64748B] shrink-0">
                       {n.type.toUpperCase()}
@@ -3400,11 +4798,18 @@ function BindRelayModal({
           </button>
           <button
             type="button"
-            disabled={!entryProxy || selectedExitIds.size === 0}
-            onClick={() => void onBind(entryProxy, Array.from(selectedExitIds))}
+            disabled={!entryProxy || selectedExitIds.size === 0 || busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onBind(entryProxy, Array.from(selectedExitIds));
+              } finally {
+                setBusy(false);
+              }
+            }}
             className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
           >
-            写入 dialer-proxy
+            {busy ? '绑定中...' : '绑定中转'}
           </button>
         </div>
       </div>
@@ -3413,13 +4818,13 @@ function BindRelayModal({
 }
 
 function TransferNodeModal({
-  node,
+  nodes,
   otherProfiles,
   allProfiles,
   onClose,
   onConfirm,
 }: {
-  node: ProxyNode;
+  nodes: ProxyNode[];
   otherProfiles: ProfileMeta[];
   allProfiles: SplitProfile[];
   onClose: () => void;
@@ -3427,11 +4832,14 @@ function TransferNodeModal({
     targetProfileId: string,
     moveMode: boolean,
     targetGroups: string[],
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 }) {
   const [targetId, setTargetId] = useState(otherProfiles[0]?.id ?? '');
   const [moveMode, setMoveMode] = useState(false);
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+
+  useEscapeClose(true, onClose, busy);
 
   const targetFull = useMemo(
     () => allProfiles.find((p) => p.meta.id === targetId) ?? null,
@@ -3446,11 +4854,16 @@ function TransferNodeModal({
     setSelectedGroups(new Set());
   }, [targetId]);
 
+  const headerLabel =
+    nodes.length === 1
+      ? `节点：${nodes[0].name}`
+      : `已选 ${nodes.length} 个节点`;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
       <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
@@ -3469,7 +4882,7 @@ function TransferNodeModal({
 
         <div className="p-5 space-y-4">
           <div className="text-[13px] font-semibold text-[#0F172A] truncate">
-            节点：{node.name}
+            {headerLabel}
           </div>
 
           <div className="space-y-1.5">
@@ -3576,17 +4989,22 @@ function TransferNodeModal({
           </button>
           <button
             type="button"
-            disabled={!targetId}
-            onClick={() =>
-              void onConfirm(
-                targetId,
-                moveMode,
-                targetGroupNames.filter((g) => selectedGroups.has(g)),
-              )
-            }
+            disabled={!targetId || busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onConfirm(
+                  targetId,
+                  moveMode,
+                  targetGroupNames.filter((g) => selectedGroups.has(g)),
+                );
+              } finally {
+                setBusy(false);
+              }
+            }}
             className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45"
           >
-            {moveMode ? '移动过去' : '复制过去'}
+            {busy ? '处理中...' : moveMode ? '移动过去' : '复制过去'}
           </button>
         </div>
       </div>
@@ -3607,11 +5025,14 @@ function ImportFromProfileModal({
     donor: SplitProfile,
     nodeIds: string[],
     targetGroups: string[],
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 }) {
   const [sourceId, setSourceId] = useState(otherProfiles[0]?.meta.id ?? '');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+
+  useEscapeClose(true, onClose, busy);
 
   const donor = useMemo(
     () =>
@@ -3629,7 +5050,7 @@ function ImportFromProfileModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
       <div className="w-full max-w-lg bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[85vh] overflow-hidden">
@@ -3783,17 +5204,22 @@ function ImportFromProfileModal({
           </button>
           <button
             type="button"
-            disabled={selectedIds.size === 0}
-            onClick={() =>
-              void onConfirm(
-                donor,
-                Array.from(selectedIds),
-                currentGroupNames.filter((g) => selectedGroups.has(g)),
-              )
-            }
+            disabled={selectedIds.size === 0 || busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onConfirm(
+                  donor,
+                  Array.from(selectedIds),
+                  currentGroupNames.filter((g) => selectedGroups.has(g)),
+                );
+              } finally {
+                setBusy(false);
+              }
+            }}
             className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45"
           >
-            引入 ({selectedIds.size})
+            {busy ? '引入中...' : `引入 (${selectedIds.size})`}
           </button>
         </div>
       </div>
@@ -3812,15 +5238,18 @@ function PoolTargetGroupsModal({
   selectedCount: number;
   groupNames: string[];
   onClose: () => void;
-  onConfirm: (chosenGroups: string[]) => Promise<void>;
+  onConfirm: (chosenGroups: string[]) => Promise<boolean>;
 }) {
   const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+
+  useEscapeClose(true, onClose, busy);
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
       <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
@@ -3879,12 +5308,18 @@ function PoolTargetGroupsModal({
           </button>
           <button
             type="button"
-            onClick={() =>
-              void onConfirm(groupNames.filter((g) => selectedGroups.has(g)))
-            }
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#059669] hover:bg-[#047857] transition-colors"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onConfirm(groupNames.filter((g) => selectedGroups.has(g)));
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#059669] hover:bg-[#047857] disabled:opacity-45 transition-colors"
           >
-            确认加入
+            {busy ? '加入中...' : '确认加入'}
           </button>
         </div>
       </div>

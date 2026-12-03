@@ -250,6 +250,28 @@ export const api = {
     return invoke<ProxyNode[]>('parse_raw_node_yaml', { rawYaml });
   },
 
+  exportNodesUris(nodes: ProxyNode[]): Promise<string[]> {
+    return invoke<string[]>('export_nodes_uris', { nodes });
+  },
+
+  patchNodeRawYaml(
+    node: ProxyNode,
+    name: string,
+    server: string,
+    port: number,
+    udp: boolean,
+    dialerProxy?: string | null,
+  ): Promise<ProxyNode> {
+    return invoke<ProxyNode>('patch_node_raw_yaml', {
+      node,
+      name,
+      server,
+      port,
+      udp,
+      dialerProxy: dialerProxy ?? null,
+    });
+  },
+
   toggleSubServer(running: boolean, port?: number): Promise<PoolSnapshot> {
     return invoke<PoolSnapshot>('toggle_sub_server', {
       running,

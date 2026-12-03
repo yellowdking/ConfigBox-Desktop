@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
+  ArrowDownToLine,
   ArrowUp,
+  ArrowUpToLine,
   GitMerge,
   Plus,
   Search,
@@ -20,9 +22,10 @@ const GROUP_TYPES: ReadonlyArray<{ key: string; label: string }> = [
   { key: 'url-test', label: '自动测速' },
   { key: 'fallback', label: '故障转移' },
   { key: 'load-balance', label: '负载均衡' },
+  { key: 'smart', label: '智能选择' },
 ];
 
-const PROBE_TYPES = new Set(['url-test', 'fallback', 'load-balance']);
+const PROBE_TYPES = new Set(['url-test', 'fallback', 'load-balance', 'smart']);
 
 const EMOJI_CATEGORIES: ReadonlyArray<{
   name: string;
@@ -79,6 +82,32 @@ function formatYamlScalar(val: string): string {
   return trimmed;
 }
 
+function hasDynamicGroupYaml(rawYaml: string): boolean {
+  if (!rawYaml.trim()) return false;
+  const lines = rawYaml.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (/^include-all(-proxies|-providers)?\s*:\s*true(\s+#.*)?$/i.test(trimmed)) {
+      return true;
+    }
+    const useMatch = trimmed.match(/^use\s*:\s*(.*)$/);
+    if (useMatch) {
+      const inline = useMatch[1].replace(/#.*$/, '').trim();
+      if (inline && inline !== '[]' && inline !== 'null' && inline !== '~') {
+        return true;
+      }
+      for (let j = i + 1; j < lines.length; j += 1) {
+        const sub = lines[j].trim();
+        if (!sub || sub.startsWith('#')) continue;
+        if (sub.startsWith('-')) return true;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
 function buildGroupWithRawYaml(
   base: ProxyGroupEntry,
   patch: {
@@ -92,9 +121,7 @@ function buildGroupWithRawYaml(
   const cleanName = patch.name.trim() || base.name || '策略组';
   const cleanType = patch.type.trim() || 'select';
   const distinctMembers = Array.from(new Set(patch.proxies));
-  const hasDynamic = /\b(use|include-all|include-all-proxies)\s*:/m.test(
-    base.rawYaml || '',
-  );
+  const hasDynamic = hasDynamicGroupYaml(base.rawYaml || '');
   const cleanProxies =
     distinctMembers.length === 0 && !hasDynamic ? ['DIRECT'] : distinctMembers;
 
@@ -183,6 +210,7 @@ export function GroupsTab({
   const [editingGroup, setEditingGroup] = useState<ProxyGroupEntry | null>(null);
   const [isNewGroup, setIsNewGroup] = useState(false);
   const [deletingGroup, setDeletingGroup] = useState<ProxyGroupEntry | null>(null);
+  const [disablingGroup, setDisablingGroup] = useState<ProxyGroupEntry | null>(null);
   const [showMixinModal, setShowMixinModal] = useState(false);
 
   const donorProfiles = useMemo(
@@ -203,10 +231,33 @@ export function GroupsTab({
     [proxies],
   );
 
+  const relayRefCountByGroup = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const n of proxies) {
+      const target = n.dialerProxy?.trim();
+      if (!target) continue;
+      map.set(target, (map.get(target) ?? 0) + 1);
+    }
+    return map;
+  }, [proxies]);
+
   const enabledCount = useMemo(
     () => groups.filter((g) => g.enabled).length,
     [groups],
   );
+
+  useEffect(() => {
+    if (!deletingGroup && !disablingGroup) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (deletingGroup) setDeletingGroup(null);
+        else if (disablingGroup) setDisablingGroup(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deletingGroup, disablingGroup]);
 
   const openCreateGroup = (defaultEmoji = '🏠 ') => {
     setIsNewGroup(true);
@@ -222,7 +273,7 @@ export function GroupsTab({
     });
   };
 
-  const handleToggleEnabled = async (groupId: string) => {
+  const commitToggleEnabled = async (groupId: string) => {
     if (!active) return;
     const nextGroups = active.proxyGroups.map((g) =>
       g.id === groupId ? { ...g, enabled: !g.enabled } : g,
@@ -230,11 +281,33 @@ export function GroupsTab({
     await onSaveProfile({ ...active, proxyGroups: nextGroups });
   };
 
-  const handleMoveGroup = async (groupId: string, delta: -1 | 1) => {
+  const handleToggleEnabled = async (group: ProxyGroupEntry) => {
+    if (group.enabled) {
+      const refCount = relayRefCountByGroup.get(group.name) ?? 0;
+      if (refCount > 0) {
+        setDisablingGroup(group);
+        return;
+      }
+    }
+    await commitToggleEnabled(group.id);
+  };
+
+  const handleMoveGroup = async (
+    groupId: string,
+    mode: 'up' | 'down' | 'top' | 'bottom',
+  ) => {
     if (!active) return;
     const idx = active.proxyGroups.findIndex((g) => g.id === groupId);
-    const targetIdx = idx + delta;
-    if (idx < 0 || targetIdx < 0 || targetIdx >= active.proxyGroups.length) {
+    if (idx < 0) return;
+    const targetIdx =
+      mode === 'top'
+        ? 0
+        : mode === 'bottom'
+          ? active.proxyGroups.length - 1
+          : mode === 'up'
+            ? idx - 1
+            : idx + 1;
+    if (targetIdx < 0 || targetIdx >= active.proxyGroups.length || targetIdx === idx) {
       return;
     }
     const nextGroups = [...active.proxyGroups];
@@ -258,13 +331,13 @@ export function GroupsTab({
       ...s,
       autoAddToGroups: s.autoAddToGroups.filter((g) => g !== group.name),
     }));
-    await onSaveProfile({
+    const ok = await onSaveProfile({
       ...active,
       proxyGroups: remainingGroups,
       proxies: nextProxies,
       nodeSubscriptions: nextSubs,
     });
-    onNotify('已删除策略组');
+    if (ok) onNotify('已删除策略组');
   };
 
   const handleSaveGroup = async (
@@ -277,7 +350,7 @@ export function GroupsTab({
       url: string | null;
       interval: number | null;
     },
-  ) => {
+  ): Promise<boolean> => {
     if (!active) {
       const now = Date.now();
       const built = buildGroupWithRawYaml(base, {
@@ -320,9 +393,9 @@ export function GroupsTab({
         ruleProvidersYaml: '',
         nodeSubscriptions: [],
       };
-      await onSaveProfile(blankWithGroup);
-      onNotify('已创建策略组');
-      return;
+      const ok = await onSaveProfile(blankWithGroup);
+      if (ok) onNotify('已创建策略组');
+      return ok;
     }
 
     const otherNames = new Set(
@@ -346,12 +419,12 @@ export function GroupsTab({
     });
 
     if (creating) {
-      await onSaveProfile({
+      const ok = await onSaveProfile({
         ...active,
         proxyGroups: [...active.proxyGroups, built],
       });
-      onNotify('已新建策略组');
-      return;
+      if (ok) onNotify('已新建策略组');
+      return ok;
     }
 
     const renamed = finalName !== base.name;
@@ -382,14 +455,15 @@ export function GroupsTab({
         }))
       : active.nodeSubscriptions;
 
-    await onSaveProfile({
+    const ok = await onSaveProfile({
       ...active,
       proxyGroups: nextGroups,
       rules: nextRules,
       proxies: nextProxies,
       nodeSubscriptions: nextSubs,
     });
-    onNotify('已保存策略组');
+    if (ok) onNotify('已保存策略组');
+    return ok;
   };
 
   return (
@@ -441,13 +515,17 @@ export function GroupsTab({
       ) : (
         <div className="space-y-2.5">
           {groups.map((group, idx) => {
+            const isDynamic = hasDynamicGroupYaml(group.rawYaml);
             const preview =
-              `${group.proxies.length} 项` +
-              (group.proxies.length > 0
-                ? ` · ${group.proxies.slice(0, 6).join(' · ')}${
-                    group.proxies.length > 6 ? ' …' : ''
-                  }`
-                : '');
+              group.proxies.length === 0 && isDynamic
+                ? '动态节点'
+                : `${group.proxies.length} 项` +
+                  (group.proxies.length > 0
+                    ? ` · ${group.proxies.slice(0, 6).join(' · ')}${
+                        group.proxies.length > 6 ? ' …' : ''
+                      }`
+                    : '');
+            const relayRefs = relayRefCountByGroup.get(group.name) ?? 0;
 
             return (
               <div
@@ -477,6 +555,11 @@ export function GroupsTab({
                         未启用
                       </span>
                     )}
+                    {!group.enabled && relayRefs > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[10px] font-semibold shrink-0">
+                        {relayRefs} 个中转引用
+                      </span>
+                    )}
                   </div>
 
                   <div className="text-[12px] text-[#64748B] truncate">
@@ -486,16 +569,16 @@ export function GroupsTab({
 
                 {/* Right Controls */}
                 <div
-                  className="flex items-center gap-1.5 shrink-0"
+                  className="flex items-center gap-0.5 shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <button
                     type="button"
                     role="switch"
                     aria-checked={group.enabled}
-                    onClick={() => void handleToggleEnabled(group.id)}
+                    onClick={() => void handleToggleEnabled(group)}
                     title={group.enabled ? '停用策略组' : '启用策略组'}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors mr-1 ${
+                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors mr-1.5 ${
                       group.enabled ? 'bg-[#059669]' : 'bg-slate-300'
                     }`}
                   >
@@ -509,7 +592,17 @@ export function GroupsTab({
                   <button
                     type="button"
                     disabled={idx === 0}
-                    onClick={() => void handleMoveGroup(group.id, -1)}
+                    onClick={() => void handleMoveGroup(group.id, 'top')}
+                    title="置顶"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                  >
+                    <ArrowUpToLine className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => void handleMoveGroup(group.id, 'up')}
                     title="上移"
                     className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                   >
@@ -519,11 +612,21 @@ export function GroupsTab({
                   <button
                     type="button"
                     disabled={idx === groups.length - 1}
-                    onClick={() => void handleMoveGroup(group.id, 1)}
+                    onClick={() => void handleMoveGroup(group.id, 'down')}
                     title="下移"
                     className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                   >
                     <ArrowDown className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={idx === groups.length - 1}
+                    onClick={() => void handleMoveGroup(group.id, 'bottom')}
+                    title="置底"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                  >
+                    <ArrowDownToLine className="w-3.5 h-3.5" />
                   </button>
 
                   <button
@@ -547,10 +650,61 @@ export function GroupsTab({
           mode="groups"
           donorProfiles={donorProfiles}
           onClose={() => setShowMixinModal(false)}
-          onConfirm={async (donorId, groupNames, _ruleIds, populateNodes) => {
-            await onMixinGroups(donorId, groupNames, populateNodes);
-          }}
+          onConfirm={async (donorId, groupNames, _ruleIds, populateNodes) =>
+            onMixinGroups(donorId, groupNames, populateNodes)
+          }
         />
+      )}
+
+      {/* Disable Group Relay Warning Modal */}
+      {disablingGroup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setDisablingGroup(null);
+          }}
+        >
+          <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
+              <h3 className="text-[16px] font-semibold text-[#0F172A]">
+                停用策略组
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDisablingGroup(null)}
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-2 text-[13px] text-[#0F172A] leading-relaxed">
+              <div>确定停用策略组「{disablingGroup.name}」？</div>
+              <div className="px-3 py-2 rounded-xl bg-[#FEF3C7] text-[#D97706] text-[12px] font-medium">
+                仍有 {relayRefCountByGroup.get(disablingGroup.name) ?? 0} 个节点以此为中转，停用后将直连
+              </div>
+            </div>
+            <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDisablingGroup(null)}
+                className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = disablingGroup.id;
+                  setDisablingGroup(null);
+                  void commitToggleEnabled(id);
+                }}
+                className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-white bg-[#D97706] hover:bg-amber-700 transition-colors"
+              >
+                确认停用
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Delete Confirmation Modal (with 改为停用, 取消, 确认删除) */}
@@ -574,8 +728,15 @@ export function GroupsTab({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 text-[13px] text-[#0F172A] leading-relaxed">
-              确定永久删除策略组「{deletingGroup.name}」？若暂时不用，可改为停用。
+            <div className="p-5 space-y-2 text-[13px] text-[#0F172A] leading-relaxed">
+              <div>
+                确定永久删除策略组「{deletingGroup.name}」？若暂时不用，可改为停用。
+              </div>
+              {(relayRefCountByGroup.get(deletingGroup.name) ?? 0) > 0 && (
+                <div className="px-3 py-2 rounded-xl bg-[#FEF3C7] text-[#D97706] text-[12px] font-medium">
+                  仍有 {relayRefCountByGroup.get(deletingGroup.name)} 个节点以此为中转，停用后将直连
+                </div>
+              )}
             </div>
             <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex flex-wrap items-center justify-end gap-2">
               {deletingGroup.enabled && (
@@ -584,7 +745,7 @@ export function GroupsTab({
                   onClick={() => {
                     const id = deletingGroup.id;
                     setDeletingGroup(null);
-                    void handleToggleEnabled(id);
+                    void commitToggleEnabled(id);
                   }}
                   className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#0284C7] hover:bg-[#E0F2FE]/60 transition-colors"
                 >
@@ -626,10 +787,9 @@ export function GroupsTab({
           relayedNodeNames={relayedNodeNames}
           onClose={() => setEditingGroup(null)}
           onSave={async (patch) => {
-            const target = editingGroup;
-            const creating = isNewGroup;
-            setEditingGroup(null);
-            await handleSaveGroup(target, creating, patch);
+            const ok = await handleSaveGroup(editingGroup, isNewGroup, patch);
+            if (ok) setEditingGroup(null);
+            return ok;
           }}
         />
       )}
@@ -658,7 +818,7 @@ function GroupEditModal({
     members: string[];
     url: string | null;
     interval: number | null;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
 }) {
   const [name, setName] = useState(initial.name);
   const [type, setType] = useState(initial.type || 'select');
@@ -670,6 +830,12 @@ function GroupEditModal({
   );
   const [emojiCatIdx, setEmojiCatIdx] = useState(0);
   const [candidateSearch, setCandidateSearch] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const hasDynamic = useMemo(
+    () => hasDynamicGroupYaml(initial.rawYaml || ''),
+    [initial.rawYaml],
+  );
 
   const memberCandidates = useMemo(
     () =>
@@ -696,9 +862,63 @@ function GroupEditModal({
 
   const isProbe = PROBE_TYPES.has(type);
 
-  const moveMember = (idx: number, delta: -1 | 1) => {
-    const targetIdx = idx + delta;
-    if (idx < 0 || targetIdx < 0 || targetIdx >= selectedMembers.length) return;
+  const triggerSave = async () => {
+    if (!name.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onSave({
+        name: name.trim(),
+        type,
+        members:
+          selectedMembers.length > 0
+            ? selectedMembers
+            : hasDynamic
+              ? []
+              : ['DIRECT'],
+        url: isProbe ? testUrl : null,
+        interval: isProbe ? Number(intervalText) || 300 : null,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void triggerSave();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const moveMember = (
+    idx: number,
+    mode: 'up' | 'down' | 'top' | 'bottom',
+  ) => {
+    const targetIdx =
+      mode === 'top'
+        ? 0
+        : mode === 'bottom'
+          ? selectedMembers.length - 1
+          : mode === 'up'
+            ? idx - 1
+            : idx + 1;
+    if (
+      idx < 0 ||
+      targetIdx < 0 ||
+      targetIdx >= selectedMembers.length ||
+      targetIdx === idx
+    ) {
+      return;
+    }
     const next = [...selectedMembers];
     const [item] = next.splice(idx, 1);
     next.splice(targetIdx, 0, item);
@@ -717,7 +937,7 @@ function GroupEditModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
       <div className="w-full max-w-2xl bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[88vh] overflow-hidden">
@@ -790,12 +1010,12 @@ function GroupEditModal({
             />
           </div>
 
-          {/* 4 Group Type Pills */}
+          {/* Group Type Pills */}
           <div className="space-y-1.5">
             <div className="text-[12px] font-medium text-[#64748B]">
               策略组类型
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
               {GROUP_TYPES.map((gt) => {
                 const sel = type === gt.key;
                 return (
@@ -877,7 +1097,17 @@ function GroupEditModal({
                         <button
                           type="button"
                           disabled={idx === 0}
-                          onClick={() => moveMember(idx, -1)}
+                          onClick={() => moveMember(idx, 'top')}
+                          title="置顶"
+                          className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-30"
+                        >
+                          <ArrowUpToLine className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveMember(idx, 'up')}
+                          title="上移"
                           className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-30"
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
@@ -885,10 +1115,20 @@ function GroupEditModal({
                         <button
                           type="button"
                           disabled={idx === selectedMembers.length - 1}
-                          onClick={() => moveMember(idx, 1)}
+                          onClick={() => moveMember(idx, 'down')}
+                          title="下移"
                           className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-30"
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === selectedMembers.length - 1}
+                          onClick={() => moveMember(idx, 'bottom')}
+                          title="置底"
+                          className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-30"
+                        >
+                          <ArrowDownToLine className="w-3 h-3" />
                         </button>
                         <button
                           type="button"
@@ -897,6 +1137,7 @@ function GroupEditModal({
                               prev.filter((m) => m !== member),
                             )
                           }
+                          title="移除"
                           className="w-6 h-6 rounded flex items-center justify-center text-[#DC2626] hover:bg-[#FEE2E2]/60"
                         >
                           <X className="w-3.5 h-3.5" />
@@ -913,21 +1154,32 @@ function GroupEditModal({
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] font-medium text-[#64748B]">
-                点击勾选成员（⛓ 已中转）
+                点击勾选成员（⛓ 已中转{hasDynamic ? ' · 动态策略组' : ''}）
               </span>
-              {allNodeNames.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSelectedMembers((prev) =>
-                      Array.from(new Set([...prev, ...allNodeNames])),
-                    )
-                  }
-                  className="text-[12px] font-medium text-[#0284C7] hover:underline"
-                >
-                  全选所有节点
-                </button>
-              )}
+              <div className="flex items-center gap-2.5 text-[12px]">
+                {filteredCandidates.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedMembers((prev) =>
+                        Array.from(new Set([...prev, ...filteredCandidates])),
+                      )
+                    }
+                    className="font-medium text-[#0284C7] hover:underline"
+                  >
+                    全选
+                  </button>
+                )}
+                {selectedMembers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMembers([])}
+                    className="text-[#64748B] hover:text-[#DC2626]"
+                  >
+                    清空
+                  </button>
+                )}
+              </div>
             </div>
 
             {memberCandidates.length > 8 && (
@@ -980,20 +1232,11 @@ function GroupEditModal({
           </button>
           <button
             type="button"
-            disabled={!name.trim()}
-            onClick={() =>
-              void onSave({
-                name: name.trim(),
-                type,
-                members:
-                  selectedMembers.length > 0 ? selectedMembers : ['DIRECT'],
-                url: isProbe ? testUrl : null,
-                interval: isProbe ? Number(intervalText) || 300 : null,
-              })
-            }
+            disabled={!name.trim() || saving}
+            onClick={() => void triggerSave()}
             className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
           >
-            保存策略组
+            {saving ? '保存中...' : '保存策略组'}
           </button>
         </div>
       </div>

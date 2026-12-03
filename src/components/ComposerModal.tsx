@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpDown, Check, Loader2, Search, X } from 'lucide-react';
 import {
   formatClashRule,
+  formatSubscriptionUserinfo,
   type DonorSelectionInput,
   type GlobalPoolNode,
   type LatencyState,
@@ -22,7 +23,7 @@ export interface ComposerModalProps {
     donors: DonorSelectionInput[];
     selectedPoolKeys: string[];
     autoPopulateGroups: string[];
-  }) => Promise<void>;
+  }) => Promise<boolean>;
 }
 
 function latencyColorClass(ms: number): string {
@@ -187,6 +188,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
     return list;
   }, [baseProfile, includeBaseGroups, donorGroupMap, allProfiles, baseProfileId]);
 
+  const hasEditedAutoGroupsRef = useRef(false);
   const [autoPopulateGroups, setAutoPopulateGroups] = useState<Set<string>>(
     () => new Set(resultingGroupNames.slice(0, 2)),
   );
@@ -194,18 +196,20 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
   useEffect(() => {
     setAutoPopulateGroups((prev) => {
       const valid = Array.from(prev).filter((g) => resultingGroupNames.includes(g));
-      if (valid.length > 0) return new Set(valid);
+      if (hasEditedAutoGroupsRef.current || valid.length > 0) {
+        return new Set(valid);
+      }
       return new Set(resultingGroupNames.slice(0, 2));
     });
   }, [resultingGroupNames]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !submitting) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, submitting]);
 
   const rulesByTarget = useMemo(() => {
     if (!activeDonor) return [] as Array<[string, SplitProfile['rules']]>;
@@ -270,6 +274,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
   };
 
   const toggleAutoGroup = (groupName: string) => {
+    hasEditedAutoGroupsRef.current = true;
     setAutoPopulateGroups((prev) => {
       const next = new Set(prev);
       if (next.has(groupName)) next.delete(groupName);
@@ -293,7 +298,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
           (d) => d.selectedGroupNames.length > 0 || d.selectedRuleIds.length > 0,
         );
 
-      await onCompose({
+      const ok = await onCompose({
         name: profileName.trim() || `${baseProfile.meta.name} · 定制`,
         baseProfileId,
         includeBaseGroups,
@@ -302,7 +307,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
         selectedPoolKeys: Array.from(selectedPoolKeys),
         autoPopulateGroups: Array.from(autoPopulateGroups),
       });
-      onClose();
+      if (ok) onClose();
     } finally {
       setSubmitting(false);
     }
@@ -312,7 +317,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !submitting) onClose();
       }}
     >
       <div className="w-full max-w-2xl bg-[#FFFFFF] border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col overflow-hidden">
@@ -386,6 +391,9 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                 <div className="space-y-2">
                   {allProfiles.map((prof) => {
                     const selected = prof.meta.id === baseProfileId;
+                    const quota = formatSubscriptionUserinfo(
+                      prof.meta.subscriptionUserinfo,
+                    );
                     return (
                       <button
                         key={prof.meta.id}
@@ -405,8 +413,20 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                           >
                             {prof.meta.name}
                           </div>
-                          <div className="text-[11.5px] font-mono text-[#64748B] mt-0.5">
-                            {prof.proxyGroups.length} 策略组 · {prof.rules.length} 规则 · {prof.proxies.length} 节点
+                          <div className="text-[11.5px] font-mono text-[#64748B] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span>
+                              {prof.proxyGroups.length} 策略组 · {prof.rules.length} 规则 ·{' '}
+                              {prof.proxies.length} 节点
+                            </span>
+                            {quota && (
+                              <span
+                                className={
+                                  quota.expired ? 'text-[#DC2626]' : 'text-[#64748B]'
+                                }
+                              >
+                                · {quota.text}
+                              </span>
+                            )}
                           </div>
                         </div>
                         {selected && (

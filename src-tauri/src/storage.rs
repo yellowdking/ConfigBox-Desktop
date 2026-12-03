@@ -421,6 +421,23 @@ impl StorageManager {
     }
 
     pub fn save_profile(&self, profile: &SplitProfile) -> Result<SplitProfile, String> {
+        self.save_profile_diff(None, profile)
+    }
+
+    pub fn save_profile_diff(
+        &self,
+        prev: Option<&SplitProfile>,
+        profile: &SplitProfile,
+    ) -> Result<SplitProfile, String> {
+        self.save_profile_diff_with_report(prev, profile)
+            .map(|(saved, _)| saved)
+    }
+
+    pub fn save_profile_diff_with_report(
+        &self,
+        prev: Option<&SplitProfile>,
+        profile: &SplitProfile,
+    ) -> Result<(SplitProfile, Vec<&'static str>), String> {
         let mut updated = profile.clone();
         updated.proxies = engine::deduplicate_nodes(&updated.proxies);
         updated.proxy_groups = engine::normalize_proxy_groups(&updated.proxy_groups);
@@ -444,108 +461,214 @@ impl StorageManager {
         updated.meta.subscription_count = updated.node_subscriptions.len();
 
         let dir = self.resolve_profile_dir(&updated.meta.id)?;
+        let dir_initialized = dir.join("meta.json").is_file();
         fs::create_dir_all(&dir).map_err(|e| format!("创建配置目录失败: {e}"))?;
 
-        let meta_json = serde_json::to_string_pretty(&updated.meta)
-            .map_err(|e| format!("序列化 meta.json 失败: {e}"))?;
-        write_text_atomic(&dir.join("meta.json"), &meta_json)?;
-        write_text_atomic(&dir.join("base.yaml"), &updated.base_config_yaml)?;
+        let baseline = prev.filter(|p| dir_initialized && p.meta.id == updated.meta.id);
+        let mut written_files: Vec<&'static str> = Vec::new();
 
-        let sub_nodes: Vec<&ProxyNode> = updated
-            .proxies
-            .iter()
-            .filter(|n| n.source == NodeSource::Subscription)
-            .collect();
-        let custom_nodes: Vec<&ProxyNode> = updated
-            .proxies
-            .iter()
-            .filter(|n| n.source == NodeSource::Custom)
-            .collect();
+        let base_dirty = baseline.is_none_or(|p| {
+            !dir.join("base.yaml").is_file() || p.base_config_yaml != updated.base_config_yaml
+        });
+        if base_dirty {
+            write_text_atomic(&dir.join("base.yaml"), &updated.base_config_yaml)?;
+            written_files.push("base.yaml");
+        }
 
-        write_proxy_list_file(&dir.join("proxies.yaml"), &sub_nodes)?;
-        write_proxy_list_file(&dir.join("custom_proxies.yaml"), &custom_nodes)?;
+        let sub_proxies_dirty = baseline.is_none_or(|p| {
+            !dir.join("proxies.yaml").is_file()
+                || !dir.join("node_order.json").is_file()
+                || !proxies_content_eq(&p.proxies, &updated.proxies, NodeSource::Subscription)
+        });
+        if sub_proxies_dirty {
+            let sub_nodes: Vec<&ProxyNode> = updated
+                .proxies
+                .iter()
+                .filter(|n| n.source == NodeSource::Subscription)
+                .collect();
+            write_proxy_list_file(&dir.join("proxies.yaml"), &sub_nodes)?;
+            written_files.push("proxies.yaml");
+        }
 
-        let order_names: Vec<&str> = updated.proxies.iter().map(|n| n.name.as_str()).collect();
-        let order_json = serde_json::to_string_pretty(&order_names)
-            .map_err(|e| format!("序列化 node_order.json 失败: {e}"))?;
-        write_text_atomic(&dir.join("node_order.json"), &order_json)?;
+        let custom_proxies_dirty = baseline.is_none_or(|p| {
+            !dir.join("custom_proxies.yaml").is_file()
+                || !dir.join("node_order.json").is_file()
+                || !proxies_content_eq(&p.proxies, &updated.proxies, NodeSource::Custom)
+        });
+        if custom_proxies_dirty {
+            let custom_nodes: Vec<&ProxyNode> = updated
+                .proxies
+                .iter()
+                .filter(|n| n.source == NodeSource::Custom)
+                .collect();
+            write_proxy_list_file(&dir.join("custom_proxies.yaml"), &custom_nodes)?;
+            written_files.push("custom_proxies.yaml");
+        }
 
-        let subs_json = serde_json::to_string_pretty(&updated.node_subscriptions)
-            .map_err(|e| format!("序列化 node_subscriptions.json 失败: {e}"))?;
-        write_text_atomic(&dir.join("node_subscriptions.json"), &subs_json)?;
+        let order_dirty = baseline.is_none_or(|p| {
+            !dir.join("node_order.json").is_file()
+                || !p
+                    .proxies
+                    .iter()
+                    .map(|n| n.name.as_str())
+                    .eq(updated.proxies.iter().map(|n| n.name.as_str()))
+        });
+        if order_dirty {
+            let order_names: Vec<&str> = updated.proxies.iter().map(|n| n.name.as_str()).collect();
+            let order_json = serde_json::to_string_pretty(&order_names)
+                .map_err(|e| format!("序列化 node_order.json 失败: {e}"))?;
+            write_text_atomic(&dir.join("node_order.json"), &order_json)?;
+            written_files.push("node_order.json");
+        }
 
-        let mut sub_map: IndexMap<&str, &str> = IndexMap::new();
-        for node in &updated.proxies {
-            if let Some(sub_id) = node.subscription_id.as_deref() {
-                if !sub_id.trim().is_empty() {
-                    sub_map.insert(node.name.as_str(), sub_id);
+        let subs_dirty = baseline.is_none_or(|p| {
+            !dir.join("node_subscriptions.json").is_file()
+                || p.node_subscriptions != updated.node_subscriptions
+        });
+        if subs_dirty {
+            let subs_json = serde_json::to_string_pretty(&updated.node_subscriptions)
+                .map_err(|e| format!("序列化 node_subscriptions.json 失败: {e}"))?;
+            write_text_atomic(&dir.join("node_subscriptions.json"), &subs_json)?;
+            written_files.push("node_subscriptions.json");
+        }
+
+        let sub_map_dirty = baseline.is_none_or(|p| {
+            !dir.join("node_sub_map.json").is_file()
+                || collect_sub_map_entries(&p.proxies) != collect_sub_map_entries(&updated.proxies)
+        });
+        if sub_map_dirty {
+            let mut sub_map: IndexMap<&str, &str> = IndexMap::new();
+            for node in &updated.proxies {
+                if let Some(sub_id) = node.subscription_id.as_deref() {
+                    if !sub_id.trim().is_empty() {
+                        sub_map.insert(node.name.as_str(), sub_id);
+                    }
                 }
             }
+            let sub_map_json = serde_json::to_string_pretty(&sub_map)
+                .map_err(|e| format!("序列化 node_sub_map.json 失败: {e}"))?;
+            write_text_atomic(&dir.join("node_sub_map.json"), &sub_map_json)?;
+            written_files.push("node_sub_map.json");
         }
-        let sub_map_json = serde_json::to_string_pretty(&sub_map)
-            .map_err(|e| format!("序列化 node_sub_map.json 失败: {e}"))?;
-        write_text_atomic(&dir.join("node_sub_map.json"), &sub_map_json)?;
 
-        let mut origin_map: IndexMap<&str, NodeOriginRef> = IndexMap::new();
-        for node in &updated.proxies {
-            if let (Some(pid), Some(pname)) = (
-                node.origin_profile_id.as_deref(),
-                node.origin_profile_name.as_deref(),
-            ) {
-                if !pid.trim().is_empty() && !pname.trim().is_empty() {
-                    origin_map.insert(
-                        node.name.as_str(),
-                        NodeOriginRef {
-                            profile_id: pid.to_string(),
-                            profile_name: pname.to_string(),
-                        },
-                    );
+        let origins_dirty = baseline.is_none_or(|p| {
+            !dir.join("node_origins.json").is_file()
+                || collect_origin_entries(&p.proxies) != collect_origin_entries(&updated.proxies)
+        });
+        if origins_dirty {
+            let mut origin_map: IndexMap<&str, NodeOriginRef> = IndexMap::new();
+            for node in &updated.proxies {
+                if let (Some(pid), Some(pname)) = (
+                    node.origin_profile_id.as_deref(),
+                    node.origin_profile_name.as_deref(),
+                ) {
+                    if !pid.trim().is_empty() && !pname.trim().is_empty() {
+                        origin_map.insert(
+                            node.name.as_str(),
+                            NodeOriginRef {
+                                profile_id: pid.to_string(),
+                                profile_name: pname.to_string(),
+                            },
+                        );
+                    }
                 }
             }
+            let origin_json = serde_json::to_string_pretty(&origin_map)
+                .map_err(|e| format!("序列化 node_origins.json 失败: {e}"))?;
+            write_text_atomic(&dir.join("node_origins.json"), &origin_json)?;
+            written_files.push("node_origins.json");
         }
-        let origin_json = serde_json::to_string_pretty(&origin_map)
-            .map_err(|e| format!("序列化 node_origins.json 失败: {e}"))?;
-        write_text_atomic(&dir.join("node_origins.json"), &origin_json)?;
 
-        let mut original_domains_map: IndexMap<&str, &str> = IndexMap::new();
-        for node in &updated.proxies {
-            if engine::is_ip_address(&node.server) {
-                if let Some(dom) = node
-                    .original_domain
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|d| !d.is_empty() && !engine::is_ip_address(d))
-                {
-                    original_domains_map.insert(node.name.as_str(), dom);
+        let original_domains_dirty = baseline.is_none_or(|p| {
+            !dir.join("node_original_domains.json").is_file()
+                || collect_original_domain_entries(&p.proxies)
+                    != collect_original_domain_entries(&updated.proxies)
+        });
+        if original_domains_dirty {
+            let mut original_domains_map: IndexMap<&str, &str> = IndexMap::new();
+            for node in &updated.proxies {
+                if engine::is_ip_address(&node.server) {
+                    if let Some(dom) = node
+                        .original_domain
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|d| !d.is_empty() && !engine::is_ip_address(d))
+                    {
+                        original_domains_map.insert(node.name.as_str(), dom);
+                    }
                 }
             }
+            let original_domains_json = serde_json::to_string_pretty(&original_domains_map)
+                .map_err(|e| format!("序列化 node_original_domains.json 失败: {e}"))?;
+            write_text_atomic(
+                &dir.join("node_original_domains.json"),
+                &original_domains_json,
+            )?;
+            written_files.push("node_original_domains.json");
         }
-        let original_domains_json = serde_json::to_string_pretty(&original_domains_map)
-            .map_err(|e| format!("序列化 node_original_domains.json 失败: {e}"))?;
-        write_text_atomic(
-            &dir.join("node_original_domains.json"),
-            &original_domains_json,
-        )?;
 
-        write_group_list_file(&dir.join("groups.yaml"), &updated.proxy_groups)?;
+        let groups_yaml_dirty = baseline.is_none_or(|p| {
+            !dir.join("groups.yaml").is_file()
+                || !groups_yaml_content_eq(&p.proxy_groups, &updated.proxy_groups)
+        });
+        if groups_yaml_dirty {
+            write_group_list_file(&dir.join("groups.yaml"), &updated.proxy_groups)?;
+            written_files.push("groups.yaml");
+        }
 
-        let disabled_names: Vec<&str> = updated
-            .proxy_groups
-            .iter()
-            .filter(|g| !g.enabled)
-            .map(|g| g.name.as_str())
-            .collect();
-        let disabled_json = serde_json::to_string_pretty(&disabled_names)
-            .map_err(|e| format!("序列化 disabled_groups.json 失败: {e}"))?;
-        write_text_atomic(&dir.join("disabled_groups.json"), &disabled_json)?;
+        let disabled_groups_dirty = baseline.is_none_or(|p| {
+            !dir.join("disabled_groups.json").is_file()
+                || !p
+                    .proxy_groups
+                    .iter()
+                    .filter(|g| !g.enabled)
+                    .map(|g| g.name.as_str())
+                    .eq(updated
+                        .proxy_groups
+                        .iter()
+                        .filter(|g| !g.enabled)
+                        .map(|g| g.name.as_str()))
+        });
+        if disabled_groups_dirty {
+            let disabled_names: Vec<&str> = updated
+                .proxy_groups
+                .iter()
+                .filter(|g| !g.enabled)
+                .map(|g| g.name.as_str())
+                .collect();
+            let disabled_json = serde_json::to_string_pretty(&disabled_names)
+                .map_err(|e| format!("序列化 disabled_groups.json 失败: {e}"))?;
+            write_text_atomic(&dir.join("disabled_groups.json"), &disabled_json)?;
+            written_files.push("disabled_groups.json");
+        }
 
-        let rules_json = serde_json::to_string_pretty(&updated.rules)
-            .map_err(|e| format!("序列化 rules.json 失败: {e}"))?;
-        write_text_atomic(&dir.join("rules.json"), &rules_json)?;
+        let rules_dirty = baseline
+            .is_none_or(|p| !dir.join("rules.json").is_file() || p.rules != updated.rules);
+        if rules_dirty {
+            let rules_json = serde_json::to_string_pretty(&updated.rules)
+                .map_err(|e| format!("序列化 rules.json 失败: {e}"))?;
+            write_text_atomic(&dir.join("rules.json"), &rules_json)?;
+            written_files.push("rules.json");
+        }
 
-        write_text_atomic(&dir.join("rule_providers.yaml"), &updated.rule_providers_yaml)?;
+        let rule_providers_dirty = baseline.is_none_or(|p| {
+            !dir.join("rule_providers.yaml").is_file()
+                || p.rule_providers_yaml != updated.rule_providers_yaml
+        });
+        if rule_providers_dirty {
+            write_text_atomic(&dir.join("rule_providers.yaml"), &updated.rule_providers_yaml)?;
+            written_files.push("rule_providers.yaml");
+        }
 
-        Ok(updated)
+        let meta_dirty = baseline.is_none_or(|p| !written_files.is_empty() || p.meta != updated.meta);
+        if meta_dirty {
+            let meta_json = serde_json::to_string_pretty(&updated.meta)
+                .map_err(|e| format!("序列化 meta.json 失败: {e}"))?;
+            write_text_atomic(&dir.join("meta.json"), &meta_json)?;
+            written_files.push("meta.json");
+        }
+
+        Ok((updated, written_files))
     }
 
     pub fn delete_profile(&self, profile_id: &str) -> Result<(), String> {
@@ -555,6 +678,111 @@ impl StorageManager {
         }
         Ok(())
     }
+}
+
+fn proxies_content_eq(a: &[ProxyNode], b: &[ProxyNode], source: NodeSource) -> bool {
+    let mut sig_a: Vec<(&str, &str, &str, u16, bool, Option<&str>, &str)> = a
+        .iter()
+        .filter(|n| n.source == source)
+        .map(|n| {
+            (
+                n.name.as_str(),
+                n.proxy_type.as_str(),
+                n.server.as_str(),
+                n.port,
+                n.udp,
+                n.dialer_proxy.as_deref(),
+                n.raw_yaml.as_str(),
+            )
+        })
+        .collect();
+    let mut sig_b: Vec<(&str, &str, &str, u16, bool, Option<&str>, &str)> = b
+        .iter()
+        .filter(|n| n.source == source)
+        .map(|n| {
+            (
+                n.name.as_str(),
+                n.proxy_type.as_str(),
+                n.server.as_str(),
+                n.port,
+                n.udp,
+                n.dialer_proxy.as_deref(),
+                n.raw_yaml.as_str(),
+            )
+        })
+        .collect();
+    if sig_a.len() != sig_b.len() {
+        return false;
+    }
+    sig_a.sort_unstable_by_key(|t| t.0);
+    sig_b.sort_unstable_by_key(|t| t.0);
+    sig_a == sig_b
+}
+
+fn collect_sub_map_entries(proxies: &[ProxyNode]) -> Vec<(&str, &str)> {
+    let mut out: Vec<(&str, &str)> = proxies
+        .iter()
+        .filter_map(|n| {
+            let sid = n.subscription_id.as_deref()?.trim();
+            if sid.is_empty() {
+                None
+            } else {
+                Some((n.name.as_str(), sid))
+            }
+        })
+        .collect();
+    out.sort_unstable_by_key(|t| t.0);
+    out
+}
+
+fn collect_origin_entries(proxies: &[ProxyNode]) -> Vec<(&str, &str, &str)> {
+    let mut out: Vec<(&str, &str, &str)> = proxies
+        .iter()
+        .filter_map(|n| {
+            let pid = n.origin_profile_id.as_deref()?.trim();
+            let pname = n.origin_profile_name.as_deref()?.trim();
+            if pid.is_empty() || pname.is_empty() {
+                None
+            } else {
+                Some((n.name.as_str(), pid, pname))
+            }
+        })
+        .collect();
+    out.sort_unstable_by_key(|t| t.0);
+    out
+}
+
+fn collect_original_domain_entries(proxies: &[ProxyNode]) -> Vec<(&str, &str)> {
+    let mut out: Vec<(&str, &str)> = proxies
+        .iter()
+        .filter_map(|n| {
+            if !engine::is_ip_address(&n.server) {
+                return None;
+            }
+            let dom = n
+                .original_domain
+                .as_deref()
+                .map(str::trim)
+                .filter(|d| !d.is_empty() && !engine::is_ip_address(d))?;
+            Some((n.name.as_str(), dom))
+        })
+        .collect();
+    out.sort_unstable_by_key(|t| t.0);
+    out
+}
+
+fn groups_yaml_content_eq(a: &[ProxyGroupEntry], b: &[ProxyGroupEntry]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b.iter()).all(|(ga, gb)| {
+        ga.name == gb.name
+            && ga.group_type == gb.group_type
+            && ga.proxies == gb.proxies
+            && ga.url == gb.url
+            && ga.interval == gb.interval
+            && ga.raw_yaml == gb.raw_yaml
+    })
 }
 
 fn write_proxy_list_file(path: &Path, nodes: &[&ProxyNode]) -> Result<(), String> {
@@ -970,6 +1198,78 @@ rules:
             reloaded.proxies[1].original_domain.as_deref(),
             Some("custom.example.com")
         );
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_save_profile_diff_writes_only_dirty_sections_and_roundtrips() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "configbox_diff_save_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let mgr = StorageManager::with_root(tmp_dir.clone(), true);
+
+        let raw_clash = r#"mixed-port: 7890
+proxies:
+  - name: "Node-A"
+    type: trojan
+    server: a.example.com
+    port: 443
+    password: p1
+  - name: "Node-B"
+    type: trojan
+    server: b.example.com
+    port: 443
+    password: p2
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies:
+      - "Node-A"
+      - "Node-B"
+      - DIRECT
+  - name: "🤖 AI"
+    type: select
+    proxies:
+      - "Node-B"
+rules:
+  - DOMAIN-SUFFIX,openai.com,🤖 AI
+  - MATCH,🚀 节点选择
+"#;
+        let initial = engine::split_config(raw_clash, "增量保存测试", "").unwrap();
+        let (saved0, files0) = mgr.save_profile_diff_with_report(None, &initial).unwrap();
+        assert_eq!(files0.len(), 13);
+
+        // 1. Toggle rule enabled -> writes ONLY rules.json + meta.json
+        let mut next1 = saved0.clone();
+        next1.rules[0].enabled = false;
+        let (saved1, files1) = mgr.save_profile_diff_with_report(Some(&saved0), &next1).unwrap();
+        assert_eq!(files1, vec!["rules.json", "meta.json"]);
+        assert!(!mgr.load_profile(&saved1.meta.id).unwrap().rules[0].enabled);
+
+        // 2. Toggle group enabled -> writes ONLY disabled_groups.json + meta.json
+        let mut next2 = saved1.clone();
+        next2.proxy_groups[1].enabled = false;
+        let (saved2, files2) = mgr.save_profile_diff_with_report(Some(&saved1), &next2).unwrap();
+        assert_eq!(files2, vec!["disabled_groups.json", "meta.json"]);
+        assert!(!mgr.load_profile(&saved2.meta.id).unwrap().proxy_groups[1].enabled);
+
+        // 3. Edit base_config_yaml -> writes ONLY base.yaml + meta.json
+        let mut next3 = saved2.clone();
+        next3.base_config_yaml = "mixed-port: 7891\nallow-lan: true\n".to_string();
+        let (saved3, files3) = mgr.save_profile_diff_with_report(Some(&saved2), &next3).unwrap();
+        assert_eq!(files3, vec!["base.yaml", "meta.json"]);
+        assert!(mgr.load_profile(&saved3.meta.id).unwrap().base_config_yaml.contains("7891"));
+
+        // 4. Reorder nodes -> writes ONLY node_order.json + meta.json
+        let mut next4 = saved3.clone();
+        next4.proxies.swap(0, 1);
+        let (saved4, files4) = mgr.save_profile_diff_with_report(Some(&saved3), &next4).unwrap();
+        assert_eq!(files4, vec!["node_order.json", "meta.json"]);
+        let reloaded4 = mgr.load_profile(&saved4.meta.id).unwrap();
+        assert_eq!(reloaded4.proxies[0].name, "Node-B");
+        assert_eq!(reloaded4.proxies[1].name, "Node-A");
 
         let _ = fs::remove_dir_all(&tmp_dir);
     }

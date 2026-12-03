@@ -18,7 +18,7 @@ use crate::yaml_codec::{
 
 const SPLIT_KEYS: &[&str] = &["proxies", "proxy-groups", "rules", "rule-providers"];
 const BUILTIN_POLICIES: &[&str] = &["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"];
-const PROBE_GROUP_TYPES: &[&str] = &["url-test", "fallback", "load-balance"];
+const PROBE_GROUP_TYPES: &[&str] = &["url-test", "fallback", "load-balance", "smart"];
 
 const STRICT_TOP_LEVEL_PROXY_KEYS: &[&str] = &[
     "name",
@@ -46,6 +46,10 @@ const STRICT_TOP_LEVEL_PROXY_KEYS: &[&str] = &[
     "grpc-opts",
     "h2-opts",
     "http-opts",
+    "xhttp-opts",
+    "splithttp-opts",
+    "brutal-opts",
+    "obfs-opts",
     "reality-opts",
     "smux",
     "ech-opts",
@@ -1374,7 +1378,7 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
         let network_lower = val_to_string(map.get("network"))
             .map(|s| s.trim().to_ascii_lowercase())
             .unwrap_or_default();
-        if network_lower == "ws" {
+        if network_lower == "ws" || network_lower == "httpupgrade" {
             let mut ws_opts = map
                 .get("ws-opts")
                 .and_then(|v| v.as_mapping().cloned())
@@ -1411,6 +1415,72 @@ pub fn replace_node_server_with_ip(node: &ProxyNode, resolved_ip: &str) -> Proxy
                 );
                 map.insert("h2-opts".into(), Value::Mapping(h2_opts));
             }
+        } else if network_lower == "http" {
+            let mut http_opts = map
+                .get("http-opts")
+                .and_then(|v| v.as_mapping().cloned())
+                .unwrap_or_default();
+            let mut headers = http_opts
+                .get(&str_key("headers"))
+                .and_then(|v| v.as_mapping().cloned())
+                .unwrap_or_default();
+            let has_host = headers.iter().any(|(k, v)| {
+                val_to_string(Some(k)).is_some_and(|ks| ks.eq_ignore_ascii_case("host"))
+                    && match v {
+                        Value::Sequence(seq) => seq.iter().any(|item| {
+                            val_to_string(Some(item)).is_some_and(|s| !s.trim().is_empty())
+                        }),
+                        other => val_to_string(Some(other)).is_some_and(|s| !s.trim().is_empty()),
+                    }
+            });
+            if !has_host {
+                headers.insert(
+                    str_key("Host"),
+                    Value::Sequence(vec![Value::String(domain_for_sni.to_string())]),
+                );
+                http_opts.insert(str_key("headers"), Value::Mapping(headers));
+                map.insert("http-opts".into(), Value::Mapping(http_opts));
+            }
+        } else if network_lower == "xhttp" || network_lower == "splithttp" {
+            let opts_key = if network_lower == "splithttp"
+                && map.contains_key("splithttp-opts")
+                && !map.contains_key("xhttp-opts")
+            {
+                "splithttp-opts"
+            } else {
+                "xhttp-opts"
+            };
+            let mut xhttp_opts = map
+                .get(opts_key)
+                .and_then(|v| v.as_mapping().cloned())
+                .unwrap_or_default();
+            let has_host = val_to_string(xhttp_opts.get(&str_key("host")))
+                .is_some_and(|s| !s.trim().is_empty());
+            if !has_host {
+                xhttp_opts.insert(str_key("host"), Value::String(domain_for_sni.to_string()));
+                map.insert(opts_key.into(), Value::Mapping(xhttp_opts));
+            }
+        }
+
+        if type_lower == "wireguard" {
+            if let Some(Value::Sequence(peers)) = map.get_mut("peers") {
+                for peer in peers.iter_mut() {
+                    if let Some(peer_map) = peer.as_mapping_mut() {
+                        let peer_srv = val_to_string(peer_map.get(&str_key("server")))
+                            .map(|s| s.trim().to_string())
+                            .unwrap_or_default();
+                        if peer_srv.is_empty()
+                            || peer_srv == old_server
+                            || peer_srv == domain_for_sni
+                        {
+                            peer_map.insert(
+                                str_key("server"),
+                                Value::String(clean_ip.to_string()),
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1435,7 +1505,22 @@ pub fn restore_node_domain(node: &ProxyNode) -> Option<ProxyNode> {
             Value::String(node.proxy_type.trim().to_string()),
         );
     }
+    let old_server = node.server.trim().to_string();
     map.insert("server".into(), Value::String(orig.clone()));
+    if node.proxy_type.eq_ignore_ascii_case("wireguard") {
+        if let Some(Value::Sequence(peers)) = map.get_mut("peers") {
+            for peer in peers.iter_mut() {
+                if let Some(peer_map) = peer.as_mapping_mut() {
+                    let peer_srv = val_to_string(peer_map.get(&str_key("server")))
+                        .map(|s| s.trim().to_string())
+                        .unwrap_or_default();
+                    if peer_srv == old_server {
+                        peer_map.insert(str_key("server"), Value::String(orig.clone()));
+                    }
+                }
+            }
+        }
+    }
     if !map.contains_key("port") {
         map.insert("port".into(), Value::Number(node.port.into()));
     }
@@ -1625,6 +1710,7 @@ pub fn compose_custom_profile(
 
     let mut merged_groups: Vec<ProxyGroupEntry> = Vec::new();
     let mut existing_group_names: HashSet<String> = HashSet::new();
+    let mut donor_imported_groups: Vec<(usize, Vec<ProxyGroupEntry>)> = Vec::new();
 
     if inc_base_groups {
         for g in &base.proxy_groups {
@@ -1635,15 +1721,20 @@ pub fn compose_custom_profile(
             }
         }
     }
-    for donor in donors {
+    for (donor_idx, donor) in donors.iter().enumerate() {
+        let mut imported_for_this = Vec::new();
         for g in &donor.donor_profile.proxy_groups {
             if donor.selected_group_names.contains(&g.name)
                 && existing_group_names.insert(g.name.clone())
             {
                 let mut copy_g = g.clone();
                 copy_g.id = deterministic_group_id(&copy_g.name);
+                imported_for_this.push(copy_g.clone());
                 merged_groups.push(copy_g);
             }
+        }
+        if !imported_for_this.is_empty() {
+            donor_imported_groups.push((donor_idx, imported_for_this));
         }
     }
 
@@ -1768,6 +1859,27 @@ pub fn compose_custom_profile(
         dump_map(&providers_map)
     };
 
+    let mut base_config_yaml = base.base_config_yaml.clone();
+    if !donor_imported_groups.is_empty() {
+        let mut base_map = parse_map(&base.base_config_yaml).unwrap_or_default();
+        let mut proxy_providers_map = base_map
+            .get("proxy-providers")
+            .and_then(value_to_map)
+            .unwrap_or_default();
+        let before_pp = proxy_providers_map.len();
+        for (donor_idx, imported_groups) in &donor_imported_groups {
+            merge_referenced_proxy_providers(
+                &mut proxy_providers_map,
+                imported_groups,
+                &donors[*donor_idx].donor_profile.base_config_yaml,
+            );
+        }
+        if proxy_providers_map.len() > before_pp {
+            base_map.insert("proxy-providers".into(), map_to_value(&proxy_providers_map));
+            base_config_yaml = dump_map(&base_map);
+        }
+    }
+
     let now = now_millis();
     let clean_name = name.trim();
     let meta = ProfileMeta {
@@ -1793,7 +1905,7 @@ pub fn compose_custom_profile(
 
     SplitProfile {
         meta,
-        base_config_yaml: base.base_config_yaml.clone(),
+        base_config_yaml,
         proxies: final_nodes,
         proxy_groups: final_groups,
         rules: final_rules,
@@ -1887,10 +1999,35 @@ pub fn mixin_from_donor(
         dump_map(&providers_map)
     };
 
+    let mut updated_base_yaml = target.base_config_yaml.clone();
+    let added_group_slice = &merged_groups[target.proxy_groups.len()..];
+    let added_proxy_providers_count = if !added_group_slice.is_empty() {
+        let mut base_map = parse_map(&target.base_config_yaml).unwrap_or_default();
+        let mut proxy_providers_map = base_map
+            .get("proxy-providers")
+            .and_then(value_to_map)
+            .unwrap_or_default();
+        let before_pp = proxy_providers_map.len();
+        merge_referenced_proxy_providers(
+            &mut proxy_providers_map,
+            added_group_slice,
+            &donor.base_config_yaml,
+        );
+        let added_pp = proxy_providers_map.len().saturating_sub(before_pp);
+        if added_pp > 0 {
+            base_map.insert("proxy-providers".into(), map_to_value(&proxy_providers_map));
+            updated_base_yaml = dump_map(&base_map);
+        }
+        added_pp
+    } else {
+        0
+    };
+
     let mut updated = target.clone();
     updated.meta.updated_at = now_millis();
     updated.meta.group_count = merged_groups.len();
     updated.meta.rule_count = merged_rules.len();
+    updated.base_config_yaml = updated_base_yaml;
     updated.proxy_groups = merged_groups;
     updated.rules = merged_rules;
     updated.rule_providers_yaml = merged_providers_yaml;
@@ -1899,7 +2036,7 @@ pub fn mixin_from_donor(
         updated,
         added_groups_count,
         added_rules_count,
-        added_providers_count,
+        added_providers_count + added_proxy_providers_count,
     )
 }
 
@@ -2610,10 +2747,15 @@ pub fn normalize_proxy_groups(groups: &[ProxyGroupEntry]) -> Vec<ProxyGroupEntry
 }
 
 fn has_dynamic_group_members(map: &YamlMap) -> bool {
-    let has_use = matches!(map.get("use"), Some(Value::Sequence(seq)) if !seq.is_empty());
+    let has_use = match map.get("use") {
+        Some(Value::Sequence(seq)) => !seq.is_empty(),
+        Some(Value::String(s)) => !s.trim().is_empty(),
+        _ => false,
+    };
     let include_all = val_to_bool(map.get("include-all")) == Some(true);
     let include_all_proxies = val_to_bool(map.get("include-all-proxies")) == Some(true);
-    has_use || include_all || include_all_proxies
+    let include_all_providers = val_to_bool(map.get("include-all-providers")) == Some(true);
+    has_use || include_all || include_all_proxies || include_all_providers
 }
 
 fn distinct_strings<'a, I>(iter: I) -> Vec<String>
@@ -2684,6 +2826,75 @@ fn merge_referenced_rule_providers(
         if !target_providers.contains_key(provider_name) {
             if let Some(val) = donor_map.get(provider_name) {
                 target_providers.insert(provider_name.to_string(), val.clone());
+            }
+        }
+    }
+}
+
+fn merge_referenced_proxy_providers(
+    target_providers: &mut YamlMap,
+    groups: &[ProxyGroupEntry],
+    donor_base_yaml: &str,
+) {
+    if donor_base_yaml.trim().is_empty() || groups.is_empty() {
+        return;
+    }
+
+    let mut need_all = false;
+    let mut needed: HashSet<String> = HashSet::new();
+    for g in groups {
+        let Ok(gmap) = parse_map(&g.raw_yaml) else {
+            continue;
+        };
+        if val_to_bool(gmap.get("include-all-providers")) == Some(true)
+            || val_to_bool(gmap.get("include-all")) == Some(true)
+        {
+            need_all = true;
+        }
+        match gmap.get("use") {
+            Some(Value::Sequence(seq)) => {
+                for item in seq {
+                    if let Some(name) = val_to_string(Some(item)) {
+                        let clean = name.trim();
+                        if !clean.is_empty() {
+                            needed.insert(clean.to_string());
+                        }
+                    }
+                }
+            }
+            Some(Value::String(s)) => {
+                let clean = s.trim();
+                if !clean.is_empty() {
+                    needed.insert(clean.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if !need_all && needed.is_empty() {
+        return;
+    }
+
+    let Ok(donor_base) = parse_map(donor_base_yaml) else {
+        return;
+    };
+    let Some(donor_providers) = donor_base.get("proxy-providers").and_then(value_to_map) else {
+        return;
+    };
+
+    if need_all {
+        for (name, val) in donor_providers {
+            if !target_providers.contains_key(&name) {
+                target_providers.insert(name, val);
+            }
+        }
+    } else {
+        for name in needed {
+            if !target_providers.contains_key(&name) {
+                if let Some(val) = donor_providers.get(&name) {
+                    target_providers.insert(name, val.clone());
+                }
             }
         }
     }
@@ -3370,5 +3581,149 @@ rules:
             Some("hk01.example.com".to_string()),
             val_to_string(restored_map.get("server"))
         );
+    }
+
+    #[test]
+    fn smart_group_include_all_providers_and_proxy_provider_merge_work() {
+        let base = create_blank_profile("基底", true);
+        let donor_yaml = r#"proxy-providers:
+  AirportA:
+    type: http
+    url: https://example.com/a.yaml
+    path: ./providers/a.yaml
+  AirportB:
+    type: http
+    url: https://example.com/b.yaml
+    path: ./providers/b.yaml
+proxies:
+  - name: "Fallback-Node"
+    type: trojan
+    server: fb.example.com
+    port: 443
+    password: pwd
+proxy-groups:
+  - name: "🧠 智能选择"
+    type: smart
+    url: https://www.gstatic.com/generate_204
+    interval: 180
+    use:
+      - AirportA
+  - name: "🌐 全Provider"
+    type: url-test
+    include-all-providers: true
+rules:
+  - MATCH,DIRECT
+"#;
+        let donor = split_config(donor_yaml, "Provider源", "").expect("donor");
+
+        // smart + include-all-providers do not inject DIRECT
+        let smart_g = donor.proxy_groups.iter().find(|g| g.name == "🧠 智能选择").unwrap();
+        assert_eq!("smart", smart_g.group_type);
+        let built_smart = build_proxy_group(
+            None,
+            &smart_g.name,
+            &smart_g.group_type,
+            Vec::new(),
+            smart_g.url.clone(),
+            smart_g.interval,
+            Some(&smart_g.raw_yaml),
+            true,
+        );
+        assert!(built_smart.proxies.is_empty());
+        assert_eq!(Some(180), built_smart.interval);
+
+        let all_prov_g = donor.proxy_groups.iter().find(|g| g.name == "🌐 全Provider").unwrap();
+        assert!(all_prov_g.proxies.is_empty());
+
+        // compose merges only referenced AirportA when importing 🧠 智能选择
+        let composed = compose_custom_profile(
+            "撮合Provider",
+            &base,
+            true,
+            true,
+            &[DonorSelection {
+                donor_profile: donor.clone(),
+                selected_group_names: ["🧠 智能选择".to_string()].into_iter().collect(),
+                selected_rule_ids: HashSet::new(),
+            }],
+            &[],
+            &HashSet::new(),
+        );
+        let composed_base = parse_map(&composed.base_config_yaml).unwrap();
+        let pp = value_to_map(composed_base.get("proxy-providers").unwrap()).unwrap();
+        assert!(pp.contains_key("AirportA"));
+        assert!(!pp.contains_key("AirportB"));
+
+        // mixin with include-all-providers merges remaining AirportB too
+        let (mixed, added_groups, _, added_pp) = mixin_from_donor(
+            &composed,
+            &donor,
+            &["🌐 全Provider".to_string()].into_iter().collect(),
+            &HashSet::new(),
+            false,
+        );
+        assert_eq!(1, added_groups);
+        assert_eq!(1, added_pp);
+        let mixed_base = parse_map(&mixed.base_config_yaml).unwrap();
+        let mixed_pp = value_to_map(mixed_base.get("proxy-providers").unwrap()).unwrap();
+        assert!(mixed_pp.contains_key("AirportA"));
+        assert!(mixed_pp.contains_key("AirportB"));
+    }
+
+    #[test]
+    fn replace_node_server_with_ip_handles_http_xhttp_httpupgrade_and_wireguard_peers() {
+        let http_node = parse_nodes_from_yaml(
+            "- name: VMess-HTTP\n  type: vmess\n  server: http.example.com\n  port: 80\n  uuid: 11111111-2222-3333-4444-555555555555\n  alterId: 0\n  cipher: auto\n  network: http\n  http-opts:\n    path:\n      - /",
+            NodeSource::Custom,
+            None,
+        )
+        .unwrap();
+        let http_ip = replace_node_server_with_ip(&http_node[0], "203.0.113.10");
+        let http_map = parse_map(&http_ip.raw_yaml).unwrap();
+        let http_opts = value_to_map(http_map.get("http-opts").unwrap()).unwrap();
+        let http_headers = value_to_map(http_opts.get("headers").unwrap()).unwrap();
+        let host_seq = http_headers.get("Host").unwrap().as_sequence().unwrap();
+        assert_eq!(Some("http.example.com".to_string()), val_to_string(host_seq.first()));
+
+        let xhttp_node = parse_nodes_from_yaml(
+            "- name: VLESS-XHTTP\n  type: vless\n  server: xhttp.example.com\n  port: 443\n  uuid: 11111111-2222-3333-4444-555555555555\n  tls: true\n  network: xhttp\n  xhttp-opts:\n    path: /x\n    mode: auto",
+            NodeSource::Custom,
+            None,
+        )
+        .unwrap();
+        let xhttp_ip = replace_node_server_with_ip(&xhttp_node[0], "203.0.113.11");
+        let xhttp_map = parse_map(&xhttp_ip.raw_yaml).unwrap();
+        let xhttp_opts = value_to_map(xhttp_map.get("xhttp-opts").unwrap()).unwrap();
+        assert_eq!(Some("xhttp.example.com".to_string()), val_to_string(xhttp_opts.get("host")));
+
+        let hu_node = parse_nodes_from_yaml(
+            "- name: VLESS-HU\n  type: vless\n  server: hu.example.com\n  port: 443\n  uuid: 11111111-2222-3333-4444-555555555555\n  tls: true\n  network: httpupgrade\n  ws-opts:\n    path: /hu",
+            NodeSource::Custom,
+            None,
+        )
+        .unwrap();
+        let hu_ip = replace_node_server_with_ip(&hu_node[0], "203.0.113.12");
+        let hu_map = parse_map(&hu_ip.raw_yaml).unwrap();
+        let ws_opts = value_to_map(hu_map.get("ws-opts").unwrap()).unwrap();
+        let ws_headers = value_to_map(ws_opts.get("headers").unwrap()).unwrap();
+        assert_eq!(Some("hu.example.com".to_string()), val_to_string(ws_headers.get("Host")));
+
+        let wg_node = parse_nodes_from_yaml(
+            "- name: WG-Peer\n  type: wireguard\n  server: wg.example.com\n  port: 51820\n  ip: 10.0.0.2\n  private-key: priv==\n  peers:\n    - server: wg.example.com\n      port: 51820\n      public-key: pub==",
+            NodeSource::Custom,
+            None,
+        )
+        .unwrap();
+        let wg_ip = replace_node_server_with_ip(&wg_node[0], "198.51.100.77");
+        assert_eq!("198.51.100.77", wg_ip.server);
+        let wg_map = parse_map(&wg_ip.raw_yaml).unwrap();
+        let peer0 = value_to_map(&wg_map.get("peers").unwrap().as_sequence().unwrap()[0]).unwrap();
+        assert_eq!(Some("198.51.100.77".to_string()), val_to_string(peer0.get("server")));
+
+        let wg_restored = restore_node_domain(&wg_ip).unwrap();
+        assert_eq!("wg.example.com", wg_restored.server);
+        let wg_r_map = parse_map(&wg_restored.raw_yaml).unwrap();
+        let r_peer0 = value_to_map(&wg_r_map.get("peers").unwrap().as_sequence().unwrap()[0]).unwrap();
+        assert_eq!(Some("wg.example.com".to_string()), val_to_string(r_peer0.get("server")));
     }
 }

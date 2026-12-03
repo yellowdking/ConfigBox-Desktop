@@ -283,17 +283,26 @@ export function App() {
     id: number;
     text: string;
     isError?: boolean;
+    undoFn?: () => void | Promise<void>;
   } | null>(null);
 
   const notify = useCallback((text: string, isError = false) => {
     setToast({ id: Date.now(), text, isError });
   }, []);
 
+  const notifyWithUndo = useCallback(
+    (text: string, undoFn: () => void | Promise<void>) => {
+      setToast({ id: Date.now(), text, isError: false, undoFn });
+    },
+    [],
+  );
+
   useEffect(() => {
     if (!toast) return;
+    const durationMs = toast.undoFn ? 6000 : 2500;
     const timer = window.setTimeout(() => {
       setToast((cur) => (cur?.id === toast.id ? null : cur));
-    }, 2500);
+    }, durationMs);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
@@ -328,20 +337,25 @@ export function App() {
   }, [refreshSnapshot]);
 
   const runSnapshotAction = useCallback(
-    async (fn: () => Promise<PoolSnapshot>, successMsg?: string) => {
+    async (
+      fn: () => Promise<PoolSnapshot>,
+      successMsg?: string,
+    ): Promise<boolean> => {
       try {
         const next = await fn();
         setSnapshot(next);
         if (successMsg) notify(successMsg);
+        return true;
       } catch (err) {
         notify(formatError(err), true);
+        return false;
       }
     },
     [notify],
   );
 
   const handleSelectProfile = useCallback(
-    async (profileId: string) => {
+    async (profileId: string): Promise<boolean> => {
       if (activeRunRef.current?.scope === 'active') {
         activeRunRef.current.cancelled = true;
         activeRunRef.current = null;
@@ -350,21 +364,45 @@ export function App() {
         void api.cancelNodesSpeedtest().catch(() => {});
       }
       setLatencies({});
-      await runSnapshotAction(() => api.selectProfile(profileId));
+      return runSnapshotAction(() => api.selectProfile(profileId));
     },
     [runSnapshotAction],
   );
 
   const handleSaveProfile = useCallback(
-    async (profile: SplitProfile, desc?: string) => {
-      await runSnapshotAction(() => api.saveActiveProfile(profile, desc));
+    async (profile: SplitProfile, desc?: string): Promise<boolean> => {
+      return runSnapshotAction(() => api.saveActiveProfile(profile, desc));
     },
     [runSnapshotAction],
   );
 
+  const handleSaveProfileWithUndo = useCallback(
+    async (
+      prevProfile: SplitProfile,
+      nextProfile: SplitProfile,
+      undoMsg: string,
+    ): Promise<boolean> => {
+      try {
+        const next = await api.saveActiveProfile(nextProfile);
+        setSnapshot(next);
+        notifyWithUndo(undoMsg, async () => {
+          await runSnapshotAction(
+            () => api.saveActiveProfile(prevProfile),
+            '已撤销',
+          );
+        });
+        return true;
+      } catch (err) {
+        notify(formatError(err), true);
+        return false;
+      }
+    },
+    [notify, notifyWithUndo, runSnapshotAction],
+  );
+
   const handleCreateBlank = useCallback(
-    async (name = '自建配置', withStarter = true) => {
-      await runSnapshotAction(
+    async (name = '自建配置', withStarter = true): Promise<boolean> => {
+      return runSnapshotAction(
         () => api.createBlankProfile(name, withStarter),
         `已创建 ${name}`,
       );
@@ -373,8 +411,8 @@ export function App() {
   );
 
   const handleImportYaml = useCallback(
-    async (name: string, rawYaml: string) => {
-      await runSnapshotAction(
+    async (name: string, rawYaml: string): Promise<boolean> => {
+      return runSnapshotAction(
         () => api.importYaml(name, rawYaml),
         `已导入 ${name}`,
       );
@@ -383,18 +421,47 @@ export function App() {
   );
 
   const handleImportUrl = useCallback(
-    async (url: string, name?: string) => {
-      await runSnapshotAction(() => api.importUrl(url, name), '已拉取订阅配置');
+    async (url: string, name?: string): Promise<boolean> => {
+      return runSnapshotAction(
+        () => api.importUrl(url, name),
+        '已拉取订阅配置',
+      );
     },
     [runSnapshotAction],
   );
 
-  const handleImportDemo = useCallback(async () => {
-    await runSnapshotAction(
+  const handleImportDemo = useCallback(async (): Promise<boolean> => {
+    return runSnapshotAction(
       () => api.importYaml('示例配置', SAMPLE_CLASH_YAML),
       '已导入示例配置',
     );
   }, [runSnapshotAction]);
+
+  const handleExportUris = useCallback(
+    async (nodes: ProxyNode[]): Promise<string[]> => {
+      try {
+        return await api.exportNodesUris(nodes);
+      } catch (err) {
+        notify(formatError(err), true);
+        return [];
+      }
+    },
+    [notify],
+  );
+
+  const handleToggleSubServer = useCallback(
+    async (running: boolean, port?: number): Promise<number | null> => {
+      try {
+        const next = await api.toggleSubServer(running, port);
+        setSnapshot(next);
+        return next.subPort || next.settings.subPort || 17890;
+      } catch (err) {
+        notify(formatError(err), true);
+        return null;
+      }
+    },
+    [notify],
+  );
 
   useEffect(() => {
     try {
@@ -507,10 +574,7 @@ export function App() {
         setLatencies((prev) => {
           const nextState = buildNextState(prev[key]);
           if (isDone) run.streamFinal.set(key, nextState);
-          const next = { ...prev, [key]: nextState };
-          const nodeName = run.keyToNodeName.get(key) || ev.name;
-          if (nodeName) next[nodeName] = nextState;
-          return next;
+          return { ...prev, [key]: nextState };
         });
       } else {
         setPoolLatencies((prev) => {
@@ -573,7 +637,7 @@ export function App() {
       const mode = modeOverride ?? speedtestMode;
       const requestId = `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const targetKeys = new Set(nodes.map((n) => n.id));
-      const auxKeys = new Set(nodes.map((n) => n.name));
+      const auxKeys = new Set<string>();
       const keyToNodeId = new Map<string, string>();
       const keyToNodeName = new Map<string, string>();
       for (const n of nodes) {
@@ -600,12 +664,10 @@ export function App() {
       setLatencies((prev) => {
         const next = { ...prev };
         for (const n of nodes) {
-          const pending: LatencyState = {
+          next[n.id] = {
             testing: true,
             phase: 'latency',
           };
-          next[n.id] = pending;
-          next[n.name] = pending;
         }
         return next;
       });
@@ -638,7 +700,6 @@ export function App() {
           for (const n of nodes) {
             const st =
               map[n.id] ??
-              map[n.name] ??
               run.streamFinal.get(n.id) ?? {
                 testing: false,
                 phase: 'done',
@@ -647,7 +708,6 @@ export function App() {
               };
             if (typeof st.latencyMs === 'number') okCount++;
             next[n.id] = st;
-            next[n.name] = st;
           }
           return next;
         });
@@ -662,14 +722,12 @@ export function App() {
         setLatencies((prev) => {
           const next = { ...prev };
           for (const n of nodes) {
-            const fail: LatencyState = {
+            next[n.id] = {
               testing: false,
               phase: 'done',
               latencyMs: null,
               error: '失败',
             };
-            next[n.id] = fail;
-            next[n.name] = fail;
           }
           return next;
         });
@@ -737,76 +795,72 @@ export function App() {
         return next;
       });
 
-      // Collect upstream context proxies & groups from each entry's origin profile
-      const originIds = new Set(entries.map((e) => e.originProfileId));
-      const ctxProxies: ProxyNode[] = [];
-      const seenProxyNames = new Set<string>();
-      const ctxGroups: ProxyGroupEntry[] = [];
-      const seenGroupNames = new Set<string>();
-
-      for (const prof of snapshot?.allProfiles ?? []) {
-        if (!originIds.has(prof.meta.id)) continue;
-        for (const p of prof.proxies) {
-          if (!seenProxyNames.has(p.name)) {
-            seenProxyNames.add(p.name);
-            ctxProxies.push(p);
-          }
-        }
-        for (const g of prof.proxyGroups) {
-          if (!seenGroupNames.has(g.name)) {
-            seenGroupNames.add(g.name);
-            ctxGroups.push(g);
-          }
-        }
+      // Partition entries by originProfileId so cross-profile duplicate proxy names never collide
+      const byOrigin = new Map<string, GlobalPoolNode[]>();
+      for (const e of entries) {
+        const list = byOrigin.get(e.originProfileId) ?? [];
+        list.push(e);
+        byOrigin.set(e.originProfileId, list);
       }
-
-      const reqNodes: ProxyNode[] = entries.map((e) => ({
-        ...e.node,
-        id: e.key,
-      }));
+      const profileById = new Map(
+        (snapshot?.allProfiles ?? []).map((p) => [p.meta.id, p] as const),
+      );
       const concurrency =
         mode === 'full' ? 1 : mode === 'tcping' ? 24 : 20;
 
       try {
-        const map = await api.runNodesSpeedtest({
-          requestId,
-          mode,
-          nodes: reqNodes,
-          contextProxies: ctxProxies,
-          contextGroups: ctxGroups,
-          latencyUrl: speedtestSettings.latencyUrl,
-          downloadUrl: speedtestSettings.downloadUrl,
-          timeoutMs: speedtestSettings.timeoutMs,
-          durationMs: speedtestSettings.durationMs,
-          threads: speedtestSettings.threads,
-          concurrency,
-        });
-
-        if (run.cancelled || activeRunRef.current?.requestId !== requestId) {
-          return;
-        }
-
         let okCount = 0;
-        setPoolLatencies((prev) => {
-          const next = { ...prev };
-          for (const e of entries) {
-            const st =
-              map[e.key] ??
-              map[e.node.id] ??
-              map[e.node.name] ??
-              run.streamFinal.get(e.key) ?? {
-                testing: false,
-                phase: 'done',
-                latencyMs: null,
-                error: '超时',
-              };
-            if (typeof st.latencyMs === 'number') okCount++;
-            next[e.key] = st;
-            next[e.node.id] = st;
-            next[e.node.name] = st;
+
+        for (const [originId, groupEntries] of byOrigin) {
+          if (run.cancelled || activeRunRef.current?.requestId !== requestId) {
+            return;
           }
-          return next;
-        });
+          const originProfile = profileById.get(originId);
+          const ctxProxies: ProxyNode[] =
+            originProfile?.proxies ?? groupEntries.map((e) => e.node);
+          const ctxGroups: ProxyGroupEntry[] = originProfile?.proxyGroups ?? [];
+          const reqNodes: ProxyNode[] = groupEntries.map((e) => ({
+            ...e.node,
+            id: e.key,
+          }));
+
+          const map = await api.runNodesSpeedtest({
+            requestId,
+            mode,
+            nodes: reqNodes,
+            contextProxies: ctxProxies,
+            contextGroups: ctxGroups,
+            latencyUrl: speedtestSettings.latencyUrl,
+            downloadUrl: speedtestSettings.downloadUrl,
+            timeoutMs: speedtestSettings.timeoutMs,
+            durationMs: speedtestSettings.durationMs,
+            threads: speedtestSettings.threads,
+            concurrency,
+          });
+
+          if (run.cancelled || activeRunRef.current?.requestId !== requestId) {
+            return;
+          }
+
+          setPoolLatencies((prev) => {
+            const next = { ...prev };
+            for (const e of groupEntries) {
+              const st =
+                map[e.key] ??
+                map[e.node.id] ??
+                run.streamFinal.get(e.key) ?? {
+                  testing: false,
+                  phase: 'done',
+                  latencyMs: null,
+                  error: '超时',
+                };
+              if (typeof st.latencyMs === 'number') okCount++;
+              next[e.key] = st;
+              next[e.node.id] = st;
+            }
+            return next;
+          });
+        }
 
         if (entries.length > 1) {
           notify(`已连通 ${okCount}/${entries.length}`);
@@ -818,6 +872,7 @@ export function App() {
         setPoolLatencies((prev) => {
           const next = { ...prev };
           for (const e of entries) {
+            if (prev[e.key] && !prev[e.key].testing) continue;
             const fail: LatencyState = {
               testing: false,
               phase: 'done',
@@ -1061,6 +1116,7 @@ export function App() {
                     `已生成 ${params.name}`,
                   )
                 }
+                onSaveProfile={handleSaveProfile}
                 onNotify={notify}
               />
             )}
@@ -1080,6 +1136,7 @@ export function App() {
                 onChangeSpeedtestSettings={handleChangeSpeedtestSettings}
                 onCancelSpeedtest={handleCancelSpeedtest}
                 onSaveProfile={handleSaveProfile}
+                onSaveProfileWithUndo={handleSaveProfileWithUndo}
                 onCreateBlankProfile={handleCreateBlank}
                 onTestNodes={handleTestNodes}
                 onTestPoolNodes={handleTestPoolNodes}
@@ -1120,6 +1177,10 @@ export function App() {
                   )
                 }
                 onParseRawYaml={(rawYaml) => api.parseRawNodeYaml(rawYaml)}
+                onPatchNodeRawYaml={(node, name, server, port, udp, dialerProxy) =>
+                  api.patchNodeRawYaml(node, name, server, port, udp, dialerProxy)
+                }
+                onExportUris={handleExportUris}
                 onUpsertSub={(sub: NodeSubscription, fetchNow = true) =>
                   runSnapshotAction(
                     () => api.upsertNodeSubscription(sub, fetchNow),
@@ -1152,6 +1213,7 @@ export function App() {
               <GroupsTab
                 snapshot={snapshot}
                 onSaveProfile={handleSaveProfile}
+                onSaveProfileWithUndo={handleSaveProfileWithUndo}
                 onCreateBlankProfile={handleCreateBlank}
                 onMixinGroups={(donorProfileId, groupNames, populateNodes) =>
                   runSnapshotAction(
@@ -1173,6 +1235,7 @@ export function App() {
               <RulesTab
                 snapshot={snapshot}
                 onSaveProfile={handleSaveProfile}
+                onSaveProfileWithUndo={handleSaveProfileWithUndo}
                 onCreateBlankProfile={handleCreateBlank}
                 onMixinRules={(donorProfileId, ruleIds) =>
                   runSnapshotAction(
@@ -1193,9 +1256,7 @@ export function App() {
             {activeTab === 'export' && (
               <ExportTab
                 snapshot={snapshot}
-                onToggleSubServer={(running, port) =>
-                  runSnapshotAction(() => api.toggleSubServer(running, port))
-                }
+                onToggleSubServer={handleToggleSubServer}
                 onOpenClashImport={(subUrl) => api.openClashImport(subUrl)}
                 onCreateBlankProfile={handleCreateBlank}
                 onNotify={notify}
@@ -1217,13 +1278,26 @@ export function App() {
       {/* Bottom-Right Toast */}
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl border shadow-lg text-[13px] font-medium transition-all ${
+          className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl border shadow-lg text-[13px] font-medium transition-all inline-flex items-center gap-3 ${
             toast.isError
               ? 'bg-[#FFFFFF] border-[#DC2626]/40 text-[#DC2626]'
               : 'bg-[#FFFFFF] border-[#059669]/40 text-[#0F172A]'
           }`}
         >
-          {toast.text}
+          <span>{toast.text}</span>
+          {toast.undoFn && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toast.undoFn;
+                setToast(null);
+                if (fn) void fn();
+              }}
+              className="px-2 py-0.5 rounded-md bg-[#E0F2FE] hover:bg-[#BAE6FD] text-[#0284C7] text-[12px] font-semibold transition-colors"
+            >
+              撤销
+            </button>
+          )}
         </div>
       )}
     </div>

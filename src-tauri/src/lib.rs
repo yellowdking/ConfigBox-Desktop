@@ -1970,6 +1970,25 @@ async fn sync_set_relay_mode(
 }
 
 #[tauri::command]
+async fn sync_unlock_official_relay(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    code: String,
+) -> Result<SyncRelayStatus, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "unlockOfficialRelay",
+            serde_json::json!({ "code": code }),
+            20,
+        )
+        .await
+}
+
+#[tauri::command]
 async fn sync_set_device_label(
     app: AppHandle,
     state: State<'_, Arc<AppRuntime>>,
@@ -2458,6 +2477,7 @@ pub fn run() {
             open_data_dir,
             sync_get_overview,
             sync_set_relay_mode,
+            sync_unlock_official_relay,
             sync_set_device_label,
             sync_ping_relay,
             sync_list_inbox,

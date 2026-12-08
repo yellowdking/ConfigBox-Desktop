@@ -306,6 +306,10 @@ export const api = {
     });
   },
 
+  syncUnlockOfficialRelay(code: string): Promise<SyncRelayStatus> {
+    return invoke<SyncRelayStatus>('sync_unlock_official_relay', { code });
+  },
+
   syncSetDeviceLabel(label: string): Promise<string> {
     return invoke<string>('sync_set_device_label', { label });
   },

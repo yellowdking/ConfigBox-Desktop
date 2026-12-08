@@ -101,6 +101,7 @@ pub struct SyncBundleSummary {
 pub struct SyncRelayStatus {
     pub mode: String,
     pub has_custom: bool,
+    pub official_unlocked: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

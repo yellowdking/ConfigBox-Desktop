@@ -8,6 +8,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -43,8 +44,11 @@ const (
 	maxTrackedSyncFlows        = 24
 	maxStagedPreviews          = 16
 
-	builtinRelayDomain    = "configbox:builtin-relay:v1"
-	builtinRelaySealedHex = "71de3322433e5e2508543684329b4cb53c971dd9bcd9b88156b57c3bf76bb37a6168a1445d988d17b2fad7d7b719c2302e1189127fc862a0e9e00dcbafefeeecfeda7c7d3febe7317d3299c660167ad9dff0fdcf545a58f0b0244e17adc25ecb19dadd62a2dde53b7b0824ddaf029722881bf094f1c79c636696bb6ea2739cd2a1abf348d376b0176fc715871761adb3e5e969508e21c687d0248ab7ba545004517dafb127cb3c3659ac1d48"
+	officialRelaySalt        = "configbox:official-relay:v2"
+	officialRelayPBKDF2Iters = 65536
+	officialRelaySealedHex   = "7e512b1b6c9face2f2a027910b15367caedfb2650ae5ab84ba6da18a7d638c01b1e8e84372a493d3d434e127fabab93412636da94069e5dce799d1234f755bae0555a97fbc1b1d71ecfdeeadf0bc5000e80f8c373d3ec8a0ed8f847ac92f7a1dc204471b37e68c0846d475aa23b3941acbe04a91d9edca017ca301abd76a22fbb57704f795138af5b161b5b991e1c007753355e9b74a104e5a5f480820f99f8809b3edbea54f097ac039a9d4"
+	officialRelayTagHex      = "3492eccb7c865316b5c1896d460f14910e1c27d73b4cf2874c54ae4485160e63"
+	lockedPlaceholderURI     = "synctool://relay?v=1&u=https%3A%2F%2F127.0.0.1%3A1&pin=0000000000000000000000000000000000000000000000000000000000000000#k=0000000000000000000000000000000000000000000000000000000000000000"
 )
 
 var (
@@ -64,20 +68,85 @@ func newRandomHexID(nBytes int) string {
 	return hex.EncodeToString(buf)
 }
 
-func unsealBuiltinRelayURI() string {
-	raw, err := hex.DecodeString(strings.TrimSpace(builtinRelaySealedHex))
-	if err != nil || len(raw) == 0 {
-		return ""
+func derivePBKDF2SHA256Key32(passcode, salt []byte, iters int) []byte {
+	if iters < 1 {
+		iters = 1
 	}
-	key := []byte(syncAppID)
-	domain := []byte(builtinRelayDomain)
+	var blockIdx [4]byte
+	binary.BigEndian.PutUint32(blockIdx[:], 1)
+	mac := hmac.New(sha256.New, passcode)
+	mac.Write(salt)
+	mac.Write(blockIdx[:])
+	u := mac.Sum(nil)
+	out := make([]byte, len(u))
+	copy(out, u)
+	for i := 1; i < iters; i++ {
+		mac.Reset()
+		mac.Write(u)
+		u = mac.Sum(u[:0])
+		for j := range out {
+			out[j] ^= u[j]
+		}
+	}
+	clear(u)
+	return out
+}
+
+func sealRelayURIWithKey(plainURI string, key32 []byte) (sealedHex, tagHex string) {
+	plain := []byte(strings.TrimSpace(plainURI))
+	stream := make([]byte, len(plain))
+	var ctr uint32
+	var ctrBuf [4]byte
+	offset := 0
+	for offset < len(plain) {
+		mac := hmac.New(sha256.New, key32)
+		mac.Write([]byte("stream:"))
+		binary.BigEndian.PutUint32(ctrBuf[:], ctr)
+		mac.Write(ctrBuf[:])
+		block := mac.Sum(nil)
+		n := copy(stream[offset:], block)
+		offset += n
+		ctr++
+	}
+	cipher := make([]byte, len(plain))
+	for i := range plain {
+		cipher[i] = plain[i] ^ stream[i]
+	}
+	clear(stream)
+	tagMac := hmac.New(sha256.New, key32)
+	tagMac.Write([]byte("verify:"))
+	tagMac.Write(cipher)
+	tag := tagMac.Sum(nil)
+	return hex.EncodeToString(cipher), hex.EncodeToString(tag)
+}
+
+func unsealRelayURIWithKey(sealedHex, tagHex string, key32 []byte) (string, bool) {
+	if len(key32) != 32 {
+		return "", false
+	}
+	raw, err := hex.DecodeString(strings.TrimSpace(sealedHex))
+	if err != nil || len(raw) == 0 {
+		return "", false
+	}
+	expectedTag, err := hex.DecodeString(strings.TrimSpace(tagHex))
+	if err != nil || len(expectedTag) != 32 {
+		return "", false
+	}
+	tagMac := hmac.New(sha256.New, key32)
+	tagMac.Write([]byte("verify:"))
+	tagMac.Write(raw)
+	actualTag := tagMac.Sum(nil)
+	if subtle.ConstantTimeCompare(actualTag, expectedTag) != 1 {
+		return "", false
+	}
+
 	stream := make([]byte, len(raw))
 	var ctr uint32
 	var ctrBuf [4]byte
 	offset := 0
 	for offset < len(raw) {
-		mac := hmac.New(sha256.New, key)
-		mac.Write(domain)
+		mac := hmac.New(sha256.New, key32)
+		mac.Write([]byte("stream:"))
 		binary.BigEndian.PutUint32(ctrBuf[:], ctr)
 		mac.Write(ctrBuf[:])
 		block := mac.Sum(nil)
@@ -93,58 +162,111 @@ func unsealBuiltinRelayURI() string {
 	clear(plain)
 	clear(stream)
 	if !strings.HasPrefix(strings.ToLower(uri), "synctool://relay") {
-		return ""
+		return "", false
 	}
-	return uri
+	return uri, true
 }
 
-func builtinRelayProfile() (*envelope.RelayProfile, error) {
+func unsealOfficialRelayWithKeyHex(keyHex string) (string, bool) {
+	clean := strings.TrimSpace(keyHex)
+	if len(clean) != 64 {
+		return "", false
+	}
+	key32, err := hex.DecodeString(clean)
+	if err != nil || len(key32) != 32 {
+		return "", false
+	}
+	defer clear(key32)
+	return unsealRelayURIWithKey(officialRelaySealedHex, officialRelayTagHex, key32)
+}
+
+func verifyOfficialUnlockCode(code string) (string, error) {
+	trimmed := strings.TrimSpace(code)
+	if trimmed == "" {
+		return "", errors.New("验证失败")
+	}
+	key32 := derivePBKDF2SHA256Key32([]byte(trimmed), []byte(officialRelaySalt), officialRelayPBKDF2Iters)
+	defer clear(key32)
+	if _, ok := unsealRelayURIWithKey(officialRelaySealedHex, officialRelayTagHex, key32); !ok {
+		return "", errors.New("验证失败")
+	}
+	return hex.EncodeToString(key32), nil
+}
+
+func defaultRelayProfileForKeyHex(keyHex string) (*envelope.RelayProfile, bool, error) {
 	if envURI := strings.TrimSpace(os.Getenv("SYNCTOOL_DEFAULT_RELAY_URI")); envURI != "" {
-		return envelope.ParseRelayURI(envURI)
+		prof, err := envelope.ParseRelayURI(envURI)
+		if err != nil {
+			return nil, false, err
+		}
+		prof.IsDefault = true
+		return prof, true, nil
 	}
-	uri := unsealBuiltinRelayURI()
-	if uri == "" {
-		return nil, errors.New("官方默认中继不可用")
+	if uri, ok := unsealOfficialRelayWithKeyHex(keyHex); ok {
+		prof, err := envelope.ParseRelayURI(uri)
+		if err != nil {
+			return nil, false, err
+		}
+		prof.IsDefault = true
+		return prof, true, nil
 	}
-	prof, err := envelope.ParseRelayURI(uri)
+	prof, err := envelope.ParseRelayURI(lockedPlaceholderURI)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	prof.IsDefault = true
-	return prof, nil
+	return prof, false, nil
 }
 
-func redactSyncText(text string) string {
+func redactEndpointFromURI(out, relayURI string) string {
+	if relayURI == "" {
+		return out
+	}
+	prof, err := envelope.ParseRelayURI(relayURI)
+	if err != nil || prof == nil {
+		return out
+	}
+	parsed, uErr := url.Parse(prof.Endpoint)
+	if uErr != nil || parsed == nil {
+		return out
+	}
+	host := strings.TrimSpace(parsed.Hostname())
+	port := strings.TrimSpace(parsed.Port())
+	if host == "" {
+		return out
+	}
+	var tokens []string
+	if port != "" {
+		tokens = append(tokens,
+			"https://"+host+":"+port,
+			"http://"+host+":"+port,
+			url.QueryEscape("https://"+host+":"+port),
+			host+":"+port,
+		)
+	}
+	tokens = append(tokens, "https://"+host, "http://"+host, host)
+	for _, tok := range tokens {
+		if tok != "" {
+			out = strings.ReplaceAll(out, tok, "官方默认中继")
+		}
+	}
+	return out
+}
+
+func redactSyncTextWithKey(text, keyHex string) string {
 	if text == "" {
 		return ""
 	}
 	out := reSecretFrag.ReplaceAllString(text, "${1}***")
-	if uri := unsealBuiltinRelayURI(); uri != "" {
-		if prof, err := envelope.ParseRelayURI(uri); err == nil && prof != nil {
-			if parsed, uErr := url.Parse(prof.Endpoint); uErr == nil && parsed != nil {
-				host := strings.TrimSpace(parsed.Hostname())
-				port := strings.TrimSpace(parsed.Port())
-				if host != "" {
-					var tokens []string
-					if port != "" {
-						tokens = append(tokens,
-							"https://"+host+":"+port,
-							"http://"+host+":"+port,
-							url.QueryEscape("https://"+host+":"+port),
-							host+":"+port,
-						)
-					}
-					tokens = append(tokens, "https://"+host, "http://"+host, host)
-					for _, tok := range tokens {
-						if tok != "" {
-							out = strings.ReplaceAll(out, tok, "官方默认中继")
-						}
-					}
-				}
-			}
-		}
+	out = redactEndpointFromURI(out, lockedPlaceholderURI)
+	if uri, ok := unsealOfficialRelayWithKeyHex(keyHex); ok {
+		out = redactEndpointFromURI(out, uri)
 	}
 	return out
+}
+
+func redactSyncText(text string) string {
+	return redactSyncTextWithKey(text, "")
 }
 
 func formatFriendlySyncError(err error) string {
@@ -296,11 +418,13 @@ func extractCleanPairInput(raw string) string {
 type relaySettingsDisk struct {
 	Mode           string `json:"mode"` // "default" | "custom"
 	CustomRelayURI string `json:"customRelayUri,omitempty"`
+	OfficialKeyHex string `json:"officialKeyHex,omitempty"`
 }
 
 type SyncRelayStatusDTO struct {
-	Mode      string `json:"mode"` // "default" | "custom"
-	HasCustom bool   `json:"hasCustom"`
+	Mode             string `json:"mode"` // "default" | "custom"
+	HasCustom        bool   `json:"hasCustom"`
+	OfficialUnlocked bool   `json:"officialUnlocked"`
 }
 
 type SyncPingInfoDTO struct {
@@ -762,6 +886,7 @@ func (s *syncDaemonServer) loadRelaySettings() relaySettingsDisk {
 	}
 	st.Mode = strings.ToLower(strings.TrimSpace(st.Mode))
 	st.CustomRelayURI = strings.TrimSpace(st.CustomRelayURI)
+	st.OfficialKeyHex = strings.TrimSpace(st.OfficialKeyHex)
 	if st.Mode != "custom" || st.CustomRelayURI == "" {
 		st.Mode = "default"
 	}
@@ -782,9 +907,14 @@ func (s *syncDaemonServer) saveRelaySettings(st relaySettingsDisk) error {
 
 func (s *syncDaemonServer) resolveActiveRelay() (*envelope.RelayProfile, SyncRelayStatusDTO, error) {
 	st := s.loadRelaySettings()
+	_, unlocked := unsealOfficialRelayWithKeyHex(st.OfficialKeyHex)
+	if strings.TrimSpace(os.Getenv("SYNCTOOL_DEFAULT_RELAY_URI")) != "" {
+		unlocked = true
+	}
 	dto := SyncRelayStatusDTO{
-		Mode:      st.Mode,
-		HasCustom: st.CustomRelayURI != "",
+		Mode:             st.Mode,
+		HasCustom:        st.CustomRelayURI != "",
+		OfficialUnlocked: unlocked,
 	}
 	if st.Mode == "custom" && st.CustomRelayURI != "" {
 		prof, err := envelope.ParseRelayURI(st.CustomRelayURI)
@@ -794,7 +924,8 @@ func (s *syncDaemonServer) resolveActiveRelay() (*envelope.RelayProfile, SyncRel
 		return prof, dto, nil
 	}
 	dto.Mode = "default"
-	prof, err := builtinRelayProfile()
+	prof, realUnlocked, err := defaultRelayProfileForKeyHex(st.OfficialKeyHex)
+	dto.OfficialUnlocked = realUnlocked
 	if err != nil {
 		return nil, dto, err
 	}
@@ -1132,6 +1263,10 @@ func (s *syncDaemonServer) makeProgressCallback(entry *syncFlowEntry) func(envel
 }
 
 func (s *syncDaemonServer) startWatchInbox() error {
+	_, relayDTO, _ := s.resolveActiveRelay()
+	if relayDTO.Mode == "default" && !relayDTO.OfficialUnlocked {
+		return nil
+	}
 	cli, _, err := s.getOrCreateClient()
 	if err != nil {
 		return errors.New(formatFriendlySyncError(err))
@@ -1287,6 +1422,30 @@ func (s *syncDaemonServer) handleRPC(method string, params json.RawMessage) (any
 		_, dto, _ := s.resolveActiveRelay()
 		return dto, nil
 
+	case "unlockOfficialRelay":
+		var req struct {
+			Code string `json:"code"`
+		}
+		if len(params) > 0 {
+			if err := json.Unmarshal(params, &req); err != nil {
+				return nil, errors.New("参数无效")
+			}
+		}
+		keyHex, err := verifyOfficialUnlockCode(req.Code)
+		if err != nil {
+			return nil, err
+		}
+		cur := s.loadRelaySettings()
+		cur.Mode = "default"
+		cur.OfficialKeyHex = keyHex
+		if err := s.saveRelaySettings(cur); err != nil {
+			return nil, errors.New("保存中继配置失败")
+		}
+		s.evictClient()
+		s.restartWatchIfDesired()
+		_, dto, _ := s.resolveActiveRelay()
+		return dto, nil
+
 	case "setDeviceLabel":
 		var req struct {
 			Label string `json:"label"`
@@ -1349,6 +1508,10 @@ func (s *syncDaemonServer) handleRPC(method string, params json.RawMessage) (any
 		return SyncPingInfoDTO{Ok: true, LatencyMs: max(1, res.RTTMs)}, nil
 
 	case "listInbox":
+		_, relayDTO, _ := s.resolveActiveRelay()
+		if relayDTO.Mode == "default" && !relayDTO.OfficialUnlocked {
+			return []SyncInboxItemDTO{}, nil
+		}
 		cli, _, err := s.getOrCreateClient()
 		if err != nil {
 			return nil, errors.New(formatFriendlySyncError(err))
@@ -2009,10 +2172,11 @@ func runSyncDaemon(syncDir string, in io.Reader, out io.Writer) error {
 			defer wg.Done()
 			res, rErr := srv.handleRPC(r.Method, r.Params)
 			if rErr != nil {
+				st := srv.loadRelaySettings()
 				srv.writeJSONLine(syncRPCResponse{
 					ID:    r.ID,
 					Ok:    false,
-					Error: redactSyncText(rErr.Error()),
+					Error: redactSyncTextWithKey(rErr.Error(), st.OfficialKeyHex),
 				})
 				return
 			}

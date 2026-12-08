@@ -33,6 +33,12 @@ import { generateQrMatrix } from '../utils/qrCode';
 
 type SyncSubTab = 'send' | 'receive' | 'devices';
 
+const RELAY_INIT_CMD =
+  'docker run --rm -v synctool_data:/data -e SYNCTOOL_PUBLIC_HOST=1.2.3.4 bbplin/synctool:latest init';
+const RELAY_RUN_CMD =
+  'docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -v synctool_data:/data -e SYNCTOOL_PUBLIC_HOST=1.2.3.4 bbplin/synctool:latest';
+const RELAY_REPO_URL = 'https://github.com/yellowdking/synctool';
+
 function formatRoomCode(code?: string): string {
   if (!code) return '';
   const clean = code.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
@@ -162,6 +168,10 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   const [savingRelay, setSavingRelay] = useState(false);
   const [testingRelay, setTestingRelay] = useState(false);
   const [pingResult, setPingResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showSetupGuide, setShowSetupGuide] = useState(false);
+  const [showUnlockModal, setShowUnlockModal] = useState(false);
+  const [unlockCodeDraft, setUnlockCodeDraft] = useState('');
+  const [unlockingRelay, setUnlockingRelay] = useState(false);
 
   // Device label edit
   const [editingLabel, setEditingLabel] = useState(false);
@@ -200,6 +210,27 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   const mountedRef = useRef(true);
   const activeSessionIdRef = useRef<string>('');
   const autoPickedTabRef = useRef(false);
+  const defaultTapCountRef = useRef(0);
+  const lastDefaultTapMsRef = useRef(0);
+  const initialPingDoneRef = useRef(false);
+
+  const runAutoPing = useCallback(async () => {
+    setTestingRelay(true);
+    try {
+      const res = await api.syncPingRelay();
+      if (mountedRef.current) {
+        setPingResult({ ok: true, text: `已连通 ${res.latencyMs}ms` });
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setPingResult({ ok: false, text: formatError(err) || '中继连接失败' });
+      }
+    } finally {
+      if (mountedRef.current) {
+        setTestingRelay(false);
+      }
+    }
+  }, []);
 
   const copyText = useCallback(
     async (text: string, key: string, toastMsg: string) => {
@@ -234,12 +265,18 @@ export const SyncTab: React.FC<SyncTabProps> = ({
           setSubTab('devices');
         }
       }
+      if (!initialPingDoneRef.current) {
+        initialPingDoneRef.current = true;
+        if (ov.relay.mode !== 'custom' || ov.relay.hasCustom) {
+          void runAutoPing();
+        }
+      }
     } catch (err) {
       if (mountedRef.current) {
         onNotify(formatError(err), true);
       }
     }
-  }, [editingLabel, onNotify]);
+  }, [editingLabel, onNotify, runAutoPing]);
 
   const refreshInbox = useCallback(async () => {
     setLoadingInbox(true);
@@ -296,8 +333,28 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   }, [refreshInbox, refreshOverview]);
 
   const handleSelectRelayTab = async (nextMode: 'default' | 'custom') => {
+    if (nextMode === 'default') {
+      const now = Date.now();
+      if (now - lastDefaultTapMsRef.current > 3000) {
+        defaultTapCountRef.current = 1;
+      } else {
+        defaultTapCountRef.current += 1;
+      }
+      lastDefaultTapMsRef.current = now;
+      if (defaultTapCountRef.current >= 7) {
+        defaultTapCountRef.current = 0;
+        setUnlockCodeDraft('');
+        setShowUnlockModal(true);
+      }
+    } else {
+      defaultTapCountRef.current = 0;
+    }
+
+    const switchingTab = relayTabMode !== nextMode;
     setRelayTabMode(nextMode);
-    setPingResult(null);
+    if (switchingTab) {
+      setPingResult(null);
+    }
     if (nextMode === 'default' && overview?.relay.mode !== 'default') {
       setSavingRelay(true);
       try {
@@ -306,6 +363,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         setOverview((prev) => (prev ? { ...prev, relay: updated } : prev));
         setInboxItems([]);
         void refreshInbox();
+        void runAutoPing();
         onNotify('已切换至官方默认中继');
       } catch (err) {
         if (mountedRef.current) onNotify(formatError(err), true);
@@ -320,11 +378,42 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         setOverview((prev) => (prev ? { ...prev, relay: updated } : prev));
         setInboxItems([]);
         void refreshInbox();
+        void runAutoPing();
         onNotify('已切换至自定义中继');
       } catch {
         // Wait for user to paste a custom URI
       } finally {
         if (mountedRef.current) setSavingRelay(false);
+      }
+    }
+  };
+
+  const handleUnlockOfficialRelay = async () => {
+    const clean = unlockCodeDraft.trim();
+    if (!clean) {
+      onNotify('请输入验证码', true);
+      return;
+    }
+    setUnlockingRelay(true);
+    try {
+      const updated = await api.syncUnlockOfficialRelay(clean);
+      if (!mountedRef.current) return;
+      setShowUnlockModal(false);
+      setUnlockCodeDraft('');
+      setRelayTabMode('default');
+      setOverview((prev) => (prev ? { ...prev, relay: updated } : prev));
+      setPingResult(null);
+      void refreshInbox();
+      void api.syncStartWatchInbox().catch(() => {});
+      onNotify('已启用官方默认中继');
+      void runAutoPing();
+    } catch (err) {
+      if (mountedRef.current) {
+        onNotify(formatError(err) || '验证失败', true);
+      }
+    } finally {
+      if (mountedRef.current) {
+        setUnlockingRelay(false);
       }
     }
   };
@@ -344,6 +433,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
       setOverview((prev) => (prev ? { ...prev, relay: updated } : prev));
       setInboxItems([]);
       void refreshInbox();
+      void runAutoPing();
       onNotify('自定义中继已保存');
     } catch (err) {
       if (mountedRef.current) onNotify(formatError(err), true);
@@ -1005,22 +1095,97 @@ export const SyncTab: React.FC<SyncTabProps> = ({
           </div>
 
           {relayTabMode === 'custom' && (
-            <div className="flex items-center gap-2 pt-1">
-              <input
-                type="password"
-                value={customUriDraft}
-                onChange={(e) => setCustomUriDraft(e.target.value)}
-                placeholder="synctool://relay?..."
-                className="cb-input flex-1 px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#0B192E]"
-              />
-              <button
-                type="button"
-                disabled={savingRelay || !customUriDraft.trim()}
-                onClick={() => void handleSaveCustomRelay()}
-                className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold"
-              >
-                保存
-              </button>
+            <div className="space-y-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="password"
+                  value={customUriDraft}
+                  onChange={(e) => setCustomUriDraft(e.target.value)}
+                  placeholder="synctool://relay?..."
+                  className="cb-input flex-1 min-w-[220px] px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#0B192E]"
+                />
+                <button
+                  type="button"
+                  disabled={savingRelay || !customUriDraft.trim()}
+                  onClick={() => void handleSaveCustomRelay()}
+                  className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold"
+                >
+                  保存
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSetupGuide((prev) => !prev)}
+                  className="cb-btn-glass px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#0062CC]"
+                >
+                  {showSetupGuide ? '收起说明' : '搭建说明'}
+                </button>
+              </div>
+
+              {showSetupGuide && (
+                <div className="rounded-xl bg-white/75 border border-white/95 p-3.5 space-y-2.5 text-[12px] text-[#0B192E]">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">
+                        1. 初始化并输出中继链接（将 1.2.3.4 替换为服务器公网 IP）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(RELAY_INIT_CMD, 'cmd-init', '命令已复制')}
+                        className="cb-btn-glass px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0062CC] inline-flex items-center gap-1 shrink-0"
+                      >
+                        {copiedKey === 'cmd-init' ? (
+                          <Check className="w-3.5 h-3.5 text-[#00823B]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        复制
+                      </button>
+                    </div>
+                    <pre className="p-2.5 rounded-lg bg-[#0B192E]/[0.05] font-mono text-[12px] text-[#0B192E] overflow-x-auto select-all">
+                      {RELAY_INIT_CMD}
+                    </pre>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">
+                        2. 启动中继服务（需放行 TCP 54843 端口）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void copyText(RELAY_RUN_CMD, 'cmd-run', '命令已复制')}
+                        className="cb-btn-glass px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0062CC] inline-flex items-center gap-1 shrink-0"
+                      >
+                        {copiedKey === 'cmd-run' ? (
+                          <Check className="w-3.5 h-3.5 text-[#00823B]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        复制
+                      </button>
+                    </div>
+                    <pre className="p-2.5 rounded-lg bg-[#0B192E]/[0.05] font-mono text-[12px] text-[#0B192E] overflow-x-auto select-all">
+                      {RELAY_RUN_CMD}
+                    </pre>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[#334B68]">
+                    <span>3. 将步骤 1 输出的 synctool://relay?... 链接粘贴至上方保存。</span>
+                    <button
+                      type="button"
+                      onClick={() => void copyText(RELAY_REPO_URL, 'repo-url', '仓库地址已复制')}
+                      className="cb-btn-glass px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0062CC] inline-flex items-center gap-1"
+                    >
+                      {copiedKey === 'repo-url' ? (
+                        <Check className="w-3.5 h-3.5 text-[#00823B]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      开源地址
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1504,6 +1669,58 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   })}
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {showUnlockModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 cb-glass-overlay">
+            <div className="cb-glass-modal w-full max-w-sm rounded-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[15px] font-semibold text-[#0B192E]">验证</span>
+                <button
+                  type="button"
+                  disabled={unlockingRelay}
+                  onClick={() => setShowUnlockModal(false)}
+                  className="cb-btn-glass p-1.5 rounded-lg text-[#334B68]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <input
+                type="password"
+                autoFocus
+                value={unlockCodeDraft}
+                onChange={(e) => setUnlockCodeDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !unlockingRelay) {
+                    void handleUnlockOfficialRelay();
+                  } else if (e.key === 'Escape' && !unlockingRelay) {
+                    setShowUnlockModal(false);
+                  }
+                }}
+                placeholder="请输入验证码"
+                className="cb-input w-full px-3.5 py-2.5 rounded-xl text-[14px] text-[#0B192E]"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={unlockingRelay}
+                  onClick={() => setShowUnlockModal(false)}
+                  className="cb-btn-glass px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68]"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={unlockingRelay || !unlockCodeDraft.trim()}
+                  onClick={() => void handleUnlockOfficialRelay()}
+                  className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5"
+                >
+                  {unlockingRelay && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  确定
+                </button>
+              </div>
             </div>
           </div>
         )}

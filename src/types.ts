@@ -374,6 +374,7 @@ export interface ExportTabProps {
 export interface SyncRelayStatus {
   mode: 'default' | 'custom' | string;
   hasCustom: boolean;
+  officialUnlocked?: boolean;
 }
 
 export interface SyncPingInfo {

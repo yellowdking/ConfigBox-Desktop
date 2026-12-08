@@ -1,6 +1,6 @@
 export type NodeSource = 'SUBSCRIPTION' | 'CUSTOM';
 
-export type AppModule = 'profiles' | 'nodes' | 'groups' | 'rules' | 'export';
+export type AppModule = 'profiles' | 'nodes' | 'groups' | 'rules' | 'export' | 'sync';
 
 export interface ProfileMeta {
   id: string;
@@ -368,5 +368,118 @@ export interface ExportTabProps {
   onToggleSubServer: (running: boolean, port?: number) => Promise<number | null>;
   onOpenClashImport: (subUrl: string) => Promise<void>;
   onCreateBlankProfile: (name: string, withStarter: boolean) => Promise<boolean>;
+  onNotify: (msg: string, isError?: boolean) => void;
+}
+
+export interface SyncRelayStatus {
+  mode: 'default' | 'custom' | string;
+  hasCustom: boolean;
+}
+
+export interface SyncPingInfo {
+  ok: boolean;
+  latencyMs: number;
+}
+
+export interface SyncPairedDevice {
+  deviceId: string;
+  label: string;
+  platform: string;
+  pairedAt: number;
+}
+
+export interface SyncOverview {
+  relay: SyncRelayStatus;
+  localDeviceId: string;
+  localDeviceLabel: string;
+  pairedDevices: SyncPairedDevice[];
+}
+
+export interface SyncInboxItem {
+  itemId: string;
+  msgId: string;
+  senderDeviceId: string;
+  senderLabel: string;
+  senderPlatform: string;
+  createdAt: number;
+  expiresAt: number;
+  totalBytes: number;
+  profileCount: number;
+  profileNames: string[];
+  exportedAt: string;
+}
+
+export interface SyncReceivePreview {
+  previewId: string;
+  sourceDevice: string;
+  sourcePlatform: string;
+  exportedAt: string;
+  profileCount: number;
+  profileNames: string[];
+}
+
+export interface SyncFlowSession {
+  sessionId: string;
+  purpose: 'pair' | 'oneshot' | 'direct' | 'receive' | string;
+  role: 'initiator' | 'responder' | string;
+  mode: number;
+  state: string;
+  pairUri?: string;
+  roomCode?: string;
+  expiresAt?: string;
+}
+
+export interface SyncFlowStatus {
+  sessionId: string;
+  purpose: string;
+  role: string;
+  mode: number;
+  state:
+    | 'waiting_peer'
+    | 'awaiting_sas_input'
+    | 'awaiting_sas_confirm'
+    | 'transferring'
+    | 'ready_preview'
+    | 'completed'
+    | 'error'
+    | 'cancelled'
+    | string;
+  pairUri?: string;
+  roomCode?: string;
+  expiresAt?: string;
+  sas?: string;
+  sasAttemptsRemaining?: number;
+  bytesDone?: number;
+  bytesTotal?: number;
+  message?: string;
+  pairedDevice?: SyncPairedDevice;
+  preview?: SyncReceivePreview;
+}
+
+export interface SyncDirectSendResult {
+  status: 'sent_spool' | 'suggest_pipe' | 'pipe_offer_ready' | string;
+  msgId?: string;
+  sessionId?: string;
+  pairUri?: string;
+  roomCode?: string;
+  expiresAt?: string;
+  message?: string;
+}
+
+export interface SyncImportSummary {
+  mode: 'merge' | 'overwrite' | string;
+  profilesAdded: number;
+  profilesUpdated: number;
+  totalProfiles: number;
+}
+
+export interface SyncApplyResponse {
+  summary: SyncImportSummary;
+  snapshot: PoolSnapshot;
+}
+
+export interface SyncTabProps {
+  snapshot: PoolSnapshot;
+  onSnapshotUpdated: (next: PoolSnapshot) => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }

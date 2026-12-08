@@ -98,12 +98,6 @@ jobs:
                       "tauri_args": "--no-bundle --target aarch64-apple-darwin",
                   },
                   {
-                      "name": "macos-x64",
-                      "os": "macos-latest",
-                      "target": "x86_64-apple-darwin",
-                      "tauri_args": "--no-bundle --target x86_64-apple-darwin",
-                  },
-                  {
                       "name": "linux-x64",
                       "os": "ubuntu-22.04",
                       "target": "x86_64-unknown-linux-gnu",
@@ -163,7 +157,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
-          key: ${{ matrix.name }}-nobundle-v140
+          key: ${{ matrix.name }}-nobundle-v150
 
       - name: Install frontend dependencies
         run: npm install
@@ -178,7 +172,6 @@ jobs:
           target_map = {
               "x86_64-pc-windows-msvc": ("windows", "amd64", "v1", ".exe"),
               "aarch64-apple-darwin": ("darwin", "arm64", "", ""),
-              "x86_64-apple-darwin": ("darwin", "amd64", "v1", ""),
               "x86_64-unknown-linux-gnu": ("linux", "amd64", "v1", ""),
           }
           rust_target = os.environ["RUST_TARGET"]
@@ -271,10 +264,9 @@ jobs:
               size_mb = os.path.getsize(dst) / (1024 * 1024)
               print(f"Collected standalone Windows executable: {dst} ({size_mb:.2f} MB)")
 
-          elif name.startswith("macos-"):
+          elif name == "macos-arm64":
               bin_path = find_binary("ConfigBox")
-              arch_label = "arm64" if "arm64" in name else "x64"
-              stage_root = os.path.join("src-tauri", "target", f"stage-{arch_label}")
+              stage_root = os.path.join("src-tauri", "target", "stage-arm64")
               if os.path.exists(stage_root):
                   shutil.rmtree(stage_root)
               app_dir = os.path.join(stage_root, "ConfigBox.app")
@@ -310,7 +302,7 @@ jobs:
               with open(os.path.join(app_dir, "Contents", "Info.plist"), "wb") as pf:
                   plistlib.dump(info_plist, pf)
 
-              archive_path = os.path.join(out_dir, f"ConfigBox-macos-{arch_label}.app.tar.gz")
+              archive_path = os.path.join(out_dir, "ConfigBox-macos-arm64.app.tar.gz")
               with tarfile.open(archive_path, "w:gz") as tf:
                   tf.add(app_dir, arcname="ConfigBox.app")
               print(f"Collected standalone macOS bundle archive: {archive_path}")
@@ -360,17 +352,15 @@ jobs:
           files: |
             release-assets/ConfigBox.exe
             release-assets/ConfigBox-macos-arm64.app.tar.gz
-            release-assets/ConfigBox-macos-x64.app.tar.gz
             release-assets/ConfigBox-linux-x64
           body: |
             ### 免安装单文件直开
             - **Windows (x64)**：下载 **[`ConfigBox.exe`](https://github.com/yellowdking/ConfigBox-Desktop/releases/download/${{ github.ref_name }}/ConfigBox.exe)** 放到任意目录双击运行，自动在同级生成 `BoxConfig/`
-            - **macOS**：`ConfigBox-macos-arm64.app.tar.gz`（Apple Silicon） / `ConfigBox-macos-x64.app.tar.gz`（Intel），解压运行 `ConfigBox.app`，同级生成 `BoxConfig/`
+            - **macOS (Apple Silicon `arm64`)**：`ConfigBox-macos-arm64.app.tar.gz`，解压运行 `ConfigBox.app`，同级生成 `BoxConfig/`
             - **Linux (x64)**：`ConfigBox-linux-x64`（`chmod +x` 直接运行，同级生成 `BoxConfig/`）
 
             ### ${{ github.ref_name }} 更新摘要
-            - **批量操作与撤销**：节点、中转绑定与规则支持多选批量管理，单次删除支持一键撤销
-            - **基础配置与余量**：支持编辑配置常用项与原始 YAML，配置与节点订阅展示流量及到期时间
-            - **编辑与体验优化**：支持节点编辑页管理所属策略组与复制链接，支持 `smart` 策略组、常用协议链接导出及单实例窗口唤起
+            - **多端同步**：支持电脑与手机扫码、房间码发送接收及已配对设备推送与收件箱同步
+            - **苹果液态玻璃与高清显示**：全新苹果液态玻璃界面与原生高分屏高清文字渲染
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

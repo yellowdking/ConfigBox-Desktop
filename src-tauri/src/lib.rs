@@ -4,6 +4,7 @@ pub mod network;
 pub mod speedtest;
 pub mod storage;
 pub mod sub_server;
+pub mod sync;
 pub mod uri_parser;
 pub mod yaml_codec;
 
@@ -14,6 +15,11 @@ use crate::models::{
 use crate::speedtest::SpeedtestController;
 use crate::storage::StorageManager;
 use crate::sub_server::{ResolvedSubscription, SubServerController, SubscriptionProvider};
+use crate::sync::{
+    ConfigBoxSyncBundle, SyncApplyResponse, SyncBundleSummary, SyncController,
+    SyncDirectSendResult, SyncFlowSession, SyncFlowStatus, SyncImportSummary, SyncInboxItem,
+    SyncOverview, SyncPingInfo, SyncRelayStatus,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -192,6 +198,7 @@ pub struct AppRuntime {
     store: Mutex<RuntimeStore>,
     sub_server: SubServerController,
     speedtest: SpeedtestController,
+    sync: SyncController,
 }
 
 impl Default for AppRuntime {
@@ -210,7 +217,146 @@ impl AppRuntime {
             store: Mutex::new(RuntimeStore::from_storage(storage)),
             sub_server: SubServerController::new(),
             speedtest: SpeedtestController::new(),
+            sync: SyncController::new(),
         }
+    }
+
+    pub fn export_sync_bundle(&self, scope: &str) -> Result<(String, SyncBundleSummary), String> {
+        let guard = self
+            .store
+            .lock()
+            .map_err(|_| "存储状态锁异常".to_string())?;
+        let settings = guard.load_settings();
+        let all_profiles = guard.load_all_profiles();
+        let profiles = if scope.trim().eq_ignore_ascii_case("active") {
+            let active = if !settings.active_profile_id.is_empty() {
+                guard.load_profile(&settings.active_profile_id)
+            } else {
+                all_profiles.first().cloned()
+            }
+            .ok_or_else(|| "当前无可用配置".to_string())?;
+            vec![active]
+        } else {
+            if all_profiles.is_empty() {
+                return Err("当前无可用配置".to_string());
+            }
+            all_profiles
+        };
+
+        let exported_at = crate::sync::now_rfc3339_utc();
+        let profile_names: Vec<String> = profiles.iter().map(|p| p.meta.name.clone()).collect();
+        let active_id = if !settings.active_profile_id.is_empty()
+            && profiles
+                .iter()
+                .any(|p| p.meta.id == settings.active_profile_id)
+        {
+            settings.active_profile_id.clone()
+        } else {
+            profiles
+                .first()
+                .map(|p| p.meta.id.clone())
+                .unwrap_or_default()
+        };
+
+        let bundle = ConfigBoxSyncBundle {
+            schema_version: 1,
+            exported_at: exported_at.clone(),
+            source_platform: crate::sync::current_sync_platform().to_string(),
+            source_device: String::new(),
+            active_profile_id: active_id,
+            profiles,
+        };
+        let bundle_json = serde_json::to_string(&bundle)
+            .map_err(|e| format!("编码同步数据失败: {e}"))?;
+        let summary = SyncBundleSummary {
+            profile_count: profile_names.len(),
+            profile_names,
+            exported_at,
+            source_device: String::new(),
+        };
+        Ok((bundle_json, summary))
+    }
+
+    pub fn import_sync_bundle(&self, bundle_json: &str, mode: &str) -> Result<SyncImportSummary, String> {
+        let bundle = crate::sync::decode_sync_bundle(bundle_json)?;
+        let clean_mode = if mode.trim().eq_ignore_ascii_case("overwrite") {
+            "overwrite"
+        } else {
+            "merge"
+        };
+        let incoming = crate::sync::sanitize_incoming_profiles(bundle.profiles);
+        if incoming.is_empty() {
+            return Err("同步配置内容为空".to_string());
+        }
+
+        let mut guard = self
+            .store
+            .lock()
+            .map_err(|_| "存储状态锁异常".to_string())?;
+
+        let mut profiles_added = 0usize;
+        let mut profiles_updated = 0usize;
+        let incoming_ids: HashSet<String> = incoming.iter().map(|p| p.meta.id.clone()).collect();
+
+        if clean_mode == "overwrite" {
+            let existing_ids: Vec<String> = guard
+                .cache
+                .profiles_by_id
+                .keys()
+                .cloned()
+                .collect();
+            for p in &incoming {
+                if guard.cache.profiles_by_id.contains_key(&p.meta.id) {
+                    profiles_updated += 1;
+                } else {
+                    profiles_added += 1;
+                }
+                guard.save_profile(p)?;
+            }
+            for old_id in existing_ids {
+                if !incoming_ids.contains(&old_id) {
+                    let _ = guard.delete_profile(&old_id);
+                }
+            }
+            let mut settings = guard.load_settings();
+            if incoming_ids.contains(&bundle.active_profile_id) {
+                settings.active_profile_id = bundle.active_profile_id.clone();
+            } else if let Some(first) = incoming.first() {
+                settings.active_profile_id = first.meta.id.clone();
+            }
+            let _ = guard.save_settings(&settings);
+        } else {
+            for p in &incoming {
+                if guard.cache.profiles_by_id.contains_key(&p.meta.id) {
+                    profiles_updated += 1;
+                } else {
+                    profiles_added += 1;
+                }
+                guard.save_profile(p)?;
+            }
+            let mut settings = guard.load_settings();
+            if settings.active_profile_id.is_empty()
+                || !guard
+                    .cache
+                    .profiles_by_id
+                    .contains_key(&settings.active_profile_id)
+            {
+                if incoming_ids.contains(&bundle.active_profile_id) {
+                    settings.active_profile_id = bundle.active_profile_id.clone();
+                } else if let Some(first) = incoming.first() {
+                    settings.active_profile_id = first.meta.id.clone();
+                }
+                let _ = guard.save_settings(&settings);
+            }
+        }
+
+        let total_profiles = guard.cache.profiles_by_id.len();
+        Ok(SyncImportSummary {
+            mode: clean_mode.to_string(),
+            profiles_added,
+            profiles_updated,
+            total_profiles,
+        })
     }
 
     pub fn reload_from_disk(&self) -> Result<(), String> {
@@ -1785,6 +1931,431 @@ async fn patch_node_raw_yaml(
 }
 
 // ============================================================================
+// Cross-Device Sync (synctool) IPC Commands
+// ============================================================================
+
+#[tauri::command]
+async fn sync_get_overview(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+) -> Result<SyncOverview, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(&data_root, Some(app), "getOverview", serde_json::json!({}), 20)
+        .await
+}
+
+#[tauri::command]
+async fn sync_set_relay_mode(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    mode: String,
+    custom_uri: Option<String>,
+) -> Result<SyncRelayStatus, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "setRelayMode",
+            serde_json::json!({
+                "mode": mode,
+                "customUri": custom_uri.unwrap_or_default(),
+            }),
+            20,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_set_device_label(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    label: String,
+) -> Result<String, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "setDeviceLabel",
+            serde_json::json!({ "label": label }),
+            15,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_ping_relay(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    draft_uri: Option<String>,
+) -> Result<SyncPingInfo, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "pingRelay",
+            serde_json::json!({ "draftUri": draft_uri.unwrap_or_default() }),
+            20,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_list_inbox(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+) -> Result<Vec<SyncInboxItem>, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(&data_root, Some(app), "listInbox", serde_json::json!({}), 25)
+        .await
+}
+
+#[tauri::command]
+async fn sync_start_watch_inbox(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+) -> Result<bool, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(&data_root, Some(app), "startWatchInbox", serde_json::json!({}), 15)
+        .await
+}
+
+#[tauri::command]
+async fn sync_stop_watch_inbox(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+) -> Result<bool, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(&data_root, Some(app), "stopWatchInbox", serde_json::json!({}), 10)
+        .await
+}
+
+#[tauri::command]
+async fn sync_apply_inbox_item(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    item_id: String,
+    import_mode: String,
+) -> Result<SyncApplyResponse, String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct BundleWrap {
+        bundle_json: String,
+    }
+    let data_root = state.data_dir_path();
+    let wrap: BundleWrap = state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "fetchInboxBundle",
+            serde_json::json!({ "itemId": item_id }),
+            95,
+        )
+        .await?;
+    let summary = state.import_sync_bundle(&wrap.bundle_json, &import_mode)?;
+    let snapshot = state.build_snapshot()?;
+    Ok(SyncApplyResponse { summary, snapshot })
+}
+
+#[tauri::command]
+async fn sync_dismiss_inbox_item(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    item_id: String,
+) -> Result<bool, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "dismissInboxItem",
+            serde_json::json!({ "itemId": item_id }),
+            35,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_revoke_device(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    device_id: String,
+) -> Result<bool, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "revokeDevice",
+            serde_json::json!({ "deviceId": device_id }),
+            20,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_send_to_device(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    device_id: String,
+    delivery_mode: String,
+    scope: Option<String>,
+) -> Result<SyncDirectSendResult, String> {
+    let (bundle_json, summary) = state.export_sync_bundle(scope.as_deref().unwrap_or("all"))?;
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "sendToDevice",
+            serde_json::json!({
+                "deviceId": device_id,
+                "deliveryMode": delivery_mode,
+                "bundleJson": bundle_json,
+                "summary": summary,
+            }),
+            95,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_start_pair(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    mode: i32,
+    include_relay: bool,
+) -> Result<SyncFlowSession, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "startPair",
+            serde_json::json!({
+                "mode": mode,
+                "includeRelay": include_relay,
+            }),
+            25,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_accept_pair(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    code_or_uri: String,
+) -> Result<SyncFlowSession, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "acceptPair",
+            serde_json::json!({ "codeOrUri": code_or_uri }),
+            25,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_start_oneshot_send(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    mode: i32,
+    include_relay: bool,
+    scope: Option<String>,
+) -> Result<SyncFlowSession, String> {
+    let (bundle_json, summary) = state.export_sync_bundle(scope.as_deref().unwrap_or("all"))?;
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "startOneShotSend",
+            serde_json::json!({
+                "mode": mode,
+                "includeRelay": include_relay,
+                "bundleJson": bundle_json,
+                "summary": summary,
+            }),
+            25,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_start_receive(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    code_or_uri: String,
+) -> Result<SyncFlowSession, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "startReceive",
+            serde_json::json!({ "codeOrUri": code_or_uri }),
+            25,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_apply_preview(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    preview_id: String,
+    import_mode: String,
+) -> Result<SyncApplyResponse, String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct BundleWrap {
+        bundle_json: String,
+    }
+    let data_root = state.data_dir_path();
+    let wrap: BundleWrap = state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "takePreviewBundle",
+            serde_json::json!({ "previewId": preview_id }),
+            15,
+        )
+        .await?;
+    let summary = state.import_sync_bundle(&wrap.bundle_json, &import_mode)?;
+    let snapshot = state.build_snapshot()?;
+    Ok(SyncApplyResponse { summary, snapshot })
+}
+
+#[tauri::command]
+async fn sync_discard_preview(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    preview_id: String,
+) -> Result<bool, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "discardPreview",
+            serde_json::json!({ "previewId": preview_id }),
+            10,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_get_flow_status(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    session_id: String,
+) -> Result<SyncFlowStatus, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "getFlowStatus",
+            serde_json::json!({ "sessionId": session_id }),
+            10,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_submit_sas(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    session_id: String,
+    sas_code: String,
+) -> Result<bool, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "submitSas",
+            serde_json::json!({
+                "sessionId": session_id,
+                "sasCode": sas_code,
+            }),
+            10,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_confirm_sas(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    session_id: String,
+    approved: bool,
+) -> Result<bool, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "confirmSas",
+            serde_json::json!({
+                "sessionId": session_id,
+                "approved": approved,
+            }),
+            10,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn sync_cancel_flow(
+    app: AppHandle,
+    state: State<'_, Arc<AppRuntime>>,
+    session_id: String,
+) -> Result<bool, String> {
+    let data_root = state.data_dir_path();
+    state
+        .sync
+        .call_rpc(
+            &data_root,
+            Some(app),
+            "cancelFlow",
+            serde_json::json!({ "sessionId": session_id }),
+            10,
+        )
+        .await
+}
+
+// ============================================================================
 // Application Bootstrap
 // ============================================================================
 
@@ -1843,9 +2414,11 @@ pub fn run() {
                 match event {
                     WindowEvent::CloseRequested { .. } => {
                         runtime_close.speedtest.cancel();
+                        runtime_close.sync.shutdown_blocking();
                     }
                     WindowEvent::Destroyed => {
                         runtime_close.speedtest.cancel();
+                        runtime_close.sync.shutdown_blocking();
                         window.app_handle().exit(0);
                     }
                     _ => {}
@@ -1883,6 +2456,27 @@ pub fn run() {
             toggle_sub_server,
             open_clash_import,
             open_data_dir,
+            sync_get_overview,
+            sync_set_relay_mode,
+            sync_set_device_label,
+            sync_ping_relay,
+            sync_list_inbox,
+            sync_start_watch_inbox,
+            sync_stop_watch_inbox,
+            sync_apply_inbox_item,
+            sync_dismiss_inbox_item,
+            sync_revoke_device,
+            sync_send_to_device,
+            sync_start_pair,
+            sync_accept_pair,
+            sync_start_oneshot_send,
+            sync_start_receive,
+            sync_apply_preview,
+            sync_discard_preview,
+            sync_get_flow_status,
+            sync_submit_sas,
+            sync_confirm_sas,
+            sync_cancel_flow,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ConfigBox Desktop");
@@ -2203,6 +2797,24 @@ mod tests {
         let snap3 = rt.build_snapshot().unwrap();
         assert_eq!(snap3.active_profile.as_ref().unwrap().proxies[0].name, "FlowNode-Edited");
 
+        // Verify export_sync_bundle + import_sync_bundle (merge & overwrite)
+        let (bundle_json, summary) = rt.export_sync_bundle("all").unwrap();
+        assert_eq!(summary.profile_count, 1);
+
+        let tmp_dir2 = std::env::temp_dir().join(format!(
+            "configbox_rt_sync_{}",
+            Uuid::new_v4().simple()
+        ));
+        let rt2 = AppRuntime::with_storage(StorageManager::with_root(tmp_dir2.clone(), true));
+        let merge_sum = rt2.import_sync_bundle(&bundle_json, "merge").unwrap();
+        assert_eq!(merge_sum.profiles_added, 1);
+        assert_eq!(merge_sum.total_profiles, 2);
+
+        let overwrite_sum = rt2.import_sync_bundle(&bundle_json, "overwrite").unwrap();
+        assert_eq!(overwrite_sum.profiles_updated, 1);
+        assert_eq!(overwrite_sum.total_profiles, 1);
+
         let _ = std::fs::remove_dir_all(&tmp_dir);
+        let _ = std::fs::remove_dir_all(&tmp_dir2);
     }
 }

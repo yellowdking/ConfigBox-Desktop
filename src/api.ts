@@ -7,6 +7,14 @@ import type {
   ProxyNode,
   SpeedtestRequest,
   SplitProfile,
+  SyncApplyResponse,
+  SyncDirectSendResult,
+  SyncFlowSession,
+  SyncFlowStatus,
+  SyncInboxItem,
+  SyncOverview,
+  SyncPingInfo,
+  SyncRelayStatus,
 } from './types';
 
 function normalizeSpeedtestItem(val: unknown): LatencyState {
@@ -285,6 +293,117 @@ export const api = {
 
   openDataDir(): Promise<void> {
     return invoke<void>('open_data_dir');
+  },
+
+  syncGetOverview(): Promise<SyncOverview> {
+    return invoke<SyncOverview>('sync_get_overview');
+  },
+
+  syncSetRelayMode(mode: 'default' | 'custom', customUri?: string): Promise<SyncRelayStatus> {
+    return invoke<SyncRelayStatus>('sync_set_relay_mode', {
+      mode,
+      customUri: customUri ?? null,
+    });
+  },
+
+  syncSetDeviceLabel(label: string): Promise<string> {
+    return invoke<string>('sync_set_device_label', { label });
+  },
+
+  syncPingRelay(draftUri?: string): Promise<SyncPingInfo> {
+    return invoke<SyncPingInfo>('sync_ping_relay', {
+      draftUri: draftUri ?? null,
+    });
+  },
+
+  syncListInbox(): Promise<SyncInboxItem[]> {
+    return invoke<SyncInboxItem[]>('sync_list_inbox');
+  },
+
+  syncStartWatchInbox(): Promise<boolean> {
+    return invoke<boolean>('sync_start_watch_inbox');
+  },
+
+  syncStopWatchInbox(): Promise<boolean> {
+    return invoke<boolean>('sync_stop_watch_inbox');
+  },
+
+  syncApplyInboxItem(
+    itemId: string,
+    importMode: 'merge' | 'overwrite',
+  ): Promise<SyncApplyResponse> {
+    return invoke<SyncApplyResponse>('sync_apply_inbox_item', { itemId, importMode });
+  },
+
+  syncDismissInboxItem(itemId: string): Promise<boolean> {
+    return invoke<boolean>('sync_dismiss_inbox_item', { itemId });
+  },
+
+  syncRevokeDevice(deviceId: string): Promise<boolean> {
+    return invoke<boolean>('sync_revoke_device', { deviceId });
+  },
+
+  syncSendToDevice(
+    deviceId: string,
+    deliveryMode: 'auto' | 'pipe',
+    scope: 'all' | 'active' = 'all',
+  ): Promise<SyncDirectSendResult> {
+    return invoke<SyncDirectSendResult>('sync_send_to_device', {
+      deviceId,
+      deliveryMode,
+      scope,
+    });
+  },
+
+  syncStartPair(mode: 1 | 2, includeRelay: boolean): Promise<SyncFlowSession> {
+    return invoke<SyncFlowSession>('sync_start_pair', { mode, includeRelay });
+  },
+
+  syncAcceptPair(codeOrUri: string): Promise<SyncFlowSession> {
+    return invoke<SyncFlowSession>('sync_accept_pair', { codeOrUri });
+  },
+
+  syncStartOneshotSend(
+    mode: 1 | 2,
+    includeRelay: boolean,
+    scope: 'all' | 'active' = 'all',
+  ): Promise<SyncFlowSession> {
+    return invoke<SyncFlowSession>('sync_start_oneshot_send', {
+      mode,
+      includeRelay,
+      scope,
+    });
+  },
+
+  syncStartReceive(codeOrUri: string): Promise<SyncFlowSession> {
+    return invoke<SyncFlowSession>('sync_start_receive', { codeOrUri });
+  },
+
+  syncApplyPreview(
+    previewId: string,
+    importMode: 'merge' | 'overwrite',
+  ): Promise<SyncApplyResponse> {
+    return invoke<SyncApplyResponse>('sync_apply_preview', { previewId, importMode });
+  },
+
+  syncDiscardPreview(previewId: string): Promise<boolean> {
+    return invoke<boolean>('sync_discard_preview', { previewId });
+  },
+
+  syncGetFlowStatus(sessionId: string): Promise<SyncFlowStatus> {
+    return invoke<SyncFlowStatus>('sync_get_flow_status', { sessionId });
+  },
+
+  syncSubmitSas(sessionId: string, sasCode: string): Promise<boolean> {
+    return invoke<boolean>('sync_submit_sas', { sessionId, sasCode });
+  },
+
+  syncConfirmSas(sessionId: string, approved: boolean): Promise<boolean> {
+    return invoke<boolean>('sync_confirm_sas', { sessionId, approved });
+  },
+
+  syncCancelFlow(sessionId: string): Promise<boolean> {
+    return invoke<boolean>('sync_cancel_flow', { sessionId });
   },
 };
 

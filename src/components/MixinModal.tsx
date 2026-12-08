@@ -167,11 +167,11 @@ export function MixinModal({
       <div className="w-full max-w-xl bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[84vh] overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between shrink-0">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">{modalTitle}</h3>
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">{modalTitle}</h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] transition-colors"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -181,7 +181,7 @@ export function MixinModal({
         <div className="p-5 overflow-y-auto space-y-4 flex-1">
           {/* Step 1: Donor selector */}
           <div className="space-y-2">
-            <div className="text-[12px] font-medium text-[#64748B]">
+            <div className="text-[12px] font-medium text-[#334B68]">
               1. 选择来源配置
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -194,8 +194,8 @@ export function MixinModal({
                     onClick={() => setSelectedDonorId(prof.meta.id)}
                     className={`px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors ${
                       active
-                        ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                        : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                        ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                        : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                     }`}
                   >
                     {prof.meta.name}
@@ -209,7 +209,7 @@ export function MixinModal({
             <>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-medium text-[#64748B]">
+                  <span className="text-[12px] font-medium text-[#334B68]">
                     2. 勾选策略组 ({selectedGroups.size}/{donor.proxyGroups.length})
                   </span>
                   {donor.proxyGroups.length > 0 && (
@@ -221,7 +221,7 @@ export function MixinModal({
                             new Set(donor.proxyGroups.map((g) => g.name)),
                           )
                         }
-                        className="text-[#0284C7] hover:underline font-medium"
+                        className="text-[#0062CC] hover:underline font-medium"
                       >
                         全选
                       </button>
@@ -229,7 +229,7 @@ export function MixinModal({
                         <button
                           type="button"
                           onClick={() => setSelectedGroups(new Set())}
-                          className="text-[#64748B] hover:text-[#DC2626]"
+                          className="text-[#334B68] hover:text-[#DC2626]"
                         >
                           清空
                         </button>
@@ -239,7 +239,7 @@ export function MixinModal({
                 </div>
 
                 {donor.proxyGroups.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#64748B] text-center">
+                  <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#334B68] text-center">
                     该配置暂无策略组
                   </div>
                 ) : (
@@ -268,16 +268,16 @@ export function MixinModal({
                             </span>
                             <span
                               className={`text-[13px] font-medium truncate ${
-                                sel ? 'text-[#059669]' : 'text-[#0F172A]'
+                                sel ? 'text-[#059669]' : 'text-[#0B192E]'
                               }`}
                             >
                               {g.name}
                             </span>
-                            <span className="text-[11px] text-[#64748B] shrink-0">
+                            <span className="text-[12px] text-[#334B68] shrink-0">
                               {g.proxies.length} 项
                             </span>
                           </div>
-                          <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[11px] font-semibold shrink-0">
+                          <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[12px] font-semibold shrink-0">
                             {g.type}
                           </span>
                         </div>
@@ -289,7 +289,7 @@ export function MixinModal({
 
               {/* Auto-populate toggle */}
               <div className="px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between">
-                <span className="text-[13px] font-medium text-[#0F172A]">
+                <span className="text-[13px] font-medium text-[#0B192E]">
                   自动填入当前节点
                 </span>
                 <button
@@ -314,7 +314,7 @@ export function MixinModal({
               {/* Target-group 1-click batch chips */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-medium text-[#64748B]">
+                  <span className="text-[12px] font-medium text-[#334B68]">
                     2. 按目标策略组批量勾选（已选 {selectedRuleIds.size} 条）
                   </span>
                   {donor.rules.length > 0 && (
@@ -330,7 +330,7 @@ export function MixinModal({
                             ),
                           )
                         }
-                        className="text-[#0284C7] hover:underline font-medium"
+                        className="text-[#0062CC] hover:underline font-medium"
                       >
                         全选
                       </button>
@@ -338,7 +338,7 @@ export function MixinModal({
                         <button
                           type="button"
                           onClick={() => setSelectedRuleIds(new Set())}
-                          className="text-[#64748B] hover:text-[#DC2626]"
+                          className="text-[#334B68] hover:text-[#DC2626]"
                         >
                           清空
                         </button>
@@ -361,7 +361,7 @@ export function MixinModal({
                           className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                             allChecked
                               ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
-                              : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                              : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                           }`}
                         >
                           {targetName} ({list.length})
@@ -374,7 +374,7 @@ export function MixinModal({
 
               {/* Search & rule items */}
               <div className="relative">
-                <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#334B68] absolute left-3 inset-y-0 my-auto pointer-events-none" />
                 <input
                   type="text"
                   value={ruleSearch}
@@ -383,7 +383,7 @@ export function MixinModal({
                     setVisibleLimit(80);
                   }}
                   placeholder="筛选规则..."
-                  className="w-full h-9 pl-9 pr-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                  className="w-full h-9 pl-9 pr-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68] focus:outline-none focus:border-[#007AFF] focus:bg-white"
                 />
               </div>
 
@@ -397,7 +397,7 @@ export function MixinModal({
                       className={`px-3 py-1.5 rounded-lg border cursor-pointer flex items-center gap-2 transition-colors ${
                         sel
                           ? 'bg-[#ECFDF5] border-[#059669] text-[#059669]'
-                          : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0F172A] hover:border-slate-300'
+                          : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0B192E] hover:border-slate-300'
                       }`}
                     >
                       <span
@@ -409,7 +409,7 @@ export function MixinModal({
                       >
                         {sel && <Check className="w-2.5 h-2.5 stroke-[2.5]" />}
                       </span>
-                      <span className="font-mono text-[11px] truncate">
+                      <span className="font-mono text-[12px] truncate">
                         {formatClashRule(rule)}
                       </span>
                     </div>
@@ -419,7 +419,7 @@ export function MixinModal({
                   <button
                     type="button"
                     onClick={() => setVisibleLimit((v) => v + 120)}
-                    className="w-full py-1.5 text-[12px] text-[#0284C7] hover:underline font-medium"
+                    className="w-full py-1.5 text-[12px] text-[#0062CC] hover:underline font-medium"
                   >
                     加载更多（剩余 {filteredRules.length - visibleLimit} 条）
                   </button>
@@ -434,7 +434,7 @@ export function MixinModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] hover:bg-slate-200/60 transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] hover:bg-slate-200/60 transition-colors"
           >
             取消
           </button>
@@ -442,7 +442,7 @@ export function MixinModal({
             type="button"
             disabled={!canConfirm || submitting}
             onClick={handleConfirm}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 disabled:pointer-events-none transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 disabled:pointer-events-none transition-colors"
           >
             {submitting ? '混入中...' : '混入当前配置'}
           </button>

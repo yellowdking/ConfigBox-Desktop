@@ -362,7 +362,7 @@ function LatencyChip({
       <button
         type="button"
         onClick={onClick}
-        className="px-2 py-0.5 rounded font-mono tabular-nums text-[11px] font-semibold bg-[#E0F2FE] text-[#0284C7] inline-flex items-center gap-1 shrink-0 transition-colors"
+        className="px-2 py-0.5 rounded font-mono tabular-nums text-[12px] font-semibold bg-[#007AFF]/12 text-[#0062CC] inline-flex items-center gap-1 shrink-0 transition-colors"
       >
         <Loader2 className="w-3 h-3 animate-spin shrink-0" />
         <span>测速中</span>
@@ -371,7 +371,7 @@ function LatencyChip({
   }
 
   let label = '测速';
-  let cls = 'bg-slate-100 text-[#64748B] hover:bg-[#E0F2FE] hover:text-[#0284C7]';
+  let cls = 'bg-slate-100 text-[#334B68] hover:bg-[#007AFF]/12 hover:text-[#0062CC]';
   let tip: string | undefined;
 
   if (typeof latency?.latencyMs === 'number') {
@@ -395,7 +395,7 @@ function LatencyChip({
       type="button"
       title={tip}
       onClick={onClick}
-      className={`px-2 py-0.5 rounded font-mono tabular-nums text-[11px] font-semibold transition-colors shrink-0 ${cls}`}
+      className={`px-2 py-0.5 rounded font-mono tabular-nums text-[12px] font-semibold transition-colors shrink-0 ${cls}`}
     >
       {label}
     </button>
@@ -423,7 +423,7 @@ function SpeedChip({
       <button
         type="button"
         onClick={onClick}
-        className="px-2 py-0.5 rounded font-mono tabular-nums text-[11px] font-semibold bg-[#E0F2FE] text-[#0284C7] inline-flex items-center gap-1 shrink-0 transition-colors"
+        className="px-2 py-0.5 rounded font-mono tabular-nums text-[12px] font-semibold bg-[#007AFF]/12 text-[#0062CC] inline-flex items-center gap-1 shrink-0 transition-colors"
       >
         <Loader2 className="w-3 h-3 animate-spin shrink-0" />
         <span>{liveLabel}</span>
@@ -439,7 +439,7 @@ function SpeedChip({
   if (speed >= 5) {
     cls = 'bg-[#ECFDF5] text-[#059669] hover:bg-emerald-100';
   } else if (speed >= 1) {
-    cls = 'bg-[#E0F2FE] text-[#0284C7] hover:bg-sky-100';
+    cls = 'bg-[#007AFF]/12 text-[#0062CC] hover:bg-sky-100';
   }
 
   const downMbps =
@@ -450,7 +450,7 @@ function SpeedChip({
       type="button"
       title={`${downMbps.toFixed(1)} Mbps`}
       onClick={onClick}
-      className={`px-2 py-0.5 rounded font-mono tabular-nums text-[11px] font-semibold transition-colors shrink-0 ${cls}`}
+      className={`px-2 py-0.5 rounded font-mono tabular-nums text-[12px] font-semibold transition-colors shrink-0 ${cls}`}
     >
       ↓ {formatSpeedMBps(speed)}
     </button>
@@ -474,7 +474,7 @@ function EgressIpChip({
         e.stopPropagation();
         onCopy(ip);
       }}
-      className="px-2 py-0.5 rounded bg-[#F8FAFC] hover:bg-slate-100 border border-[#E2E8F0] font-mono tabular-nums text-[10.5px] text-[#64748B] transition-colors shrink-0"
+      className="px-2 py-0.5 rounded bg-[#F8FAFC] hover:bg-slate-100 border border-[#E2E8F0] font-mono tabular-nums text-[12px] text-[#334B68] transition-colors shrink-0"
     >
       出口 {ip}
     </button>
@@ -504,8 +504,8 @@ function SpeedtestModePill({
             onClick={() => onChange(item.key)}
             className={`h-7 px-2.5 rounded-md text-[12px] transition-colors ${
               active
-                ? 'bg-white text-[#0284C7] font-semibold shadow-sm'
-                : 'text-[#64748B] hover:text-[#0F172A] font-medium'
+                ? 'bg-white text-[#0062CC] font-semibold shadow-sm'
+                : 'text-[#334B68] hover:text-[#0B192E] font-medium'
             }`}
           >
             {item.label}
@@ -557,8 +557,8 @@ function SpeedtestSettingsPopover({
         onClick={() => setOpen((v) => !v)}
         className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center transition-colors ${
           open
-            ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-            : 'bg-white text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] border-[#E2E8F0]'
+            ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+            : 'bg-white text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] border-[#E2E8F0]'
         }`}
       >
         <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -569,8 +569,8 @@ function SpeedtestSettingsPopover({
           {/* 并发流 */}
           <div className="space-y-1.5">
             <div
-              className={`text-[11.5px] font-medium ${
-                mode === 'full' ? 'text-[#0284C7]' : 'text-[#64748B]'
+              className={`text-[12px] font-medium ${
+                mode === 'full' ? 'text-[#0062CC]' : 'text-[#334B68]'
               }`}
             >
               并发流
@@ -592,8 +592,8 @@ function SpeedtestSettingsPopover({
                     onClick={() => onChange({ threads: opt.threads })}
                     className={`h-7 rounded-md text-[12px] transition-colors ${
                       sel
-                        ? 'bg-white text-[#0284C7] font-semibold shadow-sm'
-                        : 'text-[#64748B] hover:text-[#0F172A] font-medium'
+                        ? 'bg-white text-[#0062CC] font-semibold shadow-sm'
+                        : 'text-[#334B68] hover:text-[#0B192E] font-medium'
                     }`}
                   >
                     {opt.label}
@@ -606,7 +606,7 @@ function SpeedtestSettingsPopover({
           {/* 延迟地址 */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-medium text-[#64748B]">
+              <span className="text-[12px] font-medium text-[#334B68]">
                 延迟地址
               </span>
               <div className="flex items-center gap-1">
@@ -617,10 +617,10 @@ function SpeedtestSettingsPopover({
                       key={preset.label}
                       type="button"
                       onClick={() => onChange({ latencyUrl: preset.url })}
-                      className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+                      className={`px-2 py-0.5 rounded text-[12px] font-medium border transition-colors ${
                         sel
-                          ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                          : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
+                          ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                          : 'bg-[#F8FAFC] text-[#334B68] border-[#E2E8F0] hover:text-[#0B192E]'
                       }`}
                     >
                       {preset.label}
@@ -634,14 +634,14 @@ function SpeedtestSettingsPopover({
               value={settings.latencyUrl}
               onChange={(e) => onChange({ latencyUrl: e.target.value })}
               placeholder="https://..."
-              className="w-full h-7 px-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[11px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+              className="w-full h-7 px-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-white"
             />
           </div>
 
           {/* 测速地址 */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] font-medium text-[#64748B]">
+              <span className="text-[12px] font-medium text-[#334B68]">
                 测速地址
               </span>
               <div className="flex items-center gap-1">
@@ -652,10 +652,10 @@ function SpeedtestSettingsPopover({
                       key={preset.label}
                       type="button"
                       onClick={() => onChange({ downloadUrl: preset.url })}
-                      className={`px-1.5 py-0.5 rounded text-[11px] font-medium border transition-colors ${
+                      className={`px-1.5 py-0.5 rounded text-[12px] font-medium border transition-colors ${
                         sel
-                          ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                          : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
+                          ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                          : 'bg-[#F8FAFC] text-[#334B68] border-[#E2E8F0] hover:text-[#0B192E]'
                       }`}
                     >
                       {preset.label}
@@ -669,13 +669,13 @@ function SpeedtestSettingsPopover({
               value={settings.downloadUrl}
               onChange={(e) => onChange({ downloadUrl: e.target.value })}
               placeholder="https://..."
-              className="w-full h-7 px-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[11px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+              className="w-full h-7 px-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-white"
             />
           </div>
 
           {/* 超时 */}
           <div className="space-y-1.5">
-            <div className="text-[11.5px] font-medium text-[#64748B]">超时</div>
+            <div className="text-[12px] font-medium text-[#334B68]">超时</div>
             <div className="grid grid-cols-3 gap-1.5 p-0.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
               {TIMEOUT_OPTIONS.map((opt) => {
                 const sel = settings.timeoutMs === opt.value;
@@ -686,8 +686,8 @@ function SpeedtestSettingsPopover({
                     onClick={() => onChange({ timeoutMs: opt.value })}
                     className={`h-7 rounded-md font-mono tabular-nums text-[12px] transition-colors ${
                       sel
-                        ? 'bg-white text-[#0284C7] font-semibold shadow-sm'
-                        : 'text-[#64748B] hover:text-[#0F172A] font-medium'
+                        ? 'bg-white text-[#0062CC] font-semibold shadow-sm'
+                        : 'text-[#334B68] hover:text-[#0B192E] font-medium'
                     }`}
                   >
                     {opt.label}
@@ -1768,8 +1768,8 @@ export function NodesTab({
               onClick={() => setSubTab(item.idx)}
               className={`h-9 px-3 rounded-lg text-[13px] transition-colors truncate ${
                 isSelected
-                  ? 'bg-[#E0F2FE] text-[#0284C7] font-semibold'
-                  : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] font-medium'
+                  ? 'bg-[#007AFF]/12 text-[#0062CC] font-semibold'
+                  : 'text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] font-medium'
               }`}
             >
               {item.label}
@@ -1784,20 +1784,20 @@ export function NodesTab({
           {/* White Filter & Actions Card */}
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-3">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#334B68] absolute left-3.5 inset-y-0 my-auto pointer-events-none" />
               <input
                 ref={nodeSearchRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="搜索节点名称或服务器地址..."
-                className="w-full h-9 pl-9 pr-8 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#0284C7] focus:bg-white transition-colors"
+                className="w-full h-9 pl-9 pr-8 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68] focus:outline-none focus:border-[#007AFF] focus:bg-white transition-colors"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A]"
+                  className="absolute right-2 inset-y-0 my-auto h-6 w-6 flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1815,8 +1815,8 @@ export function NodesTab({
                     onClick={() => setSelectedFilter(tag)}
                     className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                       sel
-                        ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                        : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A] hover:border-slate-300'
+                        ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                        : 'bg-[#F8FAFC] text-[#334B68] border-[#E2E8F0] hover:text-[#0B192E] hover:border-slate-300'
                     }`}
                   >
                     {tag}
@@ -1856,9 +1856,9 @@ export function NodesTab({
                         selectedNodes.length > 0 ? selectedNodes : filteredNodes,
                       )
                     }
-                    className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+                    className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0B192E] inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
                   >
-                    <Gauge className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <Gauge className="w-3.5 h-3.5 text-[#0062CC]" />
                     <span>
                       {selectedNodes.length > 0
                         ? `测速已选 (${selectedNodes.length})`
@@ -1878,8 +1878,8 @@ export function NodesTab({
                   onClick={() => setNodeSort((prev) => nextSortMode(prev))}
                   className={`h-8 px-2.5 rounded-lg border text-[12px] font-medium tabular-nums inline-flex items-center gap-1.5 transition-colors ${
                     nodeSort !== 'default'
-                      ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                      : 'bg-white text-[#0F172A] border-[#E2E8F0] hover:bg-[#F8FAFC]'
+                      ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                      : 'bg-white text-[#0B192E] border-[#E2E8F0] hover:bg-[#F8FAFC]'
                   }`}
                 >
                   <ArrowUpDown className="w-3.5 h-3.5" />
@@ -1901,7 +1901,7 @@ export function NodesTab({
                         return next;
                       })
                     }
-                    className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[#0284C7] hover:bg-[#E0F2FE]/50 transition-colors"
+                    className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[#0062CC] hover:bg-[#007AFF]/12/50 transition-colors"
                   >
                     {filteredNodes.every((n) => selectedNodeIds.has(n.id))
                       ? '取消全选'
@@ -1924,7 +1924,7 @@ export function NodesTab({
                   type="button"
                   disabled={domainNodes.length === 0}
                   onClick={() => setShowDomainConfirm(true)}
-                  className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] tabular-nums inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+                  className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0B192E] tabular-nums inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
                 >
                   <Globe className="w-3.5 h-3.5 text-[#059669]" />
                   <span>域名转IP ({domainNodes.length})</span>
@@ -1934,9 +1934,9 @@ export function NodesTab({
                   <button
                     type="button"
                     onClick={() => setShowRestoreDomainConfirm(true)}
-                    className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 transition-colors"
+                    className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0B192E] inline-flex items-center gap-1.5 transition-colors"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <RotateCcw className="w-3.5 h-3.5 text-[#0062CC]" />
                     <span>恢复域名 ({restorableNodes.length})</span>
                   </button>
                 )}
@@ -1945,9 +1945,9 @@ export function NodesTab({
                   <button
                     type="button"
                     onClick={() => setShowImportFromProfile(true)}
-                    className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 transition-colors"
+                    className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0B192E] inline-flex items-center gap-1.5 transition-colors"
                   >
-                    <ArrowLeftRight className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <ArrowLeftRight className="w-3.5 h-3.5 text-[#0062CC]" />
                     <span>跨配置引入</span>
                   </button>
                 )}
@@ -1956,7 +1956,7 @@ export function NodesTab({
               <button
                 type="button"
                 onClick={() => setShowAddNodeModal(true)}
-                className="h-8 px-3.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
+                className="h-8 px-3.5 rounded-lg bg-[#007AFF] hover:bg-[#0062CC] text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>添加节点</span>
@@ -1967,14 +1967,14 @@ export function NodesTab({
           {/* Node Cards List */}
           {proxies.length === 0 ? (
             <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 flex flex-col items-start gap-3">
-              <div className="text-[15px] font-semibold text-[#0F172A]">
+              <div className="text-[15px] font-semibold text-[#0B192E]">
                 暂无节点
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowAddNodeModal(true)}
-                  className="h-9 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+                  className="h-9 px-4 rounded-xl bg-[#007AFF] hover:bg-[#0062CC] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   <span>添加节点</span>
@@ -1991,7 +1991,7 @@ export function NodesTab({
               </div>
             </div>
           ) : filteredNodes.length === 0 ? (
-            <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 text-center text-[13px] text-[#64748B]">
+            <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 text-center text-[13px] text-[#334B68]">
               无匹配节点
             </div>
           ) : (
@@ -2011,7 +2011,7 @@ export function NodesTab({
                     onClick={() => setEditingNode(node)}
                     className={`rounded-xl px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
                       isSelected
-                        ? 'bg-[#E0F2FE]/20 border-[1.5px] border-[#0284C7]'
+                        ? 'bg-[#007AFF]/12/20 border-[1.5px] border-[#007AFF]'
                         : 'bg-white border border-[#E2E8F0] hover:border-slate-300'
                     }`}
                   >
@@ -2031,8 +2031,8 @@ export function NodesTab({
                         aria-label="选择节点"
                         className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
                           isSelected
-                            ? 'bg-[#0284C7] border-[#0284C7] text-white'
-                            : 'bg-white border-slate-300 hover:border-[#0284C7]'
+                            ? 'bg-[#007AFF] border-[#007AFF] text-white'
+                            : 'bg-white border-slate-300 hover:border-[#007AFF]'
                         }`}
                       >
                         {isSelected && <Check className="w-3 h-3 stroke-[2.5]" />}
@@ -2041,22 +2041,22 @@ export function NodesTab({
                       <div className="min-w-0 flex-1 space-y-1.5">
                         {/* Line 1: Name + Protocol + Source */}
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[14px] font-semibold text-[#0F172A] truncate max-w-[360px]">
+                          <span className="text-[14px] font-semibold text-[#0B192E] truncate max-w-[360px]">
                             {node.name}
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0284C7] font-mono text-[10px] font-semibold shrink-0">
+                          <span className="px-2 py-0.5 rounded bg-[#007AFF]/12 text-[#0062CC] font-mono text-[12px] font-semibold shrink-0">
                             {node.type.toUpperCase()}
                           </span>
                           {node.source === 'CUSTOM' ? (
-                            <span className="px-2 py-0.5 rounded bg-[#ECFDF5] text-[#059669] font-mono text-[10px] font-semibold shrink-0">
+                            <span className="px-2 py-0.5 rounded bg-[#ECFDF5] text-[#059669] font-mono text-[12px] font-semibold shrink-0">
                               自定义
                             </span>
                           ) : subName ? (
-                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold shrink-0">
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[12px] font-semibold shrink-0">
                               {subName}
                             </span>
                           ) : node.originProfileName ? (
-                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold shrink-0">
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[12px] font-semibold shrink-0">
                               池:{node.originProfileName}
                             </span>
                           ) : null}
@@ -2064,7 +2064,7 @@ export function NodesTab({
 
                         {/* Line 2: server:port + Speedtest Chips + 转IP + 中转 */}
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-[12px] text-[#64748B] truncate max-w-[320px]">
+                          <span className="font-mono text-[12px] text-[#334B68] truncate max-w-[320px]">
                             {formatHostPort(node.server, node.port)}
                           </span>
 
@@ -2096,7 +2096,7 @@ export function NodesTab({
                                 e.stopPropagation();
                                 void onConvertDomainToIp([node.id]);
                               }}
-                              className="px-2 py-0.5 rounded bg-[#ECFDF5] hover:bg-emerald-100 text-[#059669] font-mono text-[10px] font-semibold transition-colors"
+                              className="px-2 py-0.5 rounded bg-[#ECFDF5] hover:bg-emerald-100 text-[#059669] font-mono text-[12px] font-semibold transition-colors"
                             >
                               转IP
                             </button>
@@ -2108,25 +2108,25 @@ export function NodesTab({
                                 e.stopPropagation();
                                 void onRestoreDomain([node.id]);
                               }}
-                              className="px-2 py-0.5 rounded bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] font-mono text-[10px] font-semibold transition-colors"
+                              className="px-2 py-0.5 rounded bg-[#007AFF]/12 hover:bg-sky-200/70 text-[#0062CC] font-mono text-[12px] font-semibold transition-colors"
                             >
                               恢复域名
                             </button>
                           ) : null}
 
                           {node.dialerProxy && (
-                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold">
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[12px] font-semibold">
                               中转: {node.dialerProxy}
                             </span>
                           )}
 
                           {relayStatus === 'disabled' && (
-                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[10px] font-semibold">
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[12px] font-semibold">
                               目标已停用
                             </span>
                           )}
                           {relayStatus === 'missing' && (
-                            <span className="px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] text-[10px] font-semibold">
+                            <span className="px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] text-[12px] font-semibold">
                               目标缺失
                             </span>
                           )}
@@ -2146,7 +2146,7 @@ export function NodesTab({
                             disabled={idx === 0}
                             onClick={() => void handleMoveNode(node.id, 'top')}
                             title="置顶"
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                           >
                             <ArrowUpToLine className="w-3.5 h-3.5" />
                           </button>
@@ -2155,7 +2155,7 @@ export function NodesTab({
                             disabled={idx === 0}
                             onClick={() => void handleMoveNode(node.id, 'up')}
                             title="上移"
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                           >
                             <ArrowUp className="w-4 h-4" />
                           </button>
@@ -2164,7 +2164,7 @@ export function NodesTab({
                             disabled={idx === filteredNodes.length - 1}
                             onClick={() => void handleMoveNode(node.id, 'down')}
                             title="下移"
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                           >
                             <ArrowDown className="w-4 h-4" />
                           </button>
@@ -2173,7 +2173,7 @@ export function NodesTab({
                             disabled={idx === filteredNodes.length - 1}
                             onClick={() => void handleMoveNode(node.id, 'bottom')}
                             title="置底"
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                           >
                             <ArrowDownToLine className="w-3.5 h-3.5" />
                           </button>
@@ -2185,7 +2185,7 @@ export function NodesTab({
                           type="button"
                           onClick={() => setTransferringNodes([node])}
                           title="跨配置复制/移动"
-                          className="w-7 h-7 rounded-lg flex items-center justify-center text-[#0284C7] hover:bg-[#E0F2FE]/60 transition-colors"
+                          className="w-7 h-7 rounded-lg flex items-center justify-center text-[#0062CC] hover:bg-[#007AFF]/12/60 transition-colors"
                         >
                           <FolderInput className="w-4 h-4" />
                         </button>
@@ -2209,14 +2209,14 @@ export function NodesTab({
                   <button
                     type="button"
                     onClick={() => setVisibleLimit((v) => v + PAGE_STEP)}
-                    className="flex-1 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#0284C7] transition-colors"
+                    className="flex-1 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#0062CC] transition-colors"
                   >
                     加载更多（已显示 {visibleLimit} / {filteredNodes.length}）
                   </button>
                   <button
                     type="button"
                     onClick={() => setVisibleLimit(filteredNodes.length)}
-                    className="px-4 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] transition-colors"
+                    className="px-4 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] transition-colors"
                   >
                     显示全部
                   </button>
@@ -2227,15 +2227,15 @@ export function NodesTab({
 
           {/* Floating Bottom Batch Action Bar */}
           {selectedNodes.length > 0 && (
-            <div className="sticky bottom-3 z-20 bg-white border-[1.5px] border-[#0284C7] shadow-lg rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="sticky bottom-3 z-20 bg-white border-[1.5px] border-[#007AFF] shadow-lg rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3">
-                <span className="text-[13px] font-semibold text-[#0F172A] tabular-nums">
+                <span className="text-[13px] font-semibold text-[#0B192E] tabular-nums">
                   已选 {selectedNodes.length} 个
                 </span>
                 <button
                   type="button"
                   onClick={() => setSelectedNodeIds(new Set())}
-                  className="text-[12px] text-[#64748B] hover:text-[#0F172A]"
+                  className="text-[12px] text-[#334B68] hover:text-[#0B192E]"
                 >
                   清空
                 </button>
@@ -2245,7 +2245,7 @@ export function NodesTab({
                 <button
                   type="button"
                   onClick={() => void copyNodeUris(selectedNodes)}
-                  className="h-8 px-2.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[#0F172A] text-[12px] font-medium transition-colors"
+                  className="h-8 px-2.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[#0B192E] text-[12px] font-medium transition-colors"
                 >
                   导出链接
                 </button>
@@ -2263,7 +2263,7 @@ export function NodesTab({
                 <button
                   type="button"
                   onClick={() => setShowBatchRenameModal(true)}
-                  className="h-8 px-2.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[#0F172A] text-[12px] font-medium transition-colors"
+                  className="h-8 px-2.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[#0B192E] text-[12px] font-medium transition-colors"
                 >
                   批量改名
                 </button>
@@ -2282,7 +2282,7 @@ export function NodesTab({
                   <button
                     type="button"
                     onClick={() => void onRestoreDomain(selectedRestorableIds)}
-                    className="h-8 px-2.5 rounded-lg bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] text-[12px] font-medium transition-colors"
+                    className="h-8 px-2.5 rounded-lg bg-[#007AFF]/12 hover:bg-sky-200/70 text-[#0062CC] text-[12px] font-medium transition-colors"
                   >
                     恢复域名 ({selectedRestorableIds.length})
                   </button>
@@ -2292,7 +2292,7 @@ export function NodesTab({
                   <button
                     type="button"
                     onClick={() => setTransferringNodes(selectedNodes)}
-                    className="h-8 px-2.5 rounded-lg bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] text-[12px] font-medium transition-colors"
+                    className="h-8 px-2.5 rounded-lg bg-[#007AFF]/12 hover:bg-sky-200/70 text-[#0062CC] text-[12px] font-medium transition-colors"
                   >
                     转配置
                   </button>
@@ -2326,7 +2326,7 @@ export function NodesTab({
         <div className="space-y-3 relative">
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-2.5">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#334B68] absolute left-3.5 inset-y-0 my-auto pointer-events-none" />
               <input
                 ref={poolSearchRef}
                 type="text"
@@ -2336,13 +2336,13 @@ export function NodesTab({
                   setPoolVisibleLimit(PAGE_STEP);
                 }}
                 placeholder="搜索节点池（名称 / 地址 / 来源配置）..."
-                className="w-full h-9 pl-9 pr-8 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#0284C7] focus:bg-white transition-colors"
+                className="w-full h-9 pl-9 pr-8 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68] focus:outline-none focus:border-[#007AFF] focus:bg-white transition-colors"
               />
               {poolSearch && (
                 <button
                   type="button"
                   onClick={() => setPoolSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A]"
+                  className="absolute right-2 inset-y-0 my-auto h-6 w-6 flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -2360,8 +2360,8 @@ export function NodesTab({
                     onClick={() => setPoolSourceFilter(src)}
                     className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                       sel
-                        ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                        : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
+                        ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                        : 'bg-[#F8FAFC] text-[#334B68] border-[#E2E8F0] hover:text-[#0B192E]'
                     }`}
                   >
                     {src}
@@ -2381,8 +2381,8 @@ export function NodesTab({
                     onClick={() => setPoolProtoFilter(proto)}
                     className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                       sel
-                        ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                        : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
+                        ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                        : 'bg-[#F8FAFC] text-[#334B68] border-[#E2E8F0] hover:text-[#0B192E]'
                     }`}
                   >
                     {proto}
@@ -2425,9 +2425,9 @@ export function NodesTab({
                         : filteredPool,
                     )
                   }
-                  className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] tabular-nums inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+                  className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0B192E] tabular-nums inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
                 >
-                  <Gauge className="w-3.5 h-3.5 text-[#0284C7]" />
+                  <Gauge className="w-3.5 h-3.5 text-[#0062CC]" />
                   <span>
                     {selectedPoolEntries.length > 0
                       ? `测速已选 (${selectedPoolEntries.length})`
@@ -2447,8 +2447,8 @@ export function NodesTab({
                 onClick={() => setPoolSort((prev) => nextSortMode(prev))}
                 className={`h-8 px-2.5 rounded-lg border text-[12px] font-medium tabular-nums inline-flex items-center gap-1.5 transition-colors ${
                   poolSort !== 'default'
-                    ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                    : 'bg-white text-[#0F172A] border-[#E2E8F0] hover:bg-[#F8FAFC]'
+                    ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                    : 'bg-white text-[#0B192E] border-[#E2E8F0] hover:bg-[#F8FAFC]'
                 }`}
               >
                 <ArrowUpDown className="w-3.5 h-3.5" />
@@ -2465,7 +2465,7 @@ export function NodesTab({
                     return next;
                   })
                 }
-                className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[#0284C7] hover:bg-[#E0F2FE]/50 disabled:opacity-45 transition-colors"
+                className="h-8 px-2.5 rounded-lg text-[12px] font-medium text-[#0062CC] hover:bg-[#007AFF]/12/50 disabled:opacity-45 transition-colors"
               >
                 全选筛选
               </button>
@@ -2499,7 +2499,7 @@ export function NodesTab({
           </div>
 
           {filteredPool.length === 0 ? (
-            <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 text-center text-[13px] text-[#64748B]">
+            <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 text-center text-[13px] text-[#334B68]">
               暂无节点池条目
             </div>
           ) : (
@@ -2545,26 +2545,26 @@ export function NodesTab({
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span
                             className={`text-[14px] font-semibold truncate max-w-[360px] ${
-                              isSelected ? 'text-[#059669]' : 'text-[#0F172A]'
+                              isSelected ? 'text-[#059669]' : 'text-[#0B192E]'
                             }`}
                           >
                             {entry.node.name}
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0284C7] font-mono text-[10px] font-semibold shrink-0">
+                          <span className="px-2 py-0.5 rounded bg-[#007AFF]/12 text-[#0062CC] font-mono text-[12px] font-semibold shrink-0">
                             {entry.node.type.toUpperCase()}
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold shrink-0">
+                          <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[12px] font-semibold shrink-0">
                             来自:{entry.originProfileName}
                           </span>
                           {alreadyInActive && (
-                            <span className="px-2 py-0.5 rounded bg-slate-100 text-[#64748B] text-[10px] font-medium shrink-0">
+                            <span className="px-2 py-0.5 rounded bg-slate-100 text-[#334B68] text-[12px] font-medium shrink-0">
                               已在当前配置
                             </span>
                           )}
                         </div>
 
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-[12px] text-[#64748B] truncate max-w-[340px]">
+                          <span className="font-mono text-[12px] text-[#334B68] truncate max-w-[340px]">
                             {formatHostPort(entry.node.server, entry.node.port)}
                           </span>
                           <LatencyChip
@@ -2597,14 +2597,14 @@ export function NodesTab({
                   <button
                     type="button"
                     onClick={() => setPoolVisibleLimit((v) => v + PAGE_STEP)}
-                    className="flex-1 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#0284C7] transition-colors"
+                    className="flex-1 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#0062CC] transition-colors"
                   >
                     加载更多（已显示 {poolVisibleLimit} / {filteredPool.length}）
                   </button>
                   <button
                     type="button"
                     onClick={() => setPoolVisibleLimit(filteredPool.length)}
-                    className="px-4 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] transition-colors"
+                    className="px-4 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] transition-colors"
                   >
                     显示全部
                   </button>
@@ -2616,7 +2616,7 @@ export function NodesTab({
           {/* Floating Bottom Bar when selected */}
           {selectedPoolKeys.size > 0 && (
             <div className="sticky bottom-3 z-20 bg-white border-[1.5px] border-[#059669] shadow-lg rounded-xl px-4 py-3 flex items-center justify-between gap-3">
-              <span className="text-[13px] font-semibold text-[#0F172A]">
+              <span className="text-[13px] font-semibold text-[#0B192E]">
                 已选 {selectedPoolKeys.size} 个节点
               </span>
               <button
@@ -2645,7 +2645,7 @@ export function NodesTab({
         <div className="space-y-3">
           {/* Header Bar */}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[13px] font-medium text-[#64748B]">
+            <span className="text-[13px] font-medium text-[#334B68]">
               共 {nodeSubscriptions.length} 个节点订阅
             </span>
             <div className="flex items-center gap-2">
@@ -2661,10 +2661,10 @@ export function NodesTab({
                       setSubBusy(false);
                     }
                   }}
-                  className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 disabled:opacity-45 transition-colors"
+                  className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0B192E] inline-flex items-center gap-1.5 disabled:opacity-45 transition-colors"
                 >
                   <RefreshCw
-                    className={`w-3.5 h-3.5 text-[#0284C7] ${
+                    className={`w-3.5 h-3.5 text-[#0062CC] ${
                       subBusy && !refreshingSubId ? 'animate-spin' : ''
                     }`}
                   />
@@ -2677,7 +2677,7 @@ export function NodesTab({
                   setEditingSub(null);
                   setShowSubModal(true);
                 }}
-                className="h-8 px-3.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
+                className="h-8 px-3.5 rounded-lg bg-[#007AFF] hover:bg-[#0062CC] text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>添加订阅</span>
@@ -2686,7 +2686,7 @@ export function NodesTab({
           </div>
 
           {nodeSubscriptions.length === 0 ? (
-            <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 text-center text-[13px] text-[#64748B]">
+            <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 text-center text-[13px] text-[#334B68]">
               暂无节点订阅
             </div>
           ) : (
@@ -2703,30 +2703,30 @@ export function NodesTab({
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[14px] font-semibold text-[#0F172A] truncate">
+                          <span className="text-[14px] font-semibold text-[#0B192E] truncate">
                             {sub.name}
                           </span>
-                          <span className="px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0284C7] font-mono text-[10px] font-semibold">
+                          <span className="px-2 py-0.5 rounded bg-[#007AFF]/12 text-[#0062CC] font-mono text-[12px] font-semibold">
                             {sub.nodeCount} 节点
                           </span>
                           {sub.namePrefix.trim() && (
-                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold">
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[12px] font-semibold">
                               前缀:{sub.namePrefix.trim()}
                             </span>
                           )}
                           {quota && (
                             <span
-                              className={`px-2 py-0.5 rounded font-mono text-[10px] font-semibold ${
+                              className={`px-2 py-0.5 rounded font-mono text-[12px] font-semibold ${
                                 quota.expired
                                   ? 'bg-[#FEE2E2] text-[#DC2626]'
-                                  : 'bg-[#F8FAFC] border border-[#E2E8F0] text-[#64748B]'
+                                  : 'bg-[#F8FAFC] border border-[#E2E8F0] text-[#334B68]'
                               }`}
                             >
                               {quota.text}
                             </span>
                           )}
                         </div>
-                        <div className="font-mono text-[11px] text-[#64748B] truncate">
+                        <div className="font-mono text-[12px] text-[#334B68] truncate">
                           {sub.url}
                         </div>
                       </div>
@@ -2746,7 +2746,7 @@ export function NodesTab({
                             }
                           }}
                           title="更新订阅"
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[#0284C7] hover:bg-[#E0F2FE]/60 disabled:opacity-45 transition-colors"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[#0062CC] hover:bg-[#007AFF]/12/60 disabled:opacity-45 transition-colors"
                         >
                           <RefreshCw
                             className={`w-4 h-4 ${isThisRefreshing ? 'animate-spin' : ''}`}
@@ -2760,7 +2760,7 @@ export function NodesTab({
                             setShowSubModal(true);
                           }}
                           title="编辑订阅"
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-45 transition-colors"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-45 transition-colors"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
@@ -2778,17 +2778,17 @@ export function NodesTab({
 
                     <div className="flex items-center justify-between gap-3 pt-0.5">
                       <span
-                        className={`text-[11px] truncate ${
+                        className={`text-[12px] truncate ${
                           sub.autoAddToGroups.length > 0
                             ? 'text-[#059669] font-medium'
-                            : 'text-[#64748B]'
+                            : 'text-[#334B68]'
                         }`}
                       >
                         {sub.autoAddToGroups.length > 0
                           ? `自动加入: ${sub.autoAddToGroups.join('、')}`
                           : '仅导入节点'}
                       </span>
-                      <span className="font-mono text-[11px] text-[#64748B] shrink-0">
+                      <span className="font-mono text-[12px] text-[#334B68] shrink-0">
                         {formatTimestamp(sub.lastUpdatedAt)}
                       </span>
                     </div>
@@ -2805,7 +2805,7 @@ export function NodesTab({
         <div className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
-              <span className="text-[13px] font-medium text-[#64748B]">
+              <span className="text-[13px] font-medium text-[#334B68]">
                 共 {relayedNodes.length} 条中转绑定
               </span>
               {relayedNodes.length > 0 && (
@@ -2818,7 +2818,7 @@ export function NodesTab({
                         : new Set(relayedNodes.map((n) => n.id)),
                     )
                   }
-                  className="text-[12px] font-medium text-[#0284C7] hover:underline"
+                  className="text-[12px] font-medium text-[#0062CC] hover:underline"
                 >
                   {selectedRelayIds.size === relayedNodes.length
                     ? '取消全选'
@@ -2830,7 +2830,7 @@ export function NodesTab({
               type="button"
               disabled={proxies.length === 0}
               onClick={() => setBindRelayInitialExits([])}
-              className="h-8 px-3.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[12px] font-medium inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
+              className="h-8 px-3.5 rounded-lg bg-[#007AFF] hover:bg-[#0062CC] text-white text-[12px] font-medium inline-flex items-center gap-1.5 disabled:opacity-45 disabled:pointer-events-none transition-colors"
             >
               <Link2 className="w-3.5 h-3.5" />
               <span>绑定中转</span>
@@ -2838,7 +2838,7 @@ export function NodesTab({
           </div>
 
           {relayedNodes.length === 0 ? (
-            <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 text-center text-[13px] text-[#64748B]">
+            <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 text-center text-[13px] text-[#334B68]">
               暂无中转绑定
             </div>
           ) : (
@@ -2847,7 +2847,7 @@ export function NodesTab({
                 const isSelected = selectedRelayIds.has(node.id);
                 const relayStatus = getRelayStatus(node.dialerProxy, node.name);
                 const borderCls = isSelected
-                  ? 'border-[1.5px] border-[#0284C7] bg-[#E0F2FE]/15'
+                  ? 'border-[1.5px] border-[#007AFF] bg-[#007AFF]/12/15'
                   : relayStatus === 'missing'
                     ? 'border-[1.5px] border-[#DC2626]/60 bg-white'
                     : relayStatus === 'disabled'
@@ -2876,8 +2876,8 @@ export function NodesTab({
                         aria-label="选择中转项"
                         className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
                           isSelected
-                            ? 'bg-[#0284C7] border-[#0284C7] text-white'
-                            : 'bg-white border-slate-300 hover:border-[#0284C7]'
+                            ? 'bg-[#007AFF] border-[#007AFF] text-white'
+                            : 'bg-white border-slate-300 hover:border-[#007AFF]'
                         }`}
                       >
                         {isSelected && <Check className="w-3 h-3 stroke-[2.5]" />}
@@ -2885,21 +2885,21 @@ export function NodesTab({
 
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono text-[13px] font-semibold text-[#0F172A] truncate">
+                          <span className="font-mono text-[13px] font-semibold text-[#0B192E] truncate">
                             入口 [{node.dialerProxy}] → 出口 [{node.name}]
                           </span>
                           {relayStatus === 'disabled' && (
-                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[10px] font-semibold shrink-0">
+                            <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[12px] font-semibold shrink-0">
                               目标已停用
                             </span>
                           )}
                           {relayStatus === 'missing' && (
-                            <span className="px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] text-[10px] font-semibold shrink-0">
+                            <span className="px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] text-[12px] font-semibold shrink-0">
                               目标缺失
                             </span>
                           )}
                         </div>
-                        <div className="font-mono text-[11px] text-[#64748B] truncate">
+                        <div className="font-mono text-[12px] text-[#334B68] truncate">
                           中转: {node.dialerProxy} ·{' '}
                           {formatHostPort(node.server, node.port)}
                         </div>
@@ -2925,15 +2925,15 @@ export function NodesTab({
 
           {/* Floating Bottom Batch Bar for Relays */}
           {selectedRelayIds.size > 0 && (
-            <div className="sticky bottom-3 z-20 bg-white border-[1.5px] border-[#0284C7] shadow-lg rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="sticky bottom-3 z-20 bg-white border-[1.5px] border-[#007AFF] shadow-lg rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3">
-                <span className="text-[13px] font-semibold text-[#0F172A] tabular-nums">
+                <span className="text-[13px] font-semibold text-[#0B192E] tabular-nums">
                   已选 {selectedRelayIds.size} 项
                 </span>
                 <button
                   type="button"
                   onClick={() => setSelectedRelayIds(new Set())}
-                  className="text-[12px] text-[#64748B] hover:text-[#0F172A]"
+                  className="text-[12px] text-[#334B68] hover:text-[#0B192E]"
                 >
                   清空
                 </button>
@@ -2942,7 +2942,7 @@ export function NodesTab({
                 <button
                   type="button"
                   onClick={() => setShowBatchRebindModal(true)}
-                  className="h-8 px-3 rounded-lg bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] text-[12px] font-medium transition-colors"
+                  className="h-8 px-3 rounded-lg bg-[#007AFF]/12 hover:bg-sky-200/70 text-[#0062CC] text-[12px] font-medium transition-colors"
                 >
                   批量换绑入口
                 </button>
@@ -3093,25 +3093,25 @@ export function NodesTab({
         >
           <div className="w-full max-w-sm bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-              <h3 className="text-[16px] font-semibold text-[#0F172A]">
+              <h3 className="text-[16px] font-semibold text-[#0B192E]">
                 清理超时节点
               </h3>
               <button
                 type="button"
                 onClick={() => setShowCleanFailedConfirm(false)}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 text-[13.5px] text-[#0F172A]">
+            <div className="p-5 text-[14px] text-[#0B192E]">
               确认移除 {failedFilteredNodes.length} 个超时节点？
             </div>
             <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowCleanFailedConfirm(false)}
-                className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+                className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
               >
                 取消
               </button>
@@ -3140,25 +3140,25 @@ export function NodesTab({
         >
           <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-              <h3 className="text-[16px] font-semibold text-[#0F172A]">
+              <h3 className="text-[16px] font-semibold text-[#0B192E]">
                 批量域名转 IP
               </h3>
               <button
                 type="button"
                 onClick={() => setShowDomainConfirm(false)}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 text-[13px] text-[#0F172A] leading-relaxed">
+            <div className="p-5 text-[13px] text-[#0B192E] leading-relaxed">
               确认将当前 {domainNodes.length} 个域名节点解析并替换为 IP？
             </div>
             <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowDomainConfirm(false)}
-                className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+                className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
               >
                 取消
               </button>
@@ -3169,7 +3169,7 @@ export function NodesTab({
                   setShowDomainConfirm(false);
                   void onConvertDomainToIp(ids);
                 }}
-                className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1]"
+                className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC]"
               >
                 开始转换
               </button>
@@ -3188,25 +3188,25 @@ export function NodesTab({
         >
           <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-              <h3 className="text-[16px] font-semibold text-[#0F172A]">
+              <h3 className="text-[16px] font-semibold text-[#0B192E]">
                 批量恢复域名
               </h3>
               <button
                 type="button"
                 onClick={() => setShowRestoreDomainConfirm(false)}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 text-[13px] text-[#0F172A] leading-relaxed">
+            <div className="p-5 text-[13px] text-[#0B192E] leading-relaxed">
               确认将当前 {restorableNodes.length} 个节点恢复为原域名？
             </div>
             <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowRestoreDomainConfirm(false)}
-                className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+                className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
               >
                 取消
               </button>
@@ -3217,7 +3217,7 @@ export function NodesTab({
                   setShowRestoreDomainConfirm(false);
                   void onRestoreDomain(ids);
                 }}
-                className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] transition-colors"
+                className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] transition-colors"
               >
                 确认恢复
               </button>
@@ -3335,25 +3335,25 @@ export function NodesTab({
         >
           <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-              <h3 className="text-[16px] font-semibold text-[#0F172A]">
+              <h3 className="text-[16px] font-semibold text-[#0B192E]">
                 删除节点订阅
               </h3>
               <button
                 type="button"
                 onClick={() => setDeletingSub(null)}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 text-[13px] text-[#0F172A] leading-relaxed">
+            <div className="p-5 text-[13px] text-[#0B192E] leading-relaxed">
               确定删除订阅「{deletingSub.name}」（关联 {deletingSub.nodeCount} 个节点）？
             </div>
             <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeletingSub(null)}
-                className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+                className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
               >
                 取消
               </button>
@@ -3364,7 +3364,7 @@ export function NodesTab({
                   setDeletingSub(null);
                   void onDeleteSub(id, false);
                 }}
-                className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#0284C7] hover:bg-[#E0F2FE]/60 transition-colors"
+                className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#0062CC] hover:bg-[#007AFF]/12/60 transition-colors"
               >
                 仅删订阅(留节点)
               </button>
@@ -3482,12 +3482,12 @@ function AddNodeModal({
     >
       <div className="w-full max-w-lg bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[85vh] overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">添加节点</h3>
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">添加节点</h3>
           <button
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-45"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] disabled:opacity-45"
           >
             <X className="w-4 h-4" />
           </button>
@@ -3507,8 +3507,8 @@ function AddNodeModal({
                 onClick={() => setTab(t.idx)}
                 className={`h-8 rounded-lg text-[12px] font-medium transition-colors ${
                   tab === t.idx
-                    ? 'bg-white text-[#0284C7] font-semibold shadow-sm'
-                    : 'text-[#64748B] hover:text-[#0F172A]'
+                    ? 'bg-white text-[#0062CC] font-semibold shadow-sm'
+                    : 'text-[#334B68] hover:text-[#0B192E]'
                 }`}
               >
                 {t.label}
@@ -3519,7 +3519,7 @@ function AddNodeModal({
           {tab === 0 && (
             <div className="space-y-3">
               <div className="space-y-1">
-                <label className="text-[12px] font-medium text-[#64748B]">
+                <label className="text-[12px] font-medium text-[#334B68]">
                   订阅名称
                 </label>
                 <input
@@ -3527,12 +3527,12 @@ function AddNodeModal({
                   value={subName}
                   onChange={(e) => setSubName(e.target.value)}
                   placeholder="备用机场 / 落地订阅"
-                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-[12px] font-medium text-[#64748B]">
+                <label className="text-[12px] font-medium text-[#334B68]">
                   订阅链接
                 </label>
                 <textarea
@@ -3540,12 +3540,12 @@ function AddNodeModal({
                   value={subUrl}
                   onChange={(e) => setSubUrl(e.target.value)}
                   placeholder="https://..."
-                  className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white resize-none"
+                  className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white resize-none"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-[12px] font-medium text-[#64748B]">
+                <label className="text-[12px] font-medium text-[#334B68]">
                   节点名称前缀（可选）
                 </label>
                 <input
@@ -3553,7 +3553,7 @@ function AddNodeModal({
                   value={subPrefix}
                   onChange={(e) => setSubPrefix(e.target.value)}
                   placeholder="[备用] "
-                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
                 />
               </div>
             </div>
@@ -3561,7 +3561,7 @@ function AddNodeModal({
 
           {tab === 1 && (
             <div className="space-y-1.5">
-              <label className="text-[12px] font-medium text-[#64748B]">
+              <label className="text-[12px] font-medium text-[#334B68]">
                 URI 链接（支持多行批量）
               </label>
               <textarea
@@ -3571,14 +3571,14 @@ function AddNodeModal({
                 placeholder={
                   'vless://uuid@example.com:443?security=tls#香港节点\ntrojan://password@example.com:443#日本节点'
                 }
-                className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] leading-relaxed text-[#0F172A] placeholder:text-[#64748B]/50 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] leading-relaxed text-[#0B192E] placeholder:text-[#334B68]/50 focus:outline-none focus:border-[#007AFF] focus:bg-white"
               />
             </div>
           )}
 
           {tab === 2 && (
             <div className="space-y-1.5">
-              <label className="text-[12px] font-medium text-[#64748B]">
+              <label className="text-[12px] font-medium text-[#334B68]">
                 节点 YAML（支持单/多节点）
               </label>
               <textarea
@@ -3594,14 +3594,14 @@ function AddNodeModal({
                   '  password: pass',
                   '  udp: true',
                 ].join('\n')}
-                className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] leading-relaxed text-[#0F172A] placeholder:text-[#64748B]/50 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] leading-relaxed text-[#0B192E] placeholder:text-[#334B68]/50 focus:outline-none focus:border-[#007AFF] focus:bg-white"
               />
             </div>
           )}
 
           {groupNames.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[12px] font-medium text-[#64748B]">
+              <div className="text-[12px] font-medium text-[#334B68]">
                 自动加入策略组（可选）
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -3615,7 +3615,7 @@ function AddNodeModal({
                       className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                         sel
                           ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
-                          : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                          : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                       }`}
                     >
                       {g}
@@ -3632,7 +3632,7 @@ function AddNodeModal({
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] disabled:opacity-45"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] disabled:opacity-45"
           >
             取消
           </button>
@@ -3640,7 +3640,7 @@ function AddNodeModal({
             type="button"
             disabled={!canSubmit || busy}
             onClick={() => void handleSubmit()}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 disabled:pointer-events-none transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 disabled:pointer-events-none transition-colors"
           >
             {busy ? '处理中...' : tab === 0 ? '订阅并拉取' : '添加'}
           </button>
@@ -3777,7 +3777,7 @@ function EditNodeModal({
       <div className="w-full max-w-lg bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[86vh] overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap min-w-0">
-            <h3 className="text-[16px] font-semibold text-[#0F172A] shrink-0">
+            <h3 className="text-[16px] font-semibold text-[#0B192E] shrink-0">
               编辑节点
             </h3>
             <LatencyChip
@@ -3803,7 +3803,7 @@ function EditNodeModal({
             <button
               type="button"
               onClick={onCopyUri}
-              className="h-7 px-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#E0F2FE]/60 hover:border-[#0284C7] hover:text-[#0284C7] text-[11.5px] font-medium text-[#0F172A] inline-flex items-center gap-1 transition-colors"
+              className="h-7 px-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] hover:bg-[#007AFF]/12/60 hover:border-[#007AFF] hover:text-[#0062CC] text-[12px] font-medium text-[#0B192E] inline-flex items-center gap-1 transition-colors"
             >
               <Copy className="w-3 h-3" />
               <span>复制链接</span>
@@ -3811,7 +3811,7 @@ function EditNodeModal({
             <button
               type="button"
               onClick={onClose}
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -3826,8 +3826,8 @@ function EditNodeModal({
               onClick={() => setTab(0)}
               className={`h-8 rounded-lg text-[12px] font-medium transition-colors ${
                 tab === 0
-                  ? 'bg-white text-[#0284C7] font-semibold shadow-sm'
-                  : 'text-[#64748B] hover:text-[#0F172A]'
+                  ? 'bg-white text-[#0062CC] font-semibold shadow-sm'
+                  : 'text-[#334B68] hover:text-[#0B192E]'
               }`}
             >
               基础设置
@@ -3837,8 +3837,8 @@ function EditNodeModal({
               onClick={() => setTab(1)}
               className={`h-8 rounded-lg text-[12px] font-medium transition-colors ${
                 tab === 1
-                  ? 'bg-white text-[#0284C7] font-semibold shadow-sm'
-                  : 'text-[#64748B] hover:text-[#0F172A]'
+                  ? 'bg-white text-[#0062CC] font-semibold shadow-sm'
+                  : 'text-[#334B68] hover:text-[#0B192E]'
               }`}
             >
               原始 YAML
@@ -3848,20 +3848,20 @@ function EditNodeModal({
           {tab === 0 ? (
             <div className="space-y-3">
               <div className="space-y-1">
-                <label className="text-[12px] font-medium text-[#64748B]">
+                <label className="text-[12px] font-medium text-[#334B68]">
                   节点名称
                 </label>
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-white"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="col-span-2 space-y-1">
-                  <label className="text-[12px] font-medium text-[#64748B]">
+                  <label className="text-[12px] font-medium text-[#334B68]">
                     服务器地址
                   </label>
                   <input
@@ -3872,11 +3872,11 @@ function EditNodeModal({
                       setResolvedIps([]);
                       setResolveError(null);
                     }}
-                    className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[13px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                    className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[13px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-white"
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[12px] font-medium text-[#64748B]">
+                  <label className="text-[12px] font-medium text-[#334B68]">
                     端口
                   </label>
                   <input
@@ -3885,7 +3885,7 @@ function EditNodeModal({
                     onChange={(e) =>
                       setPortText(e.target.value.replace(/\D+/g, ''))
                     }
-                    className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[13px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                    className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[13px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-white"
                   />
                 </div>
               </div>
@@ -3895,22 +3895,22 @@ function EditNodeModal({
                 <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
                   {effectiveOriginalDomain ? (
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12px] text-[#64748B] truncate min-w-0">
-                        原域名：<span className="font-mono text-[#0F172A]">{effectiveOriginalDomain}</span>
+                      <span className="text-[12px] text-[#334B68] truncate min-w-0">
+                        原域名：<span className="font-mono text-[#0B192E]">{effectiveOriginalDomain}</span>
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           disabled={resolving}
                           onClick={() => void handleResolve(effectiveOriginalDomain)}
-                          className="text-[12px] font-medium text-[#0284C7] hover:underline disabled:opacity-50"
+                          className="text-[12px] font-medium text-[#0062CC] hover:underline disabled:opacity-50"
                         >
                           {resolving ? '解析中...' : '解析其他 IP'}
                         </button>
                         <button
                           type="button"
                           onClick={() => void onRestoreToDomain()}
-                          className="px-2.5 py-1 rounded-lg bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] text-[11px] font-semibold transition-colors"
+                          className="px-2.5 py-1 rounded-lg bg-[#007AFF]/12 hover:bg-sky-200/70 text-[#0062CC] text-[12px] font-semibold transition-colors"
                         >
                           恢复域名
                         </button>
@@ -3918,21 +3918,21 @@ function EditNodeModal({
                     </div>
                   ) : (
                     <div className="flex items-center justify-between">
-                      <span className="text-[12px] text-[#64748B]">
+                      <span className="text-[12px] text-[#334B68]">
                         域名解析候选 IP
                       </span>
                       <button
                         type="button"
                         disabled={resolving}
                         onClick={() => void handleResolve(server)}
-                        className="text-[12px] font-medium text-[#0284C7] hover:underline disabled:opacity-50"
+                        className="text-[12px] font-medium text-[#0062CC] hover:underline disabled:opacity-50"
                       >
                         {resolving ? '解析中...' : '解析域名'}
                       </button>
                     </div>
                   )}
                   {resolveError && (
-                    <div className="text-[11px] text-[#DC2626]">{resolveError}</div>
+                    <div className="text-[12px] text-[#DC2626]">{resolveError}</div>
                   )}
                   {resolvedIps.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
@@ -3941,7 +3941,7 @@ function EditNodeModal({
                           key={ip}
                           type="button"
                           onClick={() => void onConvertToIp(ip)}
-                          className="px-2.5 py-1 rounded-lg bg-[#ECFDF5] hover:bg-emerald-100 border border-[#059669]/40 font-mono text-[11px] font-semibold text-[#059669] transition-colors"
+                          className="px-2.5 py-1 rounded-lg bg-[#ECFDF5] hover:bg-emerald-100 border border-[#059669]/40 font-mono text-[12px] font-semibold text-[#059669] transition-colors"
                         >
                           {ip}
                         </button>
@@ -3954,7 +3954,7 @@ function EditNodeModal({
               {/* Group Memberships */}
               {groupNames.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="text-[12px] font-medium text-[#64748B]">
+                  <div className="text-[12px] font-medium text-[#334B68]">
                     所属策略组
                   </div>
                   <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
@@ -3972,10 +3972,10 @@ function EditNodeModal({
                               return next;
                             })
                           }
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                          className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                             sel
                               ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
-                              : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
+                              : 'bg-[#F8FAFC] text-[#334B68] border-[#E2E8F0] hover:text-[#0B192E]'
                           }`}
                         >
                           {g}
@@ -3988,17 +3988,17 @@ function EditNodeModal({
 
               {/* Relay Pre-Proxy Picker */}
               <div className="space-y-1.5">
-                <label className="text-[12px] font-medium text-[#64748B]">
+                <label className="text-[12px] font-medium text-[#334B68]">
                   中转前置
                 </label>
                 <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
                   <button
                     type="button"
                     onClick={() => setDialerProxy('')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                       dialerProxy.trim() === ''
-                        ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                        : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
+                        ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                        : 'bg-[#F8FAFC] text-[#334B68] border-[#E2E8F0] hover:text-[#0B192E]'
                     }`}
                   >
                     不中转
@@ -4012,10 +4012,10 @@ function EditNodeModal({
                           key={c}
                           type="button"
                           onClick={() => setDialerProxy(c)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                          className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                             sel
-                              ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                              : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                              ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                              : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                           }`}
                         >
                           {c}
@@ -4028,13 +4028,13 @@ function EditNodeModal({
                   value={dialerProxy}
                   onChange={(e) => setDialerProxy(e.target.value)}
                   placeholder="留空直连"
-                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
                 />
               </div>
 
               {/* UDP Switch */}
               <div className="px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between">
-                <span className="text-[13px] font-medium text-[#0F172A]">
+                <span className="text-[13px] font-medium text-[#0B192E]">
                   启用 UDP 转发
                 </span>
                 <button
@@ -4056,14 +4056,14 @@ function EditNodeModal({
             </div>
           ) : (
             <div className="space-y-1.5">
-              <label className="text-[12px] font-medium text-[#64748B]">
+              <label className="text-[12px] font-medium text-[#334B68]">
                 原始节点 YAML
               </label>
               <textarea
                 rows={10}
                 value={rawYaml}
                 onChange={(e) => setRawYaml(e.target.value)}
-                className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] leading-relaxed text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] leading-relaxed text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-white"
               />
             </div>
           )}
@@ -4074,7 +4074,7 @@ function EditNodeModal({
             type="button"
             disabled={saving}
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] disabled:opacity-45"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] disabled:opacity-45"
           >
             取消
           </button>
@@ -4082,7 +4082,7 @@ function EditNodeModal({
             type="button"
             disabled={saving}
             onClick={() => void triggerSave()}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 transition-colors"
           >
             {saving ? '保存中...' : '保存'}
           </button>
@@ -4118,13 +4118,13 @@ function BatchGroupModal({
     >
       <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">
             批量策略组归属（{selectedCount} 个节点）
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -4138,7 +4138,7 @@ function BatchGroupModal({
               className={`h-8 rounded-xl border text-[12px] font-medium transition-colors ${
                 addMode
                   ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
-                  : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0]'
+                  : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0]'
               }`}
             >
               加入策略组
@@ -4149,7 +4149,7 @@ function BatchGroupModal({
               className={`h-8 rounded-xl border text-[12px] font-medium transition-colors ${
                 !addMode
                   ? 'bg-[#FEE2E2]/60 text-[#DC2626] border-[#DC2626]'
-                  : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0]'
+                  : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0]'
               }`}
             >
               移出策略组
@@ -4173,8 +4173,8 @@ function BatchGroupModal({
                   }
                   className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                     sel
-                      ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                      : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                      ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                      : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                   }`}
                 >
                   {g}
@@ -4188,7 +4188,7 @@ function BatchGroupModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
           >
             取消
           </button>
@@ -4206,7 +4206,7 @@ function BatchGroupModal({
                 setBusy(false);
               }
             }}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 transition-colors"
           >
             {busy ? '处理中...' : '确认'}
           </button>
@@ -4258,13 +4258,13 @@ function BatchRenameModal({
     >
       <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">
             批量改名（{selectedNodes.length} 个节点）
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -4272,7 +4272,7 @@ function BatchRenameModal({
 
         <div className="p-5 space-y-3">
           <div className="space-y-1">
-            <label className="text-[12px] font-medium text-[#64748B]">
+            <label className="text-[12px] font-medium text-[#334B68]">
               添加前缀
             </label>
             <input
@@ -4280,13 +4280,13 @@ function BatchRenameModal({
               value={prefix}
               onChange={(e) => setPrefix(e.target.value)}
               placeholder="[备用] "
-              className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+              className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
             <div className="space-y-1">
-              <label className="text-[12px] font-medium text-[#64748B]">
+              <label className="text-[12px] font-medium text-[#334B68]">
                 查找内容
               </label>
               <input
@@ -4294,11 +4294,11 @@ function BatchRenameModal({
                 value={findText}
                 onChange={(e) => setFindText(e.target.value)}
                 placeholder="原文本"
-                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
               />
             </div>
             <div className="space-y-1">
-              <label className="text-[12px] font-medium text-[#64748B]">
+              <label className="text-[12px] font-medium text-[#334B68]">
                 替换为
               </label>
               <input
@@ -4306,7 +4306,7 @@ function BatchRenameModal({
                 value={replaceText}
                 onChange={(e) => setReplaceText(e.target.value)}
                 placeholder="留空即删除"
-                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
               />
             </div>
           </div>
@@ -4316,9 +4316,9 @@ function BatchRenameModal({
               {previewNames.map((p, i) => (
                 <div
                   key={i}
-                  className="font-mono text-[11px] text-[#64748B] truncate"
+                  className="font-mono text-[12px] text-[#334B68] truncate"
                 >
-                  {p.before} → <span className="text-[#0F172A]">{p.after}</span>
+                  {p.before} → <span className="text-[#0B192E]">{p.after}</span>
                 </div>
               ))}
             </div>
@@ -4329,7 +4329,7 @@ function BatchRenameModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
           >
             取消
           </button>
@@ -4344,7 +4344,7 @@ function BatchRenameModal({
                 setBusy(false);
               }
             }}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 transition-colors"
           >
             {busy ? '处理中...' : '应用改名'}
           </button>
@@ -4379,13 +4379,13 @@ function BatchRebindRelayModal({
     >
       <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">
             批量换绑入口（{count} 项）
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -4402,8 +4402,8 @@ function BatchRebindRelayModal({
                   onClick={() => setEntryProxy(c)}
                   className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                     sel
-                      ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                      : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                      ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                      : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                   }`}
                 >
                   {c}
@@ -4416,7 +4416,7 @@ function BatchRebindRelayModal({
             value={entryProxy}
             onChange={(e) => setEntryProxy(e.target.value)}
             placeholder="入口节点或策略组名"
-            className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+            className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-white"
           />
         </div>
 
@@ -4424,7 +4424,7 @@ function BatchRebindRelayModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
           >
             取消
           </button>
@@ -4439,7 +4439,7 @@ function BatchRebindRelayModal({
                 setBusy(false);
               }
             }}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 transition-colors"
           >
             {busy ? '换绑中...' : '确认换绑'}
           </button>
@@ -4484,14 +4484,14 @@ function NodeSubscriptionModal({
     >
       <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">
             {existing ? '编辑节点订阅' : '添加节点订阅'}
           </h3>
           <button
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-45"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] disabled:opacity-45"
           >
             <X className="w-4 h-4" />
           </button>
@@ -4499,7 +4499,7 @@ function NodeSubscriptionModal({
 
         <div className="p-5 space-y-3">
           <div className="space-y-1">
-            <label className="text-[12px] font-medium text-[#64748B]">
+            <label className="text-[12px] font-medium text-[#334B68]">
               订阅名称
             </label>
             <input
@@ -4507,12 +4507,12 @@ function NodeSubscriptionModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="备用机场 / 落地节点"
-              className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+              className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="text-[12px] font-medium text-[#64748B]">
+            <label className="text-[12px] font-medium text-[#334B68]">
               订阅链接
             </label>
             <textarea
@@ -4520,12 +4520,12 @@ function NodeSubscriptionModal({
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://..."
-              className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white resize-none"
+              className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white resize-none"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="text-[12px] font-medium text-[#64748B]">
+            <label className="text-[12px] font-medium text-[#334B68]">
               节点名称前缀（可选）
             </label>
             <input
@@ -4533,13 +4533,13 @@ function NodeSubscriptionModal({
               value={prefix}
               onChange={(e) => setPrefix(e.target.value)}
               placeholder="[备用] "
-              className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+              className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
             />
           </div>
 
           {groupNames.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[12px] font-medium text-[#64748B]">
+              <div className="text-[12px] font-medium text-[#334B68]">
                 自动加入策略组（可选）
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -4560,7 +4560,7 @@ function NodeSubscriptionModal({
                       className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                         sel
                           ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
-                          : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                          : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                       }`}
                     >
                       {g}
@@ -4577,7 +4577,7 @@ function NodeSubscriptionModal({
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] disabled:opacity-45"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] disabled:opacity-45"
           >
             取消
           </button>
@@ -4598,7 +4598,7 @@ function NodeSubscriptionModal({
                 setBusy(false);
               }
             }}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 transition-colors"
           >
             {busy ? '拉取中...' : '保存并拉取'}
           </button>
@@ -4650,13 +4650,13 @@ function BindRelayModal({
     >
       <div className="w-full max-w-lg bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[85vh] overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">
             绑定节点中转
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -4664,7 +4664,7 @@ function BindRelayModal({
 
         <div className="p-5 overflow-y-auto space-y-4">
           <div className="space-y-2">
-            <div className="text-[12px] font-medium text-[#64748B]">
+            <div className="text-[12px] font-medium text-[#334B68]">
               1. 选择入口前置代理
             </div>
             <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
@@ -4686,8 +4686,8 @@ function BindRelayModal({
                     }}
                     className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                       sel
-                        ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                        : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                        ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                        : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                     }`}
                   >
                     {c}
@@ -4699,7 +4699,7 @@ function BindRelayModal({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[12px] font-medium text-[#64748B]">
+              <span className="text-[12px] font-medium text-[#334B68]">
                 2. 多选出口落地节点 ({selectedExitIds.size})
               </span>
               {availableExits.length > 0 && (
@@ -4709,7 +4709,7 @@ function BindRelayModal({
                     onClick={() =>
                       setSelectedExitIds(new Set(availableExits.map((n) => n.id)))
                     }
-                    className="text-[#0284C7] hover:underline font-medium"
+                    className="text-[#0062CC] hover:underline font-medium"
                   >
                     全选
                   </button>
@@ -4717,7 +4717,7 @@ function BindRelayModal({
                     <button
                       type="button"
                       onClick={() => setSelectedExitIds(new Set())}
-                      className="text-[#64748B] hover:text-[#DC2626]"
+                      className="text-[#334B68] hover:text-[#DC2626]"
                     >
                       清空
                     </button>
@@ -4731,7 +4731,7 @@ function BindRelayModal({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="筛选出口节点..."
-              className="w-full h-8 px-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[12px] text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+              className="w-full h-8 px-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[12px] text-[#0B192E] placeholder:text-[#334B68] focus:outline-none focus:border-[#007AFF] focus:bg-white"
             />
 
             <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
@@ -4767,18 +4767,18 @@ function BindRelayModal({
                       </span>
                       <span
                         className={`text-[13px] font-medium truncate ${
-                          sel ? 'text-[#059669]' : 'text-[#0F172A]'
+                          sel ? 'text-[#059669]' : 'text-[#0B192E]'
                         }`}
                       >
                         {n.name}
                       </span>
                       {existingRelay && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[10px] font-semibold shrink-0">
+                        <span className="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] font-mono text-[12px] font-semibold shrink-0">
                           中转: {existingRelay}
                         </span>
                       )}
                     </div>
-                    <span className="font-mono text-[10px] text-[#64748B] shrink-0">
+                    <span className="font-mono text-[12px] text-[#334B68] shrink-0">
                       {n.type.toUpperCase()}
                     </span>
                   </div>
@@ -4792,7 +4792,7 @@ function BindRelayModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
           >
             取消
           </button>
@@ -4807,7 +4807,7 @@ function BindRelayModal({
                 setBusy(false);
               }
             }}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 transition-colors"
           >
             {busy ? '绑定中...' : '绑定中转'}
           </button>
@@ -4868,25 +4868,25 @@ function TransferNodeModal({
     >
       <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">
             跨配置转移节点
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-5 space-y-4">
-          <div className="text-[13px] font-semibold text-[#0F172A] truncate">
+          <div className="text-[13px] font-semibold text-[#0B192E] truncate">
             {headerLabel}
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-[#64748B]">
+            <div className="text-[12px] font-medium text-[#334B68]">
               1. 操作方式
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -4895,8 +4895,8 @@ function TransferNodeModal({
                 onClick={() => setMoveMode(false)}
                 className={`h-9 rounded-xl border text-[12px] font-medium transition-colors ${
                   !moveMode
-                    ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                    : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0]'
+                    ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                    : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0]'
                 }`}
               >
                 复制到目标配置
@@ -4906,8 +4906,8 @@ function TransferNodeModal({
                 onClick={() => setMoveMode(true)}
                 className={`h-9 rounded-xl border text-[12px] font-medium transition-colors ${
                   moveMode
-                    ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                    : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0]'
+                    ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                    : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0]'
                 }`}
               >
                 移动到目标配置
@@ -4916,7 +4916,7 @@ function TransferNodeModal({
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-[#64748B]">
+            <div className="text-[12px] font-medium text-[#334B68]">
               2. 目标配置
             </div>
             <div className="space-y-1.5 max-h-40 overflow-y-auto">
@@ -4928,14 +4928,14 @@ function TransferNodeModal({
                     onClick={() => setTargetId(p.id)}
                     className={`px-3.5 py-2 rounded-xl border cursor-pointer flex items-center justify-between transition-colors ${
                       sel
-                        ? 'bg-[#E0F2FE]/60 border-[#0284C7] text-[#0284C7]'
-                        : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0F172A]'
+                        ? 'bg-[#007AFF]/12/60 border-[#007AFF] text-[#0062CC]'
+                        : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0B192E]'
                     }`}
                   >
                     <span className="text-[13px] font-medium truncate">
                       {p.name}
                     </span>
-                    <span className="font-mono text-[11px] text-[#64748B]">
+                    <span className="font-mono text-[12px] text-[#334B68]">
                       {p.nodeCount} 节点
                     </span>
                   </div>
@@ -4946,7 +4946,7 @@ function TransferNodeModal({
 
           {targetGroupNames.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[12px] font-medium text-[#64748B]">
+              <div className="text-[12px] font-medium text-[#334B68]">
                 3. 自动加入目标策略组（可选）
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -4967,7 +4967,7 @@ function TransferNodeModal({
                       className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                         sel
                           ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
-                          : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0]'
+                          : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0]'
                       }`}
                     >
                       {g}
@@ -4983,7 +4983,7 @@ function TransferNodeModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
           >
             取消
           </button>
@@ -5002,7 +5002,7 @@ function TransferNodeModal({
                 setBusy(false);
               }
             }}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45"
           >
             {busy ? '处理中...' : moveMode ? '移动过去' : '复制过去'}
           </button>
@@ -5055,13 +5055,13 @@ function ImportFromProfileModal({
     >
       <div className="w-full max-w-lg bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[85vh] overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">
             跨配置引入节点
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -5069,7 +5069,7 @@ function ImportFromProfileModal({
 
         <div className="p-5 overflow-y-auto space-y-4">
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-[#64748B]">
+            <div className="text-[12px] font-medium text-[#334B68]">
               1. 来源配置
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -5080,8 +5080,8 @@ function ImportFromProfileModal({
                   onClick={() => setSourceId(p.meta.id)}
                   className={`px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors ${
                     p.meta.id === donor.meta.id
-                      ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                      : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0]'
+                      ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                      : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0]'
                   }`}
                 >
                   {p.meta.name}
@@ -5092,7 +5092,7 @@ function ImportFromProfileModal({
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[12px] font-medium text-[#64748B]">
+              <span className="text-[12px] font-medium text-[#334B68]">
                 2. 勾选节点 ({selectedIds.size}/{donor.proxies.length})
               </span>
               {donor.proxies.length > 0 && (
@@ -5105,7 +5105,7 @@ function ImportFromProfileModal({
                         : new Set(donor.proxies.map((n) => n.id)),
                     )
                   }
-                  className="text-[12px] font-medium text-[#0284C7] hover:underline"
+                  className="text-[12px] font-medium text-[#0062CC] hover:underline"
                 >
                   {selectedIds.size === donor.proxies.length ? '全不选' : '全选'}
                 </button>
@@ -5113,7 +5113,7 @@ function ImportFromProfileModal({
             </div>
 
             {donor.proxies.length === 0 ? (
-              <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[12px] text-[#64748B] text-center">
+              <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[12px] text-[#334B68] text-center">
                 该配置暂无节点
               </div>
             ) : (
@@ -5140,16 +5140,16 @@ function ImportFromProfileModal({
                       <div className="min-w-0">
                         <div
                           className={`text-[13px] font-medium truncate ${
-                            sel ? 'text-[#059669]' : 'text-[#0F172A]'
+                            sel ? 'text-[#059669]' : 'text-[#0B192E]'
                           }`}
                         >
                           {n.name}
                         </div>
-                        <div className="font-mono text-[11px] text-[#64748B] truncate">
+                        <div className="font-mono text-[12px] text-[#334B68] truncate">
                           {formatHostPort(n.server, n.port)}
                         </div>
                       </div>
-                      <span className="font-mono text-[10px] text-[#64748B] shrink-0">
+                      <span className="font-mono text-[12px] text-[#334B68] shrink-0">
                         {n.type.toUpperCase()}
                       </span>
                     </div>
@@ -5161,7 +5161,7 @@ function ImportFromProfileModal({
 
           {currentGroupNames.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[12px] font-medium text-[#64748B]">
+              <div className="text-[12px] font-medium text-[#334B68]">
                 3. 自动加入当前策略组（可选）
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -5182,7 +5182,7 @@ function ImportFromProfileModal({
                       className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                         sel
                           ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
-                          : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0]'
+                          : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0]'
                       }`}
                     >
                       {g}
@@ -5198,7 +5198,7 @@ function ImportFromProfileModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
           >
             取消
           </button>
@@ -5217,7 +5217,7 @@ function ImportFromProfileModal({
                 setBusy(false);
               }
             }}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45"
           >
             {busy ? '引入中...' : `引入 (${selectedIds.size})`}
           </button>
@@ -5254,20 +5254,20 @@ function PoolTargetGroupsModal({
     >
       <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">
             加入「{activeProfileName}」
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-5 space-y-3">
-          <div className="text-[13px] text-[#64748B]">
+          <div className="text-[13px] text-[#334B68]">
             已选 {selectedCount} 个节点，可选择自动填入的策略组：
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -5288,7 +5288,7 @@ function PoolTargetGroupsModal({
                   className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                     sel
                       ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
-                      : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                      : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                   }`}
                 >
                   {g}
@@ -5302,7 +5302,7 @@ function PoolTargetGroupsModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
           >
             取消
           </button>

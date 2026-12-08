@@ -470,7 +470,7 @@ export function GroupsTab({
     <div className="space-y-3">
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[13px] font-medium text-[#64748B]">
+        <span className="text-[13px] font-medium text-[#334B68]">
           共 {groups.length} 个策略组（启用 {enabledCount} 个）
         </span>
 
@@ -479,9 +479,9 @@ export function GroupsTab({
             <button
               type="button"
               onClick={() => setShowMixinModal(true)}
-              className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 transition-colors"
+              className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0B192E] inline-flex items-center gap-1.5 transition-colors"
             >
-              <GitMerge className="w-3.5 h-3.5 text-[#0284C7]" />
+              <GitMerge className="w-3.5 h-3.5 text-[#0062CC]" />
               <span>从配置池混入</span>
             </button>
           )}
@@ -489,7 +489,7 @@ export function GroupsTab({
           <button
             type="button"
             onClick={() => openCreateGroup('🏠 ')}
-            className="h-8 px-3.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
+            className="h-8 px-3.5 rounded-lg bg-[#007AFF] hover:bg-[#0062CC] text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>新建策略组</span>
@@ -500,13 +500,13 @@ export function GroupsTab({
       {/* Group Cards */}
       {groups.length === 0 ? (
         <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 flex flex-col items-start gap-3">
-          <div className="text-[15px] font-semibold text-[#0F172A]">
+          <div className="text-[15px] font-semibold text-[#0B192E]">
             暂无策略组
           </div>
           <button
             type="button"
             onClick={() => openCreateGroup('🚀 ')}
-            className="h-9 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            className="h-9 px-4 rounded-xl bg-[#007AFF] hover:bg-[#0062CC] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>新建策略组</span>
@@ -539,30 +539,30 @@ export function GroupsTab({
                   setDeletingGroup(group);
                 }}
                 className={`bg-white border border-[#E2E8F0] hover:border-slate-300 rounded-xl px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer transition-all ${
-                  group.enabled ? '' : 'opacity-55'
+                  group.enabled ? '' : '!bg-white/45'
                 }`}
               >
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-[15px] font-semibold text-[#0F172A] truncate max-w-[360px]">
+                    <span className="text-[15px] font-semibold text-[#0B192E] truncate max-w-[360px]">
                       {group.name}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0284C7] font-mono text-[10px] font-semibold shrink-0">
+                    <span className="px-2 py-0.5 rounded bg-[#007AFF]/12 text-[#0062CC] font-mono text-[12px] font-semibold shrink-0">
                       {group.type}
                     </span>
                     {!group.enabled && (
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-[#64748B] text-[10px] font-medium shrink-0">
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-[#334B68] text-[12px] font-medium shrink-0">
                         未启用
                       </span>
                     )}
                     {!group.enabled && relayRefs > 0 && (
-                      <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[10px] font-semibold shrink-0">
+                      <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[12px] font-semibold shrink-0">
                         {relayRefs} 个中转引用
                       </span>
                     )}
                   </div>
 
-                  <div className="text-[12px] text-[#64748B] truncate">
+                  <div className="text-[12px] text-[#334B68] truncate">
                     {preview}
                   </div>
                 </div>
@@ -594,7 +594,7 @@ export function GroupsTab({
                     disabled={idx === 0}
                     onClick={() => void handleMoveGroup(group.id, 'top')}
                     title="置顶"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                   >
                     <ArrowUpToLine className="w-3.5 h-3.5" />
                   </button>
@@ -604,7 +604,7 @@ export function GroupsTab({
                     disabled={idx === 0}
                     onClick={() => void handleMoveGroup(group.id, 'up')}
                     title="上移"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                   >
                     <ArrowUp className="w-4 h-4" />
                   </button>
@@ -614,7 +614,7 @@ export function GroupsTab({
                     disabled={idx === groups.length - 1}
                     onClick={() => void handleMoveGroup(group.id, 'down')}
                     title="下移"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                   >
                     <ArrowDown className="w-4 h-4" />
                   </button>
@@ -624,7 +624,7 @@ export function GroupsTab({
                     disabled={idx === groups.length - 1}
                     onClick={() => void handleMoveGroup(group.id, 'bottom')}
                     title="置底"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                   >
                     <ArrowDownToLine className="w-3.5 h-3.5" />
                   </button>
@@ -633,7 +633,7 @@ export function GroupsTab({
                     type="button"
                     onClick={() => setDeletingGroup(group)}
                     title="删除策略组"
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#DC2626] hover:bg-[#FEE2E2]/60 transition-colors"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#DC2626] hover:bg-[#FEE2E2]/60 transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -666,18 +666,18 @@ export function GroupsTab({
         >
           <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-              <h3 className="text-[16px] font-semibold text-[#0F172A]">
+              <h3 className="text-[16px] font-semibold text-[#0B192E]">
                 停用策略组
               </h3>
               <button
                 type="button"
                 onClick={() => setDisablingGroup(null)}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-2 text-[13px] text-[#0F172A] leading-relaxed">
+            <div className="p-5 space-y-2 text-[13px] text-[#0B192E] leading-relaxed">
               <div>确定停用策略组「{disablingGroup.name}」？</div>
               <div className="px-3 py-2 rounded-xl bg-[#FEF3C7] text-[#D97706] text-[12px] font-medium">
                 仍有 {relayRefCountByGroup.get(disablingGroup.name) ?? 0} 个节点以此为中转，停用后将直连
@@ -687,7 +687,7 @@ export function GroupsTab({
               <button
                 type="button"
                 onClick={() => setDisablingGroup(null)}
-                className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+                className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
               >
                 取消
               </button>
@@ -717,18 +717,18 @@ export function GroupsTab({
         >
           <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
             <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-              <h3 className="text-[16px] font-semibold text-[#0F172A]">
+              <h3 className="text-[16px] font-semibold text-[#0B192E]">
                 删除策略组
               </h3>
               <button
                 type="button"
                 onClick={() => setDeletingGroup(null)}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-2 text-[13px] text-[#0F172A] leading-relaxed">
+            <div className="p-5 space-y-2 text-[13px] text-[#0B192E] leading-relaxed">
               <div>
                 确定永久删除策略组「{deletingGroup.name}」？若暂时不用，可改为停用。
               </div>
@@ -747,7 +747,7 @@ export function GroupsTab({
                     setDeletingGroup(null);
                     void commitToggleEnabled(id);
                   }}
-                  className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#0284C7] hover:bg-[#E0F2FE]/60 transition-colors"
+                  className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#0062CC] hover:bg-[#007AFF]/12/60 transition-colors"
                 >
                   改为停用
                 </button>
@@ -755,7 +755,7 @@ export function GroupsTab({
               <button
                 type="button"
                 onClick={() => setDeletingGroup(null)}
-                className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+                className="px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
               >
                 取消
               </button>
@@ -943,13 +943,13 @@ function GroupEditModal({
       <div className="w-full max-w-2xl bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[88vh] overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between shrink-0">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">
             {isNew ? '新建策略组' : '编辑策略组'}
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -960,7 +960,7 @@ function GroupEditModal({
           {/* Quick Emoji Picker */}
           <div className="space-y-2">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[12px] font-medium text-[#64748B]">
+              <span className="text-[12px] font-medium text-[#334B68]">
                 快捷 Emoji
               </span>
               {EMOJI_CATEGORIES.map((cat, idx) => {
@@ -970,10 +970,10 @@ function GroupEditModal({
                     key={cat.name}
                     type="button"
                     onClick={() => setEmojiCatIdx(idx)}
-                    className={`px-2.5 py-0.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                    className={`px-2.5 py-0.5 rounded-lg text-[12px] font-medium border transition-colors ${
                       sel
-                        ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                        : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A]'
+                        ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                        : 'bg-[#F8FAFC] text-[#334B68] border-[#E2E8F0] hover:text-[#0B192E]'
                     }`}
                   >
                     {cat.name}
@@ -988,7 +988,7 @@ function GroupEditModal({
                   key={emoji}
                   type="button"
                   onClick={() => setName((cur) => applyLeadingEmoji(cur, emoji))}
-                  className="w-9 h-8 rounded-lg bg-[#F8FAFC] hover:bg-[#E0F2FE]/50 border border-[#E2E8F0] hover:border-[#0284C7] text-[17px] flex items-center justify-center transition-colors"
+                  className="w-9 h-8 rounded-lg bg-[#F8FAFC] hover:bg-[#007AFF]/12/50 border border-[#E2E8F0] hover:border-[#007AFF] text-[17px] flex items-center justify-center transition-colors"
                 >
                   {emoji}
                 </button>
@@ -998,7 +998,7 @@ function GroupEditModal({
 
           {/* Group Name */}
           <div className="space-y-1">
-            <label className="text-[12px] font-medium text-[#64748B]">
+            <label className="text-[12px] font-medium text-[#334B68]">
               策略组名称
             </label>
             <input
@@ -1006,13 +1006,13 @@ function GroupEditModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="🏠 美国家宽 / 🤖 AI 专用"
-              className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+              className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
             />
           </div>
 
           {/* Group Type Pills */}
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-[#64748B]">
+            <div className="text-[12px] font-medium text-[#334B68]">
               策略组类型
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -1025,8 +1025,8 @@ function GroupEditModal({
                     onClick={() => setType(gt.key)}
                     className={`py-1.5 px-2.5 rounded-xl border text-[12px] font-medium transition-colors ${
                       sel
-                        ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                        : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                        ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                        : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                     }`}
                   >
                     {gt.label} ({gt.key})
@@ -1040,18 +1040,18 @@ function GroupEditModal({
           {isProbe && (
             <div className="grid grid-cols-3 gap-2.5">
               <div className="col-span-2 space-y-1">
-                <label className="text-[12px] font-medium text-[#64748B]">
+                <label className="text-[12px] font-medium text-[#334B68]">
                   测速地址 (url)
                 </label>
                 <input
                   type="text"
                   value={testUrl}
                   onChange={(e) => setTestUrl(e.target.value)}
-                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-white"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[12px] font-medium text-[#64748B]">
+                <label className="text-[12px] font-medium text-[#334B68]">
                   测速间隔（秒）
                 </label>
                 <input
@@ -1060,7 +1060,7 @@ function GroupEditModal({
                   onChange={(e) =>
                     setIntervalText(e.target.value.replace(/\D+/g, ''))
                   }
-                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-white"
                 />
               </div>
             </div>
@@ -1070,13 +1070,13 @@ function GroupEditModal({
           {selectedMembers.length > 0 && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[12px] font-medium text-[#64748B]">
+                <span className="text-[12px] font-medium text-[#334B68]">
                   已选成员顺序（{selectedMembers.length} 项）
                 </span>
                 <button
                   type="button"
                   onClick={() => setSelectedMembers([])}
-                  className="text-[12px] text-[#64748B] hover:text-[#DC2626]"
+                  className="text-[12px] text-[#334B68] hover:text-[#DC2626]"
                 >
                   清空已选
                 </button>
@@ -1090,7 +1090,7 @@ function GroupEditModal({
                       key={member}
                       className="px-3 py-1.5 rounded-lg bg-[#ECFDF5]/60 border border-[#059669]/40 flex items-center justify-between gap-2"
                     >
-                      <span className="text-[12px] font-medium text-[#0F172A] truncate">
+                      <span className="text-[12px] font-medium text-[#0B192E] truncate">
                         {idx + 1}. {isRelayed ? `⛓ ${member}` : member}
                       </span>
                       <div className="flex items-center gap-0.5 shrink-0">
@@ -1099,7 +1099,7 @@ function GroupEditModal({
                           disabled={idx === 0}
                           onClick={() => moveMember(idx, 'top')}
                           title="置顶"
-                          className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-30"
+                          className="w-6 h-6 rounded flex items-center justify-center text-[#334B68] hover:text-[#0B192E] disabled:opacity-30"
                         >
                           <ArrowUpToLine className="w-3 h-3" />
                         </button>
@@ -1108,7 +1108,7 @@ function GroupEditModal({
                           disabled={idx === 0}
                           onClick={() => moveMember(idx, 'up')}
                           title="上移"
-                          className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-30"
+                          className="w-6 h-6 rounded flex items-center justify-center text-[#334B68] hover:text-[#0B192E] disabled:opacity-30"
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
                         </button>
@@ -1117,7 +1117,7 @@ function GroupEditModal({
                           disabled={idx === selectedMembers.length - 1}
                           onClick={() => moveMember(idx, 'down')}
                           title="下移"
-                          className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-30"
+                          className="w-6 h-6 rounded flex items-center justify-center text-[#334B68] hover:text-[#0B192E] disabled:opacity-30"
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
@@ -1126,7 +1126,7 @@ function GroupEditModal({
                           disabled={idx === selectedMembers.length - 1}
                           onClick={() => moveMember(idx, 'bottom')}
                           title="置底"
-                          className="w-6 h-6 rounded flex items-center justify-center text-[#64748B] hover:text-[#0F172A] disabled:opacity-30"
+                          className="w-6 h-6 rounded flex items-center justify-center text-[#334B68] hover:text-[#0B192E] disabled:opacity-30"
                         >
                           <ArrowDownToLine className="w-3 h-3" />
                         </button>
@@ -1153,7 +1153,7 @@ function GroupEditModal({
           {/* 2-Column Clickable Candidate Grid */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] font-medium text-[#64748B]">
+              <span className="text-[12px] font-medium text-[#334B68]">
                 点击勾选成员（⛓ 已中转{hasDynamic ? ' · 动态策略组' : ''}）
               </span>
               <div className="flex items-center gap-2.5 text-[12px]">
@@ -1165,7 +1165,7 @@ function GroupEditModal({
                         Array.from(new Set([...prev, ...filteredCandidates])),
                       )
                     }
-                    className="font-medium text-[#0284C7] hover:underline"
+                    className="font-medium text-[#0062CC] hover:underline"
                   >
                     全选
                   </button>
@@ -1174,7 +1174,7 @@ function GroupEditModal({
                   <button
                     type="button"
                     onClick={() => setSelectedMembers([])}
-                    className="text-[#64748B] hover:text-[#DC2626]"
+                    className="text-[#334B68] hover:text-[#DC2626]"
                   >
                     清空
                   </button>
@@ -1184,13 +1184,13 @@ function GroupEditModal({
 
             {memberCandidates.length > 8 && (
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-[#334B68] absolute left-3 inset-y-0 my-auto pointer-events-none" />
                 <input
                   type="text"
                   value={candidateSearch}
                   onChange={(e) => setCandidateSearch(e.target.value)}
                   placeholder="筛选候选成员..."
-                  className="w-full h-8 pl-8 pr-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[12px] text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                  className="w-full h-8 pl-8 pr-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-[12px] text-[#0B192E] placeholder:text-[#334B68] focus:outline-none focus:border-[#007AFF] focus:bg-white"
                 />
               </div>
             )}
@@ -1210,7 +1210,7 @@ function GroupEditModal({
                     className={`px-3 py-2 rounded-lg border text-left text-[12px] font-medium truncate transition-colors ${
                       isSelected
                         ? 'bg-[#ECFDF5] border-[#059669] text-[#059669]'
-                        : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0F172A] hover:border-slate-300'
+                        : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0B192E] hover:border-slate-300'
                     }`}
                   >
                     {label}
@@ -1226,7 +1226,7 @@ function GroupEditModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
           >
             取消
           </button>
@@ -1234,7 +1234,7 @@ function GroupEditModal({
             type="button"
             disabled={!name.trim() || saving}
             onClick={() => void triggerSave()}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 transition-colors"
           >
             {saving ? '保存中...' : '保存策略组'}
           </button>

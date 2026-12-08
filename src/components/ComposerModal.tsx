@@ -34,7 +34,7 @@ function latencyColorClass(ms: number): string {
 
 function speedColorClass(speedMBps: number): string {
   if (speedMBps >= 5) return 'text-[#059669] bg-[#ECFDF5] border-[#059669]/25';
-  if (speedMBps >= 1) return 'text-[#0284C7] bg-[#E0F2FE] border-[#0284C7]/25';
+  if (speedMBps >= 1) return 'text-[#0062CC] bg-[#007AFF]/12 border-[#007AFF]/25';
   return 'text-[#D97706] bg-[#FEF3C7] border-[#D97706]/25';
 }
 
@@ -324,15 +324,15 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
         {/* Header */}
         <div className="px-5 pt-4 pb-3 flex items-center justify-between border-b border-[#E2E8F0]">
           <div>
-            <h2 className="text-[16px] font-semibold text-[#0F172A]">撮合新建配置</h2>
-            <p className="text-[12px] text-[#64748B] font-mono mt-0.5">
+            <h2 className="text-[16px] font-semibold text-[#0B192E]">撮合新建配置</h2>
+            <p className="text-[12px] text-[#334B68] font-mono mt-0.5">
               基底 {baseProfile.meta.name} · +{totalExtraGroups} 策略组 · +{totalExtraRules} 规则 · {selectedPoolKeys.size} 节点
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] transition-colors"
+            className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -356,8 +356,8 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                   onClick={() => setStepTab(idx)}
                   className={`h-8 rounded-lg text-[13px] font-medium transition-colors ${
                     active
-                      ? 'bg-[#FFFFFF] text-[#0284C7] shadow-sm border border-[#E2E8F0]'
-                      : 'text-[#64748B] hover:text-[#0F172A]'
+                      ? 'bg-[#FFFFFF] text-[#0062CC] shadow-sm border border-[#E2E8F0]'
+                      : 'text-[#334B68] hover:text-[#0B192E]'
                   }`}
                 >
                   {label}
@@ -372,7 +372,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
           {stepTab === 0 && (
             <>
               <div>
-                <label className="block text-[12px] font-medium text-[#64748B] mb-1.5">
+                <label className="block text-[12px] font-medium text-[#334B68] mb-1.5">
                   配置名称
                 </label>
                 <input
@@ -380,12 +380,12 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                   value={profileName}
                   onChange={(e) => setProfileName(e.target.value)}
                   placeholder={`${baseProfile.meta.name} · 定制`}
-                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13.5px] text-[#0F172A] placeholder:text-[#64748B]/70 focus:outline-none focus:border-[#0284C7] focus:bg-[#FFFFFF] transition-colors"
+                  className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[14px] text-[#0B192E] placeholder:text-[#334B68]/70 focus:outline-none focus:border-[#007AFF] focus:bg-[#FFFFFF] transition-colors"
                 />
               </div>
 
               <div>
-                <div className="text-[12px] font-medium text-[#64748B] mb-2">
+                <div className="text-[12px] font-medium text-[#334B68] mb-2">
                   基底配置
                 </div>
                 <div className="space-y-2">
@@ -401,19 +401,19 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                         onClick={() => setBaseProfileId(prof.meta.id)}
                         className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-colors flex items-center justify-between gap-3 ${
                           selected
-                            ? 'bg-[#E0F2FE]/55 border-[#0284C7]'
+                            ? 'bg-[#007AFF]/12/55 border-[#007AFF]'
                             : 'bg-[#F8FAFC] border-[#E2E8F0] hover:border-slate-300'
                         }`}
                       >
                         <div className="min-w-0 flex-1">
                           <div
-                            className={`text-[13.5px] font-medium truncate ${
-                              selected ? 'text-[#0284C7]' : 'text-[#0F172A]'
+                            className={`text-[14px] font-medium truncate ${
+                              selected ? 'text-[#0062CC]' : 'text-[#0B192E]'
                             }`}
                           >
                             {prof.meta.name}
                           </div>
-                          <div className="text-[11.5px] font-mono text-[#64748B] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <div className="text-[12px] font-mono text-[#334B68] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                             <span>
                               {prof.proxyGroups.length} 策略组 · {prof.rules.length} 规则 ·{' '}
                               {prof.proxies.length} 节点
@@ -421,7 +421,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                             {quota && (
                               <span
                                 className={
-                                  quota.expired ? 'text-[#DC2626]' : 'text-[#64748B]'
+                                  quota.expired ? 'text-[#DC2626]' : 'text-[#334B68]'
                                 }
                               >
                                 · {quota.text}
@@ -430,7 +430,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                           </div>
                         </div>
                         {selected && (
-                          <span className="px-2 py-0.5 rounded-md bg-[#E0F2FE] text-[#0284C7] text-[11px] font-semibold shrink-0">
+                          <span className="px-2 py-0.5 rounded-md bg-[#007AFF]/12 text-[#0062CC] text-[12px] font-semibold shrink-0">
                             基底
                           </span>
                         )}
@@ -442,7 +442,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
 
               <div className="space-y-2.5 pt-1">
                 <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
-                  <span className="text-[13px] text-[#0F172A]">
+                  <span className="text-[13px] text-[#0B192E]">
                     继承基底策略组 ({baseProfile.proxyGroups.length})
                   </span>
                   <button
@@ -463,7 +463,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
-                  <span className="text-[13px] text-[#0F172A]">
+                  <span className="text-[13px] text-[#0B192E]">
                     继承基底规则 ({baseProfile.rules.length})
                   </span>
                   <button
@@ -489,13 +489,13 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
           {stepTab === 1 && (
             <>
               {otherDonors.length === 0 ? (
-                <div className="p-6 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-center text-[13px] text-[#64748B]">
+                <div className="p-6 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-center text-[13px] text-[#334B68]">
                   暂无其他来源配置可混入
                 </div>
               ) : (
                 <>
                   <div>
-                    <div className="text-[12px] font-medium text-[#64748B] mb-2">
+                    <div className="text-[12px] font-medium text-[#334B68] mb-2">
                       来源配置
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -510,8 +510,8 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                             onClick={() => setActiveDonorId(donor.meta.id)}
                             className={`h-7 px-3 rounded-lg border text-[12px] font-medium transition-colors ${
                               active
-                                ? 'bg-[#E0F2FE] border-[#0284C7] text-[#0284C7]'
-                                : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0F172A] hover:border-slate-300'
+                                ? 'bg-[#007AFF]/12 border-[#007AFF] text-[#0062CC]'
+                                : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0B192E] hover:border-slate-300'
                             }`}
                           >
                             {donor.meta.name}
@@ -525,12 +525,12 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                   {activeDonor && (
                     <>
                       <div>
-                        <div className="text-[12px] font-medium text-[#64748B] mb-2">
+                        <div className="text-[12px] font-medium text-[#334B68] mb-2">
                           挑取策略组 ({donorGroupMap[activeDonor.meta.id]?.size ?? 0}/
                           {activeDonor.proxyGroups.length})
                         </div>
                         {activeDonor.proxyGroups.length === 0 ? (
-                          <div className="text-[12px] text-[#64748B]">无策略组</div>
+                          <div className="text-[12px] text-[#334B68]">无策略组</div>
                         ) : (
                           <div className="flex flex-wrap gap-1.5">
                             {activeDonor.proxyGroups.map((g) => {
@@ -547,12 +547,12 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                                   className={`h-7 px-2.5 rounded-lg border text-[12px] inline-flex items-center gap-1.5 transition-colors ${
                                     sel
                                       ? 'bg-[#ECFDF5] border-[#059669] text-[#059669] font-medium'
-                                      : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0F172A] hover:border-slate-300'
+                                      : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0B192E] hover:border-slate-300'
                                   }`}
                                 >
                                   {sel && <Check className="w-3.5 h-3.5" />}
                                   <span>{g.name}</span>
-                                  <span className="font-mono text-[11px] opacity-70">
+                                  <span className="font-mono text-[12px] opacity-70">
                                     {g.type}
                                   </span>
                                 </button>
@@ -563,7 +563,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                       </div>
 
                       <div className="border-t border-[#E2E8F0] pt-3">
-                        <div className="text-[12px] font-medium text-[#64748B] mb-2">
+                        <div className="text-[12px] font-medium text-[#334B68] mb-2">
                           按目标组勾选规则
                         </div>
                         {rulesByTarget.length > 0 && (
@@ -584,7 +584,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                                   className={`h-7 px-2.5 rounded-lg border text-[12px] inline-flex items-center gap-1 transition-colors ${
                                     allChecked
                                       ? 'bg-[#ECFDF5] border-[#059669] text-[#059669] font-medium'
-                                      : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0F172A] hover:border-slate-300'
+                                      : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0B192E] hover:border-slate-300'
                                   }`}
                                 >
                                   {allChecked && <Check className="w-3.5 h-3.5" />}
@@ -609,10 +609,10 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                                 onClick={() =>
                                   toggleSingleRule(activeDonor.meta.id, rule.id)
                                 }
-                                className={`w-full text-left px-3 py-1.5 rounded-lg border font-mono text-[11.5px] truncate transition-colors ${
+                                className={`w-full text-left px-3 py-1.5 rounded-lg border font-mono text-[12px] truncate transition-colors ${
                                   sel
                                     ? 'bg-[#ECFDF5] border-[#059669] text-[#059669]'
-                                    : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0F172A] hover:border-slate-300'
+                                    : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0B192E] hover:border-slate-300'
                                 }`}
                               >
                                 {formatClashRule(rule)}
@@ -620,7 +620,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                             );
                           })}
                           {activeDonor.rules.length > 60 && (
-                            <div className="text-[11.5px] text-[#64748B] pt-1">
+                            <div className="text-[12px] text-[#334B68] pt-1">
                               其余 {activeDonor.rules.length - 60} 条可通过上方目标组批量勾选
                             </div>
                           )}
@@ -636,13 +636,13 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
           {stepTab === 2 && (
             <>
               <div className="relative">
-                <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#334B68] absolute left-3 inset-y-0 my-auto pointer-events-none" />
                 <input
                   type="text"
                   value={poolSearch}
                   onChange={(e) => setPoolSearch(e.target.value)}
                   placeholder="搜索节点名称 / 地址 / 来源..."
-                  className="w-full h-9 pl-9 pr-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/70 focus:outline-none focus:border-[#0284C7] focus:bg-[#FFFFFF] transition-colors"
+                  className="w-full h-9 pl-9 pr-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68]/70 focus:outline-none focus:border-[#007AFF] focus:bg-[#FFFFFF] transition-colors"
                 />
               </div>
 
@@ -656,8 +656,8 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                       onClick={() => setPoolSourceFilter(src)}
                       className={`h-7 px-2.5 rounded-lg border text-[12px] transition-colors ${
                         active
-                          ? 'bg-[#E0F2FE] border-[#0284C7] text-[#0284C7] font-medium'
-                          : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#64748B] hover:text-[#0F172A]'
+                          ? 'bg-[#007AFF]/12 border-[#007AFF] text-[#0062CC] font-medium'
+                          : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#334B68] hover:text-[#0B192E]'
                       }`}
                     >
                       {src}
@@ -667,7 +667,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                <span className="text-[#64748B] font-medium tabular-nums">
+                <span className="text-[#334B68] font-medium tabular-nums">
                   已选 {selectedPoolKeys.size} / 筛选 {filteredPoolNodes.length}
                 </span>
                 <div className="flex items-center gap-2.5">
@@ -684,8 +684,8 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                     }
                     className={`inline-flex items-center gap-1 font-medium tabular-nums ${
                       poolSort !== 'default'
-                        ? 'text-[#0284C7]'
-                        : 'text-[#64748B] hover:text-[#0F172A]'
+                        ? 'text-[#0062CC]'
+                        : 'text-[#334B68] hover:text-[#0B192E]'
                     }`}
                   >
                     <ArrowUpDown className="w-3 h-3" />
@@ -721,14 +721,14 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                         return next;
                       })
                     }
-                    className="text-[#0284C7] hover:text-[#0369A1] font-medium"
+                    className="text-[#0062CC] hover:text-[#0369A1] font-medium"
                   >
                     全选筛选
                   </button>
                   <button
                     type="button"
                     onClick={() => setSelectedPoolKeys(new Set())}
-                    className="text-[#64748B] hover:text-[#0F172A]"
+                    className="text-[#334B68] hover:text-[#0B192E]"
                   >
                     清空
                   </button>
@@ -737,7 +737,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
 
               <div className="space-y-1.5">
                 {filteredPoolNodes.length === 0 ? (
-                  <div className="p-6 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-center text-[12.5px] text-[#64748B]">
+                  <div className="p-6 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-center text-[13px] text-[#334B68]">
                     暂无匹配节点
                   </div>
                 ) : (
@@ -770,16 +770,16 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                           <div className="flex items-center gap-1.5">
                             <span
                               className={`text-[13px] font-medium truncate ${
-                                sel ? 'text-[#059669]' : 'text-[#0F172A]'
+                                sel ? 'text-[#059669]' : 'text-[#0B192E]'
                               }`}
                             >
                               {entry.node.name}
                             </span>
-                            <span className="px-1.5 py-0.5 rounded bg-[#E0F2FE] text-[#0284C7] font-mono text-[10px] font-semibold uppercase shrink-0">
+                            <span className="px-1.5 py-0.5 rounded bg-[#007AFF]/12 text-[#0062CC] font-mono text-[12px] font-semibold uppercase shrink-0">
                               {entry.node.type}
                             </span>
                           </div>
-                          <div className="text-[11px] font-mono text-[#64748B] truncate mt-0.5">
+                          <div className="text-[12px] font-mono text-[#334B68] truncate mt-0.5">
                             来自:{entry.originProfileName} · {entry.node.server}:{entry.node.port}
                           </div>
                         </div>
@@ -798,7 +798,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                                   navigator.clipboard?.writeText(egress).catch(() => {});
                                 }
                               }}
-                              className="px-2 py-0.5 rounded bg-[#FFFFFF] hover:bg-slate-100 border border-[#E2E8F0] font-mono tabular-nums text-[10.5px] text-[#64748B] transition-colors"
+                              className="px-2 py-0.5 rounded bg-[#FFFFFF] hover:bg-slate-100 border border-[#E2E8F0] font-mono tabular-nums text-[12px] text-[#334B68] transition-colors"
                             >
                               出口 {egress}
                             </span>
@@ -807,14 +807,14 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                             <>
                               {typeof ms === 'number' && (
                                 <span
-                                  className={`px-2 py-0.5 rounded-md border font-mono tabular-nums text-[11px] ${latencyColorClass(
+                                  className={`px-2 py-0.5 rounded-md border font-mono tabular-nums text-[12px] ${latencyColorClass(
                                     ms,
                                   )}`}
                                 >
                                   {ms}ms
                                 </span>
                               )}
-                              <span className="px-2 py-0.5 rounded-md border border-[#0284C7]/25 bg-[#E0F2FE] text-[#0284C7] font-mono tabular-nums text-[11px] inline-flex items-center gap-1">
+                              <span className="px-2 py-0.5 rounded-md border border-[#007AFF]/25 bg-[#007AFF]/12 text-[#0062CC] font-mono tabular-nums text-[12px] inline-flex items-center gap-1">
                                 <Loader2 className="w-3 h-3 animate-spin" />
                                 <span>
                                   {typeof speed === 'number' && speed > 0
@@ -824,7 +824,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                               </span>
                             </>
                           ) : lat?.testing ? (
-                            <span className="px-2 py-0.5 rounded-md border border-[#0284C7]/25 bg-[#E0F2FE] text-[#0284C7] font-mono tabular-nums text-[11px] inline-flex items-center gap-1">
+                            <span className="px-2 py-0.5 rounded-md border border-[#007AFF]/25 bg-[#007AFF]/12 text-[#0062CC] font-mono tabular-nums text-[12px] inline-flex items-center gap-1">
                               <Loader2 className="w-3 h-3 animate-spin" />
                               <span>测速中</span>
                             </span>
@@ -837,7 +837,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                                       ? `${downMbps.toFixed(1)} Mbps`
                                       : undefined
                                   }
-                                  className={`px-2 py-0.5 rounded-md border font-mono tabular-nums text-[11px] ${speedColorClass(
+                                  className={`px-2 py-0.5 rounded-md border font-mono tabular-nums text-[12px] ${speedColorClass(
                                     speed,
                                   )}`}
                                 >
@@ -846,7 +846,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                               )}
                               {typeof ms === 'number' ? (
                                 <span
-                                  className={`px-2 py-0.5 rounded-md border font-mono tabular-nums text-[11px] ${latencyColorClass(
+                                  className={`px-2 py-0.5 rounded-md border font-mono tabular-nums text-[12px] ${latencyColorClass(
                                     ms,
                                   )}`}
                                 >
@@ -855,7 +855,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                               ) : lat?.error ? (
                                 <span
                                   title={lat.error}
-                                  className="px-2 py-0.5 rounded-md border border-[#DC2626]/25 bg-[#FEE2E2] text-[#DC2626] font-mono text-[11px]"
+                                  className="px-2 py-0.5 rounded-md border border-[#DC2626]/25 bg-[#FEE2E2] text-[#DC2626] font-mono text-[12px]"
                                 >
                                   {shortErrorText(lat.error)}
                                 </span>
@@ -871,7 +871,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
 
               {resultingGroupNames.length > 0 && (
                 <div className="border-t border-[#E2E8F0] pt-3">
-                  <div className="text-[12px] font-medium text-[#64748B] mb-2">
+                  <div className="text-[12px] font-medium text-[#334B68] mb-2">
                     自动填入策略组
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -885,7 +885,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                           className={`h-7 px-2.5 rounded-lg border text-[12px] inline-flex items-center gap-1 transition-colors ${
                             sel
                               ? 'bg-[#ECFDF5] border-[#059669] text-[#059669] font-medium'
-                              : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0F172A] hover:border-slate-300'
+                              : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#0B192E] hover:border-slate-300'
                           }`}
                         >
                           {sel && <Check className="w-3.5 h-3.5" />}
@@ -907,7 +907,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setStepTab((s) => (s === 2 ? 1 : 0))}
-                className="h-9 px-3.5 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] text-[13px] font-medium text-[#0F172A] hover:bg-slate-50 transition-colors"
+                className="h-9 px-3.5 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] text-[13px] font-medium text-[#0B192E] hover:bg-slate-50 transition-colors"
               >
                 上一步
               </button>
@@ -916,7 +916,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setStepTab((s) => (s === 0 ? 1 : 2))}
-                className="h-9 px-3.5 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] text-[13px] font-medium text-[#0284C7] hover:bg-[#E0F2FE]/40 transition-colors"
+                className="h-9 px-3.5 rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] text-[13px] font-medium text-[#0062CC] hover:bg-[#007AFF]/12/40 transition-colors"
               >
                 下一步
               </button>
@@ -926,7 +926,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] hover:bg-slate-100 transition-colors"
+              className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] hover:bg-slate-100 transition-colors"
             >
               取消
             </button>
@@ -934,7 +934,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
               type="button"
               disabled={submitting}
               onClick={() => void handleSubmit()}
-              className="h-9 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white text-[13px] font-medium transition-colors"
+              className="h-9 px-4 rounded-xl bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-50 text-white text-[13px] font-medium transition-colors"
             >
               {submitting ? '生成中...' : '生成配置'}
             </button>

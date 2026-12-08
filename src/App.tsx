@@ -6,6 +6,7 @@ import {
   GitFork,
   Globe,
   ListFilter,
+  RefreshCw,
   Share2,
   type LucideIcon,
 } from 'lucide-react';
@@ -29,6 +30,7 @@ import { NodesTab } from './components/NodesTab';
 import { GroupsTab } from './components/GroupsTab';
 import { RulesTab } from './components/RulesTab';
 import { ExportTab } from './components/ExportTab';
+import { SyncTab } from './components/SyncTab';
 
 const SAMPLE_CLASH_YAML = `mixed-port: 7890
 allow-lan: false
@@ -943,7 +945,7 @@ export function App() {
 
   if (loading || !snapshot) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-[#F8FAFC] text-[#64748B] text-[13.5px]">
+      <div className="h-screen w-screen flex items-center justify-center text-[#334B68] text-[14px] font-medium">
         加载中...
       </div>
     );
@@ -987,22 +989,27 @@ export function App() {
       label: '导出',
       icon: Share2,
     },
+    {
+      key: 'sync',
+      label: '多端同步',
+      icon: RefreshCw,
+    },
   ];
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#F8FAFC] text-[#0F172A] overflow-hidden relative">
+    <div className="h-screen w-screen flex flex-col text-[#0B192E] overflow-hidden relative">
       {/* TopBar (56px) */}
-      <header className="h-14 shrink-0 px-5 bg-[#FFFFFF] border-b border-[#E2E8F0] flex items-center justify-between gap-4 select-none z-20">
+      <header className="h-14 shrink-0 px-5 cb-glass-topbar flex items-center justify-between gap-4 select-none z-20">
         <div className="flex items-center gap-2.5 min-w-0">
           <PixelChickLogo />
-          <span className="text-[18px] font-bold text-[#0F172A] tracking-tight">
+          <span className="text-[18px] font-bold text-[#0B192E] tracking-tight">
             ConfigBox
           </span>
           {active && (
             <button
               type="button"
               onClick={() => setActiveTab('profiles')}
-              className="ml-1 max-w-[240px] truncate px-3 py-1 rounded-full bg-[#F8FAFC] hover:bg-slate-100 border border-[#E2E8F0] text-[12.5px] font-medium text-[#0F172A] transition-colors"
+              className="ml-1 max-w-[240px] truncate px-3 py-1 rounded-full cb-btn-glass text-[13px] font-semibold text-[#0B192E]"
             >
               {active.meta.name}
             </button>
@@ -1015,13 +1022,13 @@ export function App() {
             onClick={() => setActiveTab('export')}
             className={`h-8 px-3 rounded-full border font-mono text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
               snapshot.subServerRunning
-                ? 'bg-[#ECFDF5] border-[#059669]/30 text-[#059669] hover:bg-[#ECFDF5]/80'
-                : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#64748B] hover:text-[#0F172A]'
+                ? 'bg-[#00823B]/12 border-[#00823B]/35 text-[#00823B]'
+                : 'cb-btn-glass text-[#334B68] hover:text-[#0B192E]'
             }`}
           >
             <span
               className={`w-2 h-2 rounded-full ${
-                snapshot.subServerRunning ? 'bg-[#059669]' : 'bg-slate-400'
+                snapshot.subServerRunning ? 'bg-[#00823B]' : 'bg-[#6E84A6]'
               }`}
             />
             <span>SUB :{subPort}</span>
@@ -1032,9 +1039,9 @@ export function App() {
             onClick={() => {
               api.openDataDir().catch((err) => notify(formatError(err), true));
             }}
-            className="h-8 px-3 rounded-xl bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            className="h-8 px-3 rounded-xl cb-btn-glass text-[#0B192E] text-[13px] font-medium inline-flex items-center gap-1.5"
           >
-            <FolderOpen className="w-3.5 h-3.5 text-[#64748B]" />
+            <FolderOpen className="w-3.5 h-3.5 text-[#0062CC]" />
             <span>BoxConfig</span>
           </button>
         </div>
@@ -1042,8 +1049,8 @@ export function App() {
 
       {/* Main Layout Below TopBar */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Left Navigation Rail (176px) */}
-        <aside className="w-[176px] shrink-0 bg-[#FFFFFF] border-r border-[#E2E8F0] px-3 py-4 flex flex-col gap-1 select-none">
+        {/* Left Navigation Rail (180px) */}
+        <aside className="w-[180px] shrink-0 cb-glass-sidebar px-3 py-4 flex flex-col gap-1.5 select-none">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isSelected = activeTab === item.key;
@@ -1052,24 +1059,24 @@ export function App() {
                 key={item.key}
                 type="button"
                 onClick={() => setActiveTab(item.key)}
-                className={`w-full h-10 px-3.5 rounded-xl flex items-center justify-between text-[13.5px] transition-colors ${
+                className={`w-full h-10 px-3.5 rounded-xl flex items-center justify-between text-[14px] transition-all ${
                   isSelected
-                    ? 'bg-[#E0F2FE] text-[#0284C7] font-semibold'
-                    : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] font-medium'
+                    ? 'cb-glass-nav-active text-[#0062CC] font-semibold'
+                    : 'text-[#334B68] hover:text-[#0B192E] hover:bg-white/50 font-medium border border-transparent'
                 }`}
               >
                 <span className="inline-flex items-center gap-2.5">
                   <Icon
                     className={`w-4 h-4 ${
-                      isSelected ? 'text-[#0284C7]' : 'text-[#64748B]'
+                      isSelected ? 'text-[#007AFF]' : 'text-[#334B68]'
                     }`}
                   />
                   <span>{item.label}</span>
                 </span>
                 {typeof item.count === 'number' && (
                   <span
-                    className={`font-mono text-[11.5px] tabular-nums ${
-                      isSelected ? 'text-[#0284C7]' : 'text-[#64748B]/80'
+                    className={`font-mono text-[12px] font-semibold tabular-nums ${
+                      isSelected ? 'text-[#0062CC]' : 'text-[#334B68]/85'
                     }`}
                   >
                     {item.count}
@@ -1081,7 +1088,7 @@ export function App() {
         </aside>
 
         {/* Right Scrollable Workspace */}
-        <main className="flex-1 min-w-0 overflow-y-auto bg-[#F8FAFC]">
+        <main className="flex-1 min-w-0 overflow-y-auto bg-transparent">
           <div className="max-w-4xl mx-auto p-6">
             {activeTab === 'profiles' && (
               <ProfilesTab
@@ -1262,14 +1269,22 @@ export function App() {
                 onNotify={notify}
               />
             )}
+
+            {activeTab === 'sync' && (
+              <SyncTab
+                snapshot={snapshot}
+                onSnapshotUpdated={setSnapshot}
+                onNotify={notify}
+              />
+            )}
           </div>
         </main>
       </div>
 
       {/* File Drop Overlay */}
       {fileDragActive && (
-        <div className="fixed inset-0 z-40 bg-[#0284C7]/10 backdrop-blur-[1px] border-2 border-dashed border-[#0284C7] m-3 rounded-2xl flex items-center justify-center pointer-events-none">
-          <div className="px-5 py-3 rounded-xl bg-[#FFFFFF] border border-[#E2E8F0] shadow-lg text-[14px] font-semibold text-[#0284C7]">
+        <div className="fixed inset-0 z-40 bg-[#007AFF]/12 backdrop-blur-sm border-2 border-dashed border-[#007AFF] m-3 rounded-2xl flex items-center justify-center pointer-events-none">
+          <div className="px-5 py-3 rounded-2xl cb-glass-card text-[14px] font-semibold text-[#0062CC]">
             松开以导入 YAML 配置
           </div>
         </div>
@@ -1278,10 +1293,10 @@ export function App() {
       {/* Bottom-Right Toast */}
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl border shadow-lg text-[13px] font-medium transition-all inline-flex items-center gap-3 ${
+          className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-2xl cb-glass-card text-[13px] font-semibold transition-all inline-flex items-center gap-3 ${
             toast.isError
-              ? 'bg-[#FFFFFF] border-[#DC2626]/40 text-[#DC2626]'
-              : 'bg-[#FFFFFF] border-[#059669]/40 text-[#0F172A]'
+              ? 'border-[#D70015]/45 text-[#D70015]'
+              : 'text-[#0B192E]'
           }`}
         >
           <span>{toast.text}</span>
@@ -1293,7 +1308,7 @@ export function App() {
                 setToast(null);
                 if (fn) void fn();
               }}
-              className="px-2 py-0.5 rounded-md bg-[#E0F2FE] hover:bg-[#BAE6FD] text-[#0284C7] text-[12px] font-semibold transition-colors"
+              className="px-2.5 py-0.5 rounded-lg bg-[#007AFF]/12 hover:bg-[#007AFF]/20 text-[#0062CC] text-[12px] font-semibold transition-colors"
             >
               撤销
             </button>

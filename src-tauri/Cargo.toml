@@ -1,6 +1,6 @@
 [package]
 name = "configbox-desktop"
-version = "1.4.0"
+version = "1.5.0"
 description = "ConfigBox Desktop - Clash Config Editor & Local Subscription Sync"
 authors = ["ConfigBox"]
 edition = "2021"

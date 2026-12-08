@@ -464,20 +464,20 @@ export function RulesTab({
       {/* Search & Quick Filters Card */}
       <div className="bg-white border border-[#E2E8F0] rounded-xl p-3.5 space-y-2.5">
         <div className="relative">
-          <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[#334B68] absolute left-3.5 inset-y-0 my-auto pointer-events-none" />
           <input
             ref={searchInputRef}
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="搜索域名、IP、规则类型或目标策略组..."
-            className="w-full h-9 pl-9 pr-8 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:border-[#0284C7] focus:bg-white transition-colors"
+            className="w-full h-9 pl-9 pr-8 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68] focus:outline-none focus:border-[#007AFF] focus:bg-white transition-colors"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A]"
+              className="absolute right-2 inset-y-0 my-auto h-6 w-6 flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -495,14 +495,14 @@ export function RulesTab({
                     key={chip}
                     type="button"
                     onClick={() => setTypeFilter(chip)}
-                    className={`px-2.5 py-1 rounded-lg text-[11.5px] font-medium border transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                       sel
                         ? isWarn
                           ? 'bg-[#FEF3C7] text-[#D97706] border-[#D97706]'
-                          : 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
+                          : 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
                         : isWarn
                           ? 'bg-[#FEF3C7]/40 text-[#D97706] border-[#FEF3C7] hover:border-[#D97706]/50'
-                          : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A] hover:border-slate-300'
+                          : 'bg-[#F8FAFC] text-[#334B68] border-[#E2E8F0] hover:text-[#0B192E] hover:border-slate-300'
                     }`}
                   >
                     {chip}
@@ -520,10 +520,10 @@ export function RulesTab({
                       key={chip}
                       type="button"
                       onClick={() => setTargetFilter(chip)}
-                      className={`px-2.5 py-1 rounded-lg text-[11.5px] font-medium border transition-colors ${
+                      className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                         sel
                           ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
-                          : 'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:text-[#0F172A] hover:border-slate-300'
+                          : 'bg-[#F8FAFC] text-[#334B68] border-[#E2E8F0] hover:text-[#0B192E] hover:border-slate-300'
                       }`}
                     >
                       {chip}
@@ -539,7 +539,7 @@ export function RulesTab({
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <span className="text-[13px] font-medium text-[#64748B]">
+          <span className="text-[13px] font-medium text-[#334B68]">
             共 {rules.length} 条规则（启用 {enabledCount} 条）
             {isFiltered ? ` · 匹配 ${filteredRules.length} 条` : ''}
           </span>
@@ -558,7 +558,7 @@ export function RulesTab({
                   return next;
                 })
               }
-              className="text-[12px] font-medium text-[#0284C7] hover:underline"
+              className="text-[12px] font-medium text-[#0062CC] hover:underline"
             >
               {filteredRules.every((r) => selectedRuleIds.has(r.id))
                 ? '取消全选'
@@ -572,9 +572,9 @@ export function RulesTab({
             <button
               type="button"
               onClick={() => setShowMixinModal(true)}
-              className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0F172A] inline-flex items-center gap-1.5 transition-colors"
+              className="h-8 px-3 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-[12px] font-medium text-[#0B192E] inline-flex items-center gap-1.5 transition-colors"
             >
-              <GitMerge className="w-3.5 h-3.5 text-[#0284C7]" />
+              <GitMerge className="w-3.5 h-3.5 text-[#0062CC]" />
               <span>从配置池混入</span>
             </button>
           )}
@@ -582,7 +582,7 @@ export function RulesTab({
           <button
             type="button"
             onClick={openAddRule}
-            className="h-8 px-3.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
+            className="h-8 px-3.5 rounded-lg bg-[#007AFF] hover:bg-[#0062CC] text-white text-[12px] font-medium inline-flex items-center gap-1 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>添加规则</span>
@@ -593,20 +593,20 @@ export function RulesTab({
       {/* Rule Cards List */}
       {rules.length === 0 ? (
         <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 flex flex-col items-start gap-3">
-          <div className="text-[15px] font-semibold text-[#0F172A]">
+          <div className="text-[15px] font-semibold text-[#0B192E]">
             暂无分流规则
           </div>
           <button
             type="button"
             onClick={openAddRule}
-            className="h-9 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
+            className="h-9 px-4 rounded-xl bg-[#007AFF] hover:bg-[#0062CC] text-white text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-4 h-4" />
             <span>添加规则</span>
           </button>
         </div>
       ) : filteredRules.length === 0 ? (
-        <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 text-center text-[13px] text-[#64748B]">
+        <div className="bg-white border border-[#E2E8F0] rounded-xl p-6 text-center text-[13px] text-[#334B68]">
           无匹配规则
         </div>
       ) : (
@@ -624,9 +624,9 @@ export function RulesTab({
                 }}
                 className={`bg-white rounded-xl px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition-all ${
                   isSelected
-                    ? 'border-[1.5px] border-[#0284C7] bg-[#E0F2FE]/20'
+                    ? 'border-[1.5px] border-[#007AFF] bg-[#007AFF]/12/20'
                     : 'border border-[#E2E8F0] hover:border-slate-300'
-                } ${rule.enabled ? '' : 'opacity-55'}`}
+                } ${rule.enabled ? '' : '!bg-white/45'}`}
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <button
@@ -638,8 +638,8 @@ export function RulesTab({
                     aria-label="选择规则"
                     className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
                       isSelected
-                        ? 'bg-[#0284C7] border-[#0284C7] text-white'
-                        : 'bg-white border-slate-300 hover:border-[#0284C7]'
+                        ? 'bg-[#007AFF] border-[#007AFF] text-white'
+                        : 'bg-white border-slate-300 hover:border-[#007AFF]'
                     }`}
                   >
                     {isSelected && <Check className="w-3 h-3 stroke-[2.5]" />}
@@ -647,31 +647,31 @@ export function RulesTab({
 
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="px-2 py-0.5 rounded bg-[#E0F2FE] text-[#0284C7] font-mono text-[10px] font-semibold shrink-0">
+                      <span className="px-2 py-0.5 rounded bg-[#007AFF]/12 text-[#0062CC] font-mono text-[12px] font-semibold shrink-0">
                         {rule.type}
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-[#ECFDF5] text-[#059669] text-[11px] font-medium truncate max-w-[260px]">
+                      <span className="px-2 py-0.5 rounded bg-[#ECFDF5] text-[#059669] text-[12px] font-medium truncate max-w-[260px]">
                         → {rule.target}
                       </span>
                       {diag?.targetDisabled && (
-                        <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[10px] font-semibold shrink-0">
+                        <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[12px] font-semibold shrink-0">
                           目标已停用
                         </span>
                       )}
                       {diag?.targetMissing && (
-                        <span className="px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] text-[10px] font-semibold shrink-0">
+                        <span className="px-2 py-0.5 rounded bg-[#FEE2E2] text-[#DC2626] text-[12px] font-semibold shrink-0">
                           目标缺失
                         </span>
                       )}
                       {diag?.truncated && (
-                        <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[10px] font-semibold shrink-0">
+                        <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[12px] font-semibold shrink-0">
                           已截断
                         </span>
                       )}
                     </div>
 
                     {rule.payload.trim() !== '' && (
-                      <div className="font-mono text-[12px] text-[#64748B] truncate">
+                      <div className="font-mono text-[12px] text-[#334B68] truncate">
                         {rule.payload}
                         {rule.noResolve ? '  [no-resolve]' : ''}
                       </div>
@@ -708,7 +708,7 @@ export function RulesTab({
                         disabled={idx === 0}
                         onClick={() => void handleMoveRule(rule.id, 'top')}
                         title="置顶"
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                       >
                         <ArrowUpToLine className="w-3.5 h-3.5" />
                       </button>
@@ -717,7 +717,7 @@ export function RulesTab({
                         disabled={idx === 0}
                         onClick={() => void handleMoveRule(rule.id, 'up')}
                         title="上移"
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                       >
                         <ArrowUp className="w-4 h-4" />
                       </button>
@@ -726,7 +726,7 @@ export function RulesTab({
                         disabled={idx === rules.length - 1}
                         onClick={() => void handleMoveRule(rule.id, 'down')}
                         title="下移"
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                       >
                         <ArrowDown className="w-4 h-4" />
                       </button>
@@ -735,7 +735,7 @@ export function RulesTab({
                         disabled={idx === rules.length - 1}
                         onClick={() => void handleMoveRule(rule.id, 'bottom')}
                         title="置底"
-                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] disabled:opacity-30 disabled:pointer-events-none transition-colors"
                       >
                         <ArrowDownToLine className="w-3.5 h-3.5" />
                       </button>
@@ -760,7 +760,7 @@ export function RulesTab({
               <button
                 type="button"
                 onClick={() => setVisibleLimit((v) => v + PAGE_STEP)}
-                className="flex-1 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#0284C7] transition-colors"
+                className="flex-1 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#0062CC] transition-colors"
               >
                 加载更多（已显示 {visibleLimit} / {filteredRules.length}）
               </button>
@@ -768,7 +768,7 @@ export function RulesTab({
                 <button
                   type="button"
                   onClick={() => setVisibleLimit(filteredRules.length)}
-                  className="px-4 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] transition-colors"
+                  className="px-4 py-2.5 rounded-xl bg-white border border-[#E2E8F0] hover:bg-[#F8FAFC] text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] transition-colors"
                 >
                   显示全部
                 </button>
@@ -780,15 +780,15 @@ export function RulesTab({
 
       {/* Floating Bottom Batch Action Bar */}
       {selectedRuleIds.size > 0 && (
-        <div className="sticky bottom-3 z-20 bg-white border-[1.5px] border-[#0284C7] shadow-lg rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="sticky bottom-3 z-20 bg-white border-[1.5px] border-[#007AFF] shadow-lg rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
-            <span className="text-[13px] font-semibold text-[#0F172A] tabular-nums">
+            <span className="text-[13px] font-semibold text-[#0B192E] tabular-nums">
               已选 {selectedRuleIds.size} 条
             </span>
             <button
               type="button"
               onClick={() => setSelectedRuleIds(new Set())}
-              className="text-[12px] text-[#64748B] hover:text-[#0F172A]"
+              className="text-[12px] text-[#334B68] hover:text-[#0B192E]"
             >
               清空
             </button>
@@ -805,14 +805,14 @@ export function RulesTab({
             <button
               type="button"
               onClick={() => void handleBatchToggle(false)}
-              className="h-8 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0F172A] text-[12px] font-medium transition-colors"
+              className="h-8 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0B192E] text-[12px] font-medium transition-colors"
             >
               停用
             </button>
             <button
               type="button"
               onClick={() => setShowRetargetModal(true)}
-              className="h-8 px-3 rounded-lg bg-[#E0F2FE] hover:bg-sky-200/70 text-[#0284C7] text-[12px] font-medium transition-colors"
+              className="h-8 px-3 rounded-lg bg-[#007AFF]/12 hover:bg-sky-200/70 text-[#0062CC] text-[12px] font-medium transition-colors"
             >
               改策略
             </button>
@@ -906,13 +906,13 @@ function RetargetRulesModal({
     >
       <div className="w-full max-w-md bg-white border border-[#E2E8F0] rounded-2xl shadow-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">
             批量修改目标策略（{count} 条）
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -930,7 +930,7 @@ function RetargetRulesModal({
                   className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                     sel
                       ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
-                      : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                      : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                   }`}
                 >
                   {candidate}
@@ -943,7 +943,7 @@ function RetargetRulesModal({
             value={target}
             onChange={(e) => setTarget(e.target.value)}
             placeholder="目标策略名"
-            className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+            className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
           />
         </div>
 
@@ -951,7 +951,7 @@ function RetargetRulesModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
           >
             取消
           </button>
@@ -966,7 +966,7 @@ function RetargetRulesModal({
                 setSaving(false);
               }
             }}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 transition-colors"
           >
             {saving ? '保存中...' : '确认修改'}
           </button>
@@ -1053,13 +1053,13 @@ function RuleEditModal({
     >
       <div className="w-full max-w-lg bg-white border border-[#E2E8F0] rounded-2xl shadow-xl flex flex-col max-h-[86vh] overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
-          <h3 className="text-[16px] font-semibold text-[#0F172A]">
+          <h3 className="text-[16px] font-semibold text-[#0B192E]">
             {isNew ? '添加规则' : '编辑规则'}
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#0F172A]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[#334B68] hover:text-[#0B192E]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1068,7 +1068,7 @@ function RuleEditModal({
         <div className="p-5 overflow-y-auto space-y-4">
           {/* Rule Type Pills */}
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-[#64748B]">
+            <div className="text-[12px] font-medium text-[#334B68]">
               规则类型
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -1079,10 +1079,10 @@ function RuleEditModal({
                     key={ruleType}
                     type="button"
                     onClick={() => setType(ruleType)}
-                    className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold border transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg font-mono text-[12px] font-semibold border transition-colors ${
                       sel
-                        ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                        : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                        ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                        : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                     }`}
                   >
                     {ruleType}
@@ -1096,11 +1096,11 @@ function RuleEditModal({
           {!isMatch && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-[12px] font-medium text-[#64748B]">
+                <label className="text-[12px] font-medium text-[#334B68]">
                   匹配内容
                 </label>
                 {unknownProvider && (
-                  <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[10.5px] font-semibold">
+                  <span className="px-2 py-0.5 rounded bg-[#FEF3C7] text-[#D97706] text-[12px] font-semibold">
                     未定义
                   </span>
                 )}
@@ -1115,10 +1115,10 @@ function RuleEditModal({
                         key={prov}
                         type="button"
                         onClick={() => setPayload(prov)}
-                        className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-medium border transition-colors ${
+                        className={`px-2.5 py-1 rounded-lg font-mono text-[12px] font-medium border transition-colors ${
                           sel
-                            ? 'bg-[#E0F2FE] text-[#0284C7] border-[#0284C7]'
-                            : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                            ? 'bg-[#007AFF]/12 text-[#0062CC] border-[#007AFF]'
+                            : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                         }`}
                       >
                         {prov}
@@ -1137,14 +1137,14 @@ function RuleEditModal({
                     ? 'rule-provider 名称'
                     : 'openai.com / 192.168.0.0/16 / CN'
                 }
-                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[13px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
               />
             </div>
           )}
 
           {/* Target Chips + Input */}
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-[#64748B]">
+            <div className="text-[12px] font-medium text-[#334B68]">
               目标策略
             </div>
             <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
@@ -1158,7 +1158,7 @@ function RuleEditModal({
                     className={`px-2.5 py-1 rounded-lg text-[12px] font-medium border transition-colors ${
                       sel
                         ? 'bg-[#ECFDF5] text-[#059669] border-[#059669]'
-                        : 'bg-[#F8FAFC] text-[#0F172A] border-[#E2E8F0] hover:border-slate-300'
+                        : 'bg-[#F8FAFC] text-[#0B192E] border-[#E2E8F0] hover:border-slate-300'
                     }`}
                   >
                     {candidate}
@@ -1171,14 +1171,14 @@ function RuleEditModal({
               value={target}
               onChange={(e) => setTarget(e.target.value)}
               placeholder="目标策略名"
-              className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0F172A] placeholder:text-[#64748B]/60 focus:outline-none focus:border-[#0284C7] focus:bg-white"
+              className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13px] text-[#0B192E] placeholder:text-[#334B68]/60 focus:outline-none focus:border-[#007AFF] focus:bg-white"
             />
           </div>
 
           {/* no-resolve Switch */}
           {!isMatch && (
             <div className="px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between">
-              <span className="text-[13px] font-medium text-[#0F172A]">
+              <span className="text-[13px] font-medium text-[#0B192E]">
                 附加 no-resolve
               </span>
               <button
@@ -1204,7 +1204,7 @@ function RuleEditModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A]"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E]"
           >
             取消
           </button>
@@ -1212,7 +1212,7 @@ function RuleEditModal({
             type="button"
             disabled={!canSave || saving}
             onClick={() => void triggerSave()}
-            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 transition-colors"
+            className="px-4 py-2 rounded-xl text-[13px] font-medium text-white bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 transition-colors"
           >
             {saving ? '保存中...' : '保存'}
           </button>

@@ -1,0 +1,1512 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Check,
+  Copy,
+  Edit3,
+  Inbox,
+  KeyRound,
+  Laptop,
+  Link2,
+  Loader2,
+  Plus,
+  QrCode,
+  RefreshCw,
+  Send,
+  Smartphone,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { api, formatError } from '../api';
+import type {
+  SyncFlowSession,
+  SyncFlowStatus,
+  SyncImportSummary,
+  SyncInboxItem,
+  SyncOverview,
+  SyncPairedDevice,
+  SyncTabProps,
+} from '../types';
+import { generateQrMatrix } from '../utils/qrCode';
+
+type SyncSubTab = 'send' | 'receive' | 'devices';
+
+function formatRoomCode(code?: string): string {
+  if (!code) return '';
+  const clean = code.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (clean.length === 8) {
+    return `${clean.slice(0, 4)}-${clean.slice(4)}`;
+  }
+  return code;
+}
+
+function formatCodeOrUriInput(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^synctool:\/\//i.test(trimmed)) {
+    return trimmed.replace(/\s+/g, '');
+  }
+  const clean = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 8);
+  if (clean.length > 4) {
+    return `${clean.slice(0, 4)}-${clean.slice(4)}`;
+  }
+  return clean;
+}
+
+function isReadySyncInput(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (/^synctool:\/\/(pair|oneshot)/i.test(trimmed)) {
+    return trimmed.length > 18;
+  }
+  const clean = trimmed.replace(/[^A-Za-z0-9]/g, '');
+  return clean.length === 8;
+}
+
+function useCountdownSec(expiresAt?: string): number {
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (!expiresAt) {
+      setLeft(0);
+      return;
+    }
+    const targetMs = Date.parse(expiresAt);
+    if (!Number.isFinite(targetMs)) {
+      setLeft(0);
+      return;
+    }
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+      setLeft(rem);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [expiresAt]);
+  return left;
+}
+
+function fmtCountdown(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+const CrispQrSvg: React.FC<{ value: string; size?: number }> = ({ value, size = 184 }) => {
+  const quiet = 4;
+  const { dim, pathData, err } = useMemo(() => {
+    if (!value) return { dim: 0, pathData: '', err: '二维码为空' };
+    try {
+      const matrix = generateQrMatrix(value);
+      const parts: string[] = [];
+      for (let r = 0; r < matrix.length; r++) {
+        const row = matrix[r];
+        let c = 0;
+        while (c < row.length) {
+          if (!row[c]) {
+            c++;
+            continue;
+          }
+          const start = c;
+          while (c < row.length && row[c]) c++;
+          parts.push(`M${start + quiet} ${r + quiet}h${c - start}v1h-${c - start}z`);
+        }
+      }
+      return { dim: matrix.length + quiet * 2, pathData: parts.join(''), err: '' };
+    } catch {
+      return { dim: 0, pathData: '', err: '请使用房间码或复制链接' };
+    }
+  }, [value]);
+
+  if (!dim || err) {
+    return (
+      <div
+        style={{ width: size, height: 132 }}
+        className="cb-glass-card flex items-center justify-center p-3 text-center text-[12px] text-[#334B68]"
+      >
+        {err}
+      </div>
+    );
+  }
+
+  return (
+    <div className="inline-flex p-2.5 rounded-2xl bg-white border border-white/90 shadow-sm shrink-0">
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${dim} ${dim}`}
+        shapeRendering="crispEdges"
+        role="img"
+        aria-label="二维码"
+      >
+        <rect width={dim} height={dim} fill="#FFFFFF" />
+        {pathData && <path d={pathData} fill="#0B192E" />}
+      </svg>
+    </div>
+  );
+};
+
+export const SyncTab: React.FC<SyncTabProps> = ({
+  snapshot,
+  onSnapshotUpdated,
+  onNotify,
+}) => {
+  const [subTab, setSubTab] = useState<SyncSubTab>('send');
+  const [overview, setOverview] = useState<SyncOverview | null>(null);
+  const [inboxItems, setInboxItems] = useState<SyncInboxItem[]>([]);
+  const [loadingInbox, setLoadingInbox] = useState(false);
+
+  // Relay bar state
+  const [relayTabMode, setRelayTabMode] = useState<'default' | 'custom'>('default');
+  const [customUriDraft, setCustomUriDraft] = useState('');
+  const [savingRelay, setSavingRelay] = useState(false);
+  const [testingRelay, setTestingRelay] = useState(false);
+  const [pingResult, setPingResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Device label edit
+  const [editingLabel, setEditingLabel] = useState(false);
+  const [labelDraft, setLabelDraft] = useState('');
+  const [savingLabel, setSavingLabel] = useState(false);
+
+  // Send tab state
+  const [syncScope, setSyncScope] = useState<'all' | 'active'>('all');
+  const [sendMode, setSendMode] = useState<1 | 2>(1);
+  const [includeRelay, setIncludeRelay] = useState(true);
+
+  // Receive tab state
+  const [receiveInput, setReceiveInput] = useState('');
+  const [importMode, setImportMode] = useState<'merge' | 'overwrite'>('merge');
+  const [applyingPreview, setApplyingPreview] = useState(false);
+  const [lastSummary, setLastSummary] = useState<SyncImportSummary | null>(null);
+
+  // Devices & pairing state
+  const [showPairPanel, setShowPairPanel] = useState(false);
+  const [pairPanelRole, setPairPanelRole] = useState<'create' | 'join'>('create');
+  const [pairCreateMode, setPairCreateMode] = useState<1 | 2>(1);
+  const [pairJoinInput, setPairJoinInput] = useState('');
+  const [pushingDeviceId, setPushingDeviceId] = useState<string | null>(null);
+  const [applyingInboxId, setApplyingInboxId] = useState<string | null>(null);
+  const [dismissingInboxId, setDismissingInboxId] = useState<string | null>(null);
+  const [revokingDeviceId, setRevokingDeviceId] = useState<string | null>(null);
+
+  // Shared active interactive flow session (oneshot / receive / pair / direct)
+  const [activeSession, setActiveSession] = useState<SyncFlowSession | null>(null);
+  const [flowStatus, setFlowStatus] = useState<SyncFlowStatus | null>(null);
+  const [flowStarting, setFlowStarting] = useState(false);
+  const [sasDraft, setSasDraft] = useState('');
+  const [submittingSas, setSubmittingSas] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const mountedRef = useRef(true);
+  const activeSessionIdRef = useRef<string>('');
+  const autoPickedTabRef = useRef(false);
+
+  const copyText = useCallback(
+    async (text: string, key: string, toastMsg: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopiedKey(key);
+        onNotify(toastMsg);
+        window.setTimeout(() => {
+          if (mountedRef.current) {
+            setCopiedKey((prev) => (prev === key ? null : prev));
+          }
+        }, 1600);
+      } catch {
+        onNotify('复制失败', true);
+      }
+    },
+    [onNotify],
+  );
+
+  const refreshOverview = useCallback(async () => {
+    try {
+      const ov = await api.syncGetOverview();
+      if (!mountedRef.current) return;
+      setOverview(ov);
+      setRelayTabMode(ov.relay.mode === 'custom' ? 'custom' : 'default');
+      if (!editingLabel) {
+        setLabelDraft(ov.localDeviceLabel);
+      }
+      if (!autoPickedTabRef.current) {
+        autoPickedTabRef.current = true;
+        if (ov.pairedDevices.length > 0) {
+          setSubTab('devices');
+        }
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        onNotify(formatError(err), true);
+      }
+    }
+  }, [editingLabel, onNotify]);
+
+  const refreshInbox = useCallback(async () => {
+    setLoadingInbox(true);
+    try {
+      const items = await api.syncListInbox();
+      if (mountedRef.current) {
+        setInboxItems(items || []);
+      }
+    } catch {
+      // Silent when offline on initial load
+    } finally {
+      if (mountedRef.current) {
+        setLoadingInbox(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void refreshOverview();
+    void refreshInbox();
+    void api.syncStartWatchInbox().catch(() => {});
+
+    let unlistenFlow: (() => void) | null = null;
+    let unlistenInbox: (() => void) | null = null;
+
+    void listen<SyncFlowStatus>('sync:flow_status', (ev) => {
+      if (!mountedRef.current) return;
+      const st = ev.payload;
+      if (st && st.sessionId === activeSessionIdRef.current) {
+        setFlowStatus(st);
+        if (st.state === 'completed' && st.purpose === 'pair') {
+          void refreshOverview();
+        }
+      }
+    }).then((fn) => {
+      unlistenFlow = fn;
+    });
+
+    void listen('sync:inbox_updated', () => {
+      if (mountedRef.current) {
+        void refreshInbox();
+      }
+    }).then((fn) => {
+      unlistenInbox = fn;
+    });
+
+    return () => {
+      mountedRef.current = false;
+      if (unlistenFlow) unlistenFlow();
+      if (unlistenInbox) unlistenInbox();
+      void api.syncStopWatchInbox().catch(() => {});
+    };
+  }, [refreshInbox, refreshOverview]);
+
+  const handleSelectRelayTab = async (nextMode: 'default' | 'custom') => {
+    setRelayTabMode(nextMode);
+    setPingResult(null);
+    if (nextMode === 'default' && overview?.relay.mode !== 'default') {
+      setSavingRelay(true);
+      try {
+        const updated = await api.syncSetRelayMode('default');
+        if (!mountedRef.current) return;
+        setOverview((prev) => (prev ? { ...prev, relay: updated } : prev));
+        setInboxItems([]);
+        void refreshInbox();
+        onNotify('已切换至官方默认中继');
+      } catch (err) {
+        if (mountedRef.current) onNotify(formatError(err), true);
+      } finally {
+        if (mountedRef.current) setSavingRelay(false);
+      }
+    } else if (nextMode === 'custom' && overview?.relay.hasCustom && overview.relay.mode !== 'custom') {
+      setSavingRelay(true);
+      try {
+        const updated = await api.syncSetRelayMode('custom');
+        if (!mountedRef.current) return;
+        setOverview((prev) => (prev ? { ...prev, relay: updated } : prev));
+        setInboxItems([]);
+        void refreshInbox();
+        onNotify('已切换至自定义中继');
+      } catch {
+        // Wait for user to paste a custom URI
+      } finally {
+        if (mountedRef.current) setSavingRelay(false);
+      }
+    }
+  };
+
+  const handleSaveCustomRelay = async () => {
+    const clean = customUriDraft.trim();
+    if (!clean) {
+      onNotify('请粘贴中继链接', true);
+      return;
+    }
+    setSavingRelay(true);
+    try {
+      const updated = await api.syncSetRelayMode('custom', clean);
+      if (!mountedRef.current) return;
+      setCustomUriDraft('');
+      setPingResult(null);
+      setOverview((prev) => (prev ? { ...prev, relay: updated } : prev));
+      setInboxItems([]);
+      void refreshInbox();
+      onNotify('自定义中继已保存');
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setSavingRelay(false);
+    }
+  };
+
+  const handleTestRelay = async () => {
+    if (relayTabMode === 'custom' && !customUriDraft.trim() && overview?.relay.mode !== 'custom') {
+      setPingResult({ ok: false, text: '请先保存自定义中继' });
+      return;
+    }
+    setTestingRelay(true);
+    try {
+      const draft = relayTabMode === 'custom' && customUriDraft.trim() ? customUriDraft.trim() : undefined;
+      const res = await api.syncPingRelay(draft);
+      if (!mountedRef.current) return;
+      setPingResult({ ok: true, text: `已连通 ${res.latencyMs}ms` });
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setPingResult({ ok: false, text: formatError(err) || '连接失败' });
+    } finally {
+      if (mountedRef.current) setTestingRelay(false);
+    }
+  };
+
+  const handleSaveDeviceLabel = async () => {
+    const clean = labelDraft.trim();
+    if (!clean) {
+      onNotify('设备名称不能为空', true);
+      return;
+    }
+    setSavingLabel(true);
+    try {
+      const saved = await api.syncSetDeviceLabel(clean);
+      if (!mountedRef.current) return;
+      setOverview((prev) => (prev ? { ...prev, localDeviceLabel: saved } : prev));
+      setEditingLabel(false);
+      onNotify('设备名称已保存');
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setSavingLabel(false);
+    }
+  };
+
+  const resetActiveFlow = useCallback(async (cancelRemote = false) => {
+    const sid = activeSessionIdRef.current;
+    const prevPreviewId = flowStatus?.preview?.previewId;
+    activeSessionIdRef.current = '';
+    setActiveSession(null);
+    setFlowStatus(null);
+    setSasDraft('');
+    if (cancelRemote && sid) {
+      await api.syncCancelFlow(sid).catch(() => {});
+    }
+    if (cancelRemote && prevPreviewId) {
+      await api.syncDiscardPreview(prevPreviewId).catch(() => {});
+    }
+  }, [flowStatus?.preview?.previewId]);
+
+  const adoptFlowSession = (sess: SyncFlowSession) => {
+    activeSessionIdRef.current = sess.sessionId;
+    setActiveSession(sess);
+    setSasDraft('');
+    setFlowStatus({
+      sessionId: sess.sessionId,
+      purpose: sess.purpose,
+      role: sess.role,
+      mode: sess.mode,
+      state: sess.state,
+      pairUri: sess.pairUri,
+      roomCode: sess.roomCode,
+      expiresAt: sess.expiresAt,
+    });
+  };
+
+  const handleStartOneshotSend = async () => {
+    setFlowStarting(true);
+    try {
+      await resetActiveFlow(true);
+      const isCustom = overview?.relay.mode === 'custom';
+      const sess = await api.syncStartOneshotSend(
+        sendMode,
+        isCustom ? includeRelay : false,
+        syncScope,
+      );
+      if (!mountedRef.current) return;
+      adoptFlowSession(sess);
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setFlowStarting(false);
+    }
+  };
+
+  const handleStartReceive = async () => {
+    if (!isReadySyncInput(receiveInput)) {
+      onNotify('请输入 8 位房间码或配对链接', true);
+      return;
+    }
+    setFlowStarting(true);
+    setLastSummary(null);
+    try {
+      await resetActiveFlow(true);
+      const sess = await api.syncStartReceive(receiveInput.trim());
+      if (!mountedRef.current) return;
+      setReceiveInput('');
+      adoptFlowSession(sess);
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setFlowStarting(false);
+    }
+  };
+
+  const handleApplyPreview = async () => {
+    const preview = flowStatus?.preview;
+    if (!preview) return;
+    setApplyingPreview(true);
+    try {
+      const res = await api.syncApplyPreview(preview.previewId, importMode);
+      if (!mountedRef.current) return;
+      onSnapshotUpdated(res.snapshot);
+      setLastSummary(res.summary);
+      await resetActiveFlow(false);
+      onNotify(importMode === 'merge' ? '已合并配置' : '已覆盖配置');
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setApplyingPreview(false);
+    }
+  };
+
+  const handleStartPairCreate = async () => {
+    setFlowStarting(true);
+    try {
+      await resetActiveFlow(true);
+      const isCustom = overview?.relay.mode === 'custom';
+      const sess = await api.syncStartPair(
+        pairCreateMode,
+        isCustom ? includeRelay : false,
+      );
+      if (!mountedRef.current) return;
+      adoptFlowSession(sess);
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setFlowStarting(false);
+    }
+  };
+
+  const handleStartPairJoin = async () => {
+    if (!isReadySyncInput(pairJoinInput)) {
+      onNotify('请输入 8 位房间码或配对链接', true);
+      return;
+    }
+    setFlowStarting(true);
+    try {
+      await resetActiveFlow(true);
+      const sess = await api.syncAcceptPair(pairJoinInput.trim());
+      if (!mountedRef.current) return;
+      setPairJoinInput('');
+      adoptFlowSession(sess);
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setFlowStarting(false);
+    }
+  };
+
+  const handleSubmitSas = async () => {
+    if (!activeSession || sasDraft.trim().length !== 6) {
+      onNotify('请输入 6 位数字核验码', true);
+      return;
+    }
+    setSubmittingSas(true);
+    try {
+      await api.syncSubmitSas(activeSession.sessionId, sasDraft.trim());
+      if (mountedRef.current) setSasDraft('');
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setSubmittingSas(false);
+    }
+  };
+
+  const handleConfirmSas = async (approved: boolean) => {
+    if (!activeSession) return;
+    setSubmittingSas(true);
+    try {
+      await api.syncConfirmSas(activeSession.sessionId, approved);
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setSubmittingSas(false);
+    }
+  };
+
+  const handlePushToDevice = async (dev: SyncPairedDevice, delivery: 'auto' | 'pipe' = 'auto') => {
+    setPushingDeviceId(dev.deviceId);
+    try {
+      const res = await api.syncSendToDevice(dev.deviceId, delivery, syncScope);
+      if (!mountedRef.current) return;
+      if (res.status === 'sent_spool') {
+        onNotify(`已推送至 ${dev.label}`);
+      } else if (res.status === 'suggest_pipe') {
+        const directRes = await api.syncSendToDevice(dev.deviceId, 'pipe', syncScope);
+        if (!mountedRef.current) return;
+        if (directRes.status === 'pipe_offer_ready' && directRes.sessionId) {
+          adoptFlowSession({
+            sessionId: directRes.sessionId,
+            purpose: 'direct',
+            role: 'initiator',
+            mode: 0,
+            state: 'waiting_peer',
+            pairUri: directRes.pairUri,
+            roomCode: directRes.roomCode,
+            expiresAt: directRes.expiresAt,
+          });
+        }
+      } else if (res.status === 'pipe_offer_ready' && res.sessionId) {
+        adoptFlowSession({
+          sessionId: res.sessionId,
+          purpose: 'direct',
+          role: 'initiator',
+          mode: 0,
+          state: 'waiting_peer',
+          pairUri: res.pairUri,
+          roomCode: res.roomCode,
+          expiresAt: res.expiresAt,
+        });
+      }
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setPushingDeviceId(null);
+    }
+  };
+
+  const handleApplyInbox = async (item: SyncInboxItem) => {
+    setApplyingInboxId(item.itemId);
+    try {
+      const res = await api.syncApplyInboxItem(item.itemId, importMode);
+      if (!mountedRef.current) return;
+      onSnapshotUpdated(res.snapshot);
+      setLastSummary(res.summary);
+      await refreshInbox();
+      onNotify(importMode === 'merge' ? '已合并配置' : '已覆盖配置');
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setApplyingInboxId(null);
+    }
+  };
+
+  const handleDismissInbox = async (itemId: string) => {
+    setDismissingInboxId(itemId);
+    try {
+      await api.syncDismissInboxItem(itemId);
+      if (!mountedRef.current) return;
+      await refreshInbox();
+      onNotify('已删除');
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setDismissingInboxId(null);
+    }
+  };
+
+  const handleRevokeDevice = async (dev: SyncPairedDevice) => {
+    setRevokingDeviceId(dev.deviceId);
+    try {
+      await api.syncRevokeDevice(dev.deviceId);
+      if (!mountedRef.current) return;
+      await refreshOverview();
+      onNotify(`已移除 ${dev.label}`);
+    } catch (err) {
+      if (mountedRef.current) onNotify(formatError(err), true);
+    } finally {
+      if (mountedRef.current) setRevokingDeviceId(null);
+    }
+  };
+
+  const activeExpires = flowStatus?.expiresAt || activeSession?.expiresAt;
+  const countdown = useCountdownSec(activeExpires);
+  const currentPairUri = flowStatus?.pairUri || activeSession?.pairUri || '';
+  const currentRoomCode = flowStatus?.roomCode || activeSession?.roomCode || '';
+  const pairedDevices = overview?.pairedDevices ?? [];
+  const isCustomActive = overview?.relay.mode === 'custom';
+  const relayStatusLabel = pingResult
+    ? pingResult.text
+    : relayTabMode === 'custom' && !isCustomActive
+      ? '未保存自定义中继'
+      : isCustomActive
+        ? '自定义中继'
+        : '官方默认中继';
+
+  const renderInteractiveFlowCard = () => {
+    if (!activeSession || !flowStatus) return null;
+    const st = flowStatus.state;
+
+    if (st === 'ready_preview' && flowStatus.preview) {
+      const pv = flowStatus.preview;
+      return (
+        <div className="cb-glass-card p-5 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-[14px] font-semibold text-[#0B192E]">
+                {pv.sourceDevice || '远端设备'} · {pv.profileCount} 套配置
+              </div>
+              {pv.profileNames.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {pv.profileNames.map((name, idx) => (
+                    <span
+                      key={`${name}-${idx}`}
+                      className="px-2.5 py-0.5 rounded-lg bg-[#007AFF]/10 border border-[#007AFF]/25 text-[12px] font-medium text-[#0062CC]"
+                    >
+                      {name}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
+            <button
+              type="button"
+              onClick={() => setImportMode('merge')}
+              className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
+                importMode === 'merge'
+                  ? 'cb-glass-pill-active text-[#0062CC]'
+                  : 'text-[#334B68] hover:text-[#0B192E]'
+              }`}
+            >
+              合并
+            </button>
+            <button
+              type="button"
+              onClick={() => setImportMode('overwrite')}
+              className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
+                importMode === 'overwrite'
+                  ? 'cb-glass-pill-active text-[#D70015]'
+                  : 'text-[#334B68] hover:text-[#0B192E]'
+              }`}
+            >
+              覆盖
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              disabled={applyingPreview}
+              onClick={() => void handleApplyPreview()}
+              className="cb-btn-primary px-5 py-2 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5"
+            >
+              {applyingPreview && <Loader2 className="w-4 h-4 animate-spin" />}
+              应用
+            </button>
+            <button
+              type="button"
+              disabled={applyingPreview}
+              onClick={() => void resetActiveFlow(true)}
+              className="cb-btn-glass px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68]"
+            >
+              放弃
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (st === 'completed') {
+      return (
+        <div className="cb-glass-card p-5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-[14px] font-semibold text-[#00823B]">
+            <Check className="w-4 h-4" />
+            <span>{flowStatus.message || '已完成'}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void resetActiveFlow(false)}
+            className="cb-btn-glass px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#0B192E]"
+          >
+            完成
+          </button>
+        </div>
+      );
+    }
+
+    if (st === 'error' || st === 'cancelled') {
+      return (
+        <div className="cb-glass-card p-5 flex items-center justify-between gap-3 border-[#D70015]/30">
+          <span className="text-[13px] font-medium text-[#D70015]">
+            {flowStatus.message || '已取消'}
+          </span>
+          <button
+            type="button"
+            onClick={() => void resetActiveFlow(false)}
+            className="cb-btn-glass px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#0B192E]"
+          >
+            返回
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="cb-glass-card p-5 space-y-4">
+        {activeSession.role === 'initiator' && (currentPairUri || currentRoomCode) && (
+          <div className="flex flex-col sm:flex-row items-center gap-5">
+            {currentPairUri && activeSession.mode !== 2 && (
+              <CrispQrSvg value={currentPairUri} size={176} />
+            )}
+            <div className="flex-1 space-y-3 text-center sm:text-left">
+              {currentRoomCode && (
+                <div className="flex items-center justify-center sm:justify-start gap-2">
+                  <span className="font-mono text-[22px] font-bold tracking-[0.16em] text-[#0B192E] px-3.5 py-2 rounded-xl bg-white/80 border border-white/95 select-all">
+                    {formatRoomCode(currentRoomCode)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copyText(
+                        formatRoomCode(currentRoomCode),
+                        'room',
+                        '房间码已复制',
+                      )
+                    }
+                    className="cb-btn-glass p-2.5 rounded-xl text-[#0B192E]"
+                    title="复制房间码"
+                  >
+                    {copiedKey === 'room' ? (
+                      <Check className="w-4 h-4 text-[#00823B]" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                {currentPairUri && activeSession.mode !== 2 && (
+                  <button
+                    type="button"
+                    onClick={() => void copyText(currentPairUri, 'uri', '链接已复制')}
+                    className="cb-btn-glass px-3 py-1.5 rounded-xl text-[13px] font-medium text-[#0B192E] inline-flex items-center gap-1.5"
+                  >
+                    {copiedKey === 'uri' ? (
+                      <Check className="w-3.5 h-3.5 text-[#00823B]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    复制链接
+                  </button>
+                )}
+                {countdown > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-[#007AFF]/10 border border-[#007AFF]/25 text-[12px] font-mono font-medium text-[#0062CC]">
+                    {fmtCountdown(countdown)}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {st === 'awaiting_sas_input' && (
+          <div className="rounded-xl bg-white/75 border border-white/90 p-4 space-y-3">
+            <div className="text-[13px] font-semibold text-[#0B192E]">
+              {flowStatus.message || '输入对端 6 位核验码'}
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={sasDraft}
+                onChange={(e) => setSasDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && sasDraft.length === 6) void handleSubmitSas();
+                }}
+                placeholder="000000"
+                className="cb-input w-40 px-3.5 py-2 rounded-xl font-mono text-[18px] font-bold tracking-[0.22em] text-center text-[#0B192E]"
+              />
+              <button
+                type="button"
+                disabled={submittingSas || sasDraft.length !== 6}
+                onClick={() => void handleSubmitSas()}
+                className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold"
+              >
+                确认
+              </button>
+            </div>
+          </div>
+        )}
+
+        {st === 'awaiting_sas_confirm' && (
+          <div className="rounded-xl bg-white/75 border border-white/90 p-4 space-y-3">
+            <div className="text-[13px] font-medium text-[#334B68]">核验码</div>
+            <div className="font-mono text-[26px] font-bold tracking-[0.26em] text-[#0062CC]">
+              {flowStatus.sas || '------'}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={submittingSas}
+                onClick={() => void handleConfirmSas(true)}
+                className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold"
+              >
+                一致，确认
+              </button>
+              <button
+                type="button"
+                disabled={submittingSas}
+                onClick={() => void handleConfirmSas(false)}
+                className="cb-btn-glass px-4 py-2 rounded-xl text-[13px] font-medium text-[#D70015]"
+              >
+                拒绝
+              </button>
+            </div>
+          </div>
+        )}
+
+        {(st === 'waiting_peer' || st === 'transferring') && (
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-[13px] font-medium text-[#334B68]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#007AFF]" />
+              <span>{st === 'transferring' ? '传输中...' : '等待连接...'}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void resetActiveFlow(true)}
+              className="cb-btn-glass px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#D70015]"
+            >
+              取消
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+        {/* Top Relay & Local Device Bar */}
+        <div className="cb-glass-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
+                <button
+                  type="button"
+                  disabled={savingRelay}
+                  onClick={() => void handleSelectRelayTab('default')}
+                  className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
+                    relayTabMode === 'default'
+                      ? 'cb-glass-pill-active text-[#0062CC]'
+                      : 'text-[#334B68] hover:text-[#0B192E]'
+                  }`}
+                >
+                  官方默认
+                </button>
+                <button
+                  type="button"
+                  disabled={savingRelay}
+                  onClick={() => void handleSelectRelayTab('custom')}
+                  className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
+                    relayTabMode === 'custom'
+                      ? 'cb-glass-pill-active text-[#0062CC]'
+                      : 'text-[#334B68] hover:text-[#0B192E]'
+                  }`}
+                >
+                  自定义中继
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 text-[13px] font-medium">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    pingResult === null
+                      ? 'bg-[#007AFF]'
+                      : pingResult.ok
+                        ? 'bg-[#00823B]'
+                        : 'bg-[#D70015]'
+                  }`}
+                />
+                <span
+                  className={
+                    pingResult && !pingResult.ok ? 'text-[#D70015]' : 'text-[#0B192E]'
+                  }
+                >
+                  {relayStatusLabel}
+                </span>
+                <button
+                  type="button"
+                  disabled={testingRelay || savingRelay}
+                  onClick={() => void handleTestRelay()}
+                  className="cb-btn-glass px-2.5 py-1 rounded-lg text-[12px] font-semibold text-[#0062CC] inline-flex items-center gap-1"
+                >
+                  {testingRelay && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  测试
+                </button>
+              </div>
+            </div>
+
+            {/* Device Name */}
+            <div className="flex items-center gap-2">
+              {editingLabel ? (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={labelDraft}
+                    onChange={(e) => setLabelDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleSaveDeviceLabel();
+                      if (e.key === 'Escape') {
+                        setEditingLabel(false);
+                        setLabelDraft(overview?.localDeviceLabel || '');
+                      }
+                    }}
+                    className="cb-input px-2.5 py-1 rounded-lg text-[13px] w-36 text-[#0B192E]"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingLabel}
+                    onClick={() => void handleSaveDeviceLabel()}
+                    className="cb-btn-primary px-2.5 py-1 rounded-lg text-[12px] font-semibold"
+                  >
+                    保存
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLabel(false);
+                      setLabelDraft(overview?.localDeviceLabel || '');
+                    }}
+                    className="cb-btn-glass p-1 rounded-lg text-[#334B68]"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLabelDraft(overview?.localDeviceLabel || '');
+                    setEditingLabel(true);
+                  }}
+                  className="cb-btn-glass px-3 py-1.5 rounded-xl text-[13px] font-medium text-[#0B192E] inline-flex items-center gap-1.5"
+                >
+                  <Laptop className="w-3.5 h-3.5 text-[#0062CC]" />
+                  <span>{overview?.localDeviceLabel || '本机'}</span>
+                  <Edit3 className="w-3 h-3 text-[#334B68]" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {relayTabMode === 'custom' && (
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                type="password"
+                value={customUriDraft}
+                onChange={(e) => setCustomUriDraft(e.target.value)}
+                placeholder="synctool://relay?..."
+                className="cb-input flex-1 px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#0B192E]"
+              />
+              <button
+                type="button"
+                disabled={savingRelay || !customUriDraft.trim()}
+                onClick={() => void handleSaveCustomRelay()}
+                className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold"
+              >
+                保存
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Sub-navigation: 发送 / 接收 / 设备 */}
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
+            <button
+              type="button"
+              onClick={() => setSubTab('send')}
+              className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                subTab === 'send'
+                  ? 'cb-glass-pill-active text-[#0062CC]'
+                  : 'text-[#334B68] hover:text-[#0B192E]'
+              }`}
+            >
+              <ArrowUpFromLine className="w-4 h-4" />
+              发送
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('receive')}
+              className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                subTab === 'receive'
+                  ? 'cb-glass-pill-active text-[#0062CC]'
+                  : 'text-[#334B68] hover:text-[#0B192E]'
+              }`}
+            >
+              <ArrowDownToLine className="w-4 h-4" />
+              接收
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('devices')}
+              className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                subTab === 'devices'
+                  ? 'cb-glass-pill-active text-[#0062CC]'
+                  : 'text-[#334B68] hover:text-[#0B192E]'
+              }`}
+            >
+              <Link2 className="w-4 h-4" />
+              设备
+              {inboxItems.length > 0 ? (
+                <span className="px-1.5 py-0.5 rounded-full bg-[#00823B] text-white text-[12px] font-bold leading-none">
+                  {inboxItems.length}
+                </span>
+              ) : pairedDevices.length > 0 ? (
+                <span className="px-1.5 py-0.5 rounded-full bg-[#007AFF]/15 text-[#0062CC] text-[12px] font-semibold leading-none">
+                  {pairedDevices.length}
+                </span>
+              ) : null}
+            </button>
+          </div>
+
+          {/* Sync scope selector for Send & Paired Push */}
+          {(subTab === 'send' || subTab === 'devices') && (
+            <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
+              <button
+                type="button"
+                onClick={() => setSyncScope('all')}
+                className={`px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors ${
+                  syncScope === 'all'
+                    ? 'cb-glass-pill-active text-[#0062CC]'
+                    : 'text-[#334B68] hover:text-[#0B192E]'
+                }`}
+              >
+                全部配置 ({snapshot.profiles.length})
+              </button>
+              <button
+                type="button"
+                disabled={!snapshot.activeProfile}
+                onClick={() => setSyncScope('active')}
+                className={`px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors ${
+                  syncScope === 'active'
+                    ? 'cb-glass-pill-active text-[#0062CC]'
+                    : 'text-[#334B68] hover:text-[#0B192E]'
+                }`}
+              >
+                当前配置
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Last import summary banner */}
+        {lastSummary && (
+          <div className="cb-glass-card px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#00823B]">
+              <Check className="w-4 h-4" />
+              <span>
+                已同步（新增 {lastSummary.profilesAdded}，更新 {lastSummary.profilesUpdated}，共{' '}
+                {lastSummary.totalProfiles} 套）
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLastSummary(null)}
+              className="cb-btn-glass px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#334B68]"
+            >
+              关闭
+            </button>
+          </div>
+        )}
+
+        {/* Active interactive session card */}
+        {activeSession && renderInteractiveFlowCard()}
+
+        {/* Tab 1: 发送 */}
+        {subTab === 'send' && !activeSession && (
+          <div className="cb-glass-card p-5 space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setSendMode(1)}
+                className={`p-3.5 rounded-xl border text-left transition-all ${
+                  sendMode === 1
+                    ? 'bg-[#007AFF]/12 border-[#007AFF]/50 text-[#0062CC]'
+                    : 'bg-white/60 border-white/85 text-[#0B192E] hover:bg-white/80'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-[14px] font-semibold">
+                  <QrCode className="w-4 h-4" />
+                  <span>二维码</span>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSendMode(2)}
+                className={`p-3.5 rounded-xl border text-left transition-all ${
+                  sendMode === 2
+                    ? 'bg-[#007AFF]/12 border-[#007AFF]/50 text-[#0062CC]'
+                    : 'bg-white/60 border-white/85 text-[#0B192E] hover:bg-white/80'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-[14px] font-semibold">
+                  <KeyRound className="w-4 h-4" />
+                  <span>房间码</span>
+                </div>
+              </button>
+            </div>
+
+            {isCustomActive && sendMode === 1 && (
+              <label className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white/65 border border-white/85 cursor-pointer">
+                <span className="text-[13px] font-medium text-[#0B192E]">携带自定义中继</span>
+                <input
+                  type="checkbox"
+                  checked={includeRelay}
+                  onChange={(e) => setIncludeRelay(e.target.checked)}
+                  className="w-4 h-4 accent-[#007AFF]"
+                />
+              </label>
+            )}
+
+            <button
+              type="button"
+              disabled={flowStarting || snapshot.profiles.length === 0}
+              onClick={() => void handleStartOneshotSend()}
+              className="cb-btn-primary w-full py-2.5 rounded-xl text-[14px] font-semibold inline-flex items-center justify-center gap-2"
+            >
+              {flowStarting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : sendMode === 1 ? (
+                <QrCode className="w-4 h-4" />
+              ) : (
+                <KeyRound className="w-4 h-4" />
+              )}
+              {sendMode === 1 ? '生成二维码' : '生成房间码'}
+            </button>
+          </div>
+        )}
+
+        {/* Tab 2: 接收 */}
+        {subTab === 'receive' && !activeSession && (
+          <div className="cb-glass-card p-5 space-y-4">
+            <input
+              type="text"
+              value={receiveInput}
+              onChange={(e) => setReceiveInput(formatCodeOrUriInput(e.target.value))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && isReadySyncInput(receiveInput)) {
+                  void handleStartReceive();
+                }
+              }}
+              placeholder="XXXX-XXXX 或 synctool://pair?..."
+              className={`cb-input w-full px-4 py-3 rounded-xl font-mono text-[#0B192E] ${
+                /^synctool:\/\//i.test(receiveInput)
+                  ? 'text-[13px]'
+                  : 'text-center text-[18px] font-bold tracking-[0.2em]'
+              }`}
+            />
+            <button
+              type="button"
+              disabled={flowStarting || !isReadySyncInput(receiveInput)}
+              onClick={() => void handleStartReceive()}
+              className="cb-btn-primary w-full py-2.5 rounded-xl text-[14px] font-semibold inline-flex items-center justify-center gap-2"
+            >
+              {flowStarting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ArrowDownToLine className="w-4 h-4" />
+              )}
+              连接接收
+            </button>
+          </div>
+        )}
+
+        {/* Tab 3: 设备 & 收件箱 */}
+        {subTab === 'devices' && (
+          <div className="space-y-4">
+            {/* Inbox */}
+            {inboxItems.length > 0 && (
+              <div className="cb-glass-card p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[#0B192E]">
+                    <Inbox className="w-4 h-4 text-[#007AFF]" />
+                    <span>收件箱 ({inboxItems.length})</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex p-0.5 rounded-lg cb-glass-pill-bar">
+                      <button
+                        type="button"
+                        onClick={() => setImportMode('merge')}
+                        className={`px-2.5 py-1 rounded-md text-[12px] font-semibold ${
+                          importMode === 'merge'
+                            ? 'cb-glass-pill-active text-[#0062CC]'
+                            : 'text-[#334B68]'
+                        }`}
+                      >
+                        合并
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImportMode('overwrite')}
+                        className={`px-2.5 py-1 rounded-md text-[12px] font-semibold ${
+                          importMode === 'overwrite'
+                            ? 'cb-glass-pill-active text-[#D70015]'
+                            : 'text-[#334B68]'
+                        }`}
+                      >
+                        覆盖
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={loadingInbox}
+                      onClick={() => void refreshInbox()}
+                      className="cb-btn-glass p-1.5 rounded-lg text-[#334B68]"
+                      title="刷新"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingInbox ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {inboxItems.map((item) => (
+                    <div
+                      key={item.itemId}
+                      className="rounded-xl bg-white/70 border border-white/90 px-4 py-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-semibold text-[#0B192E] truncate">
+                          {item.senderLabel || '已配对设备'} · {item.profileCount || 1} 套配置
+                        </div>
+                        {item.profileNames.length > 0 && (
+                          <div className="text-[12px] text-[#334B68] truncate mt-0.5">
+                            {item.profileNames.join(' · ')}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={
+                            applyingInboxId === item.itemId ||
+                            dismissingInboxId === item.itemId
+                          }
+                          onClick={() => void handleApplyInbox(item)}
+                          className="cb-btn-primary px-3 py-1.5 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1"
+                        >
+                          {applyingInboxId === item.itemId && (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          )}
+                          应用
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            applyingInboxId === item.itemId ||
+                            dismissingInboxId === item.itemId
+                          }
+                          onClick={() => void handleDismissInbox(item.itemId)}
+                          className="cb-btn-glass p-1.5 rounded-lg text-[#D70015]"
+                          title="删除"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Paired Devices List */}
+            <div className="cb-glass-card p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[14px] font-semibold text-[#0B192E]">
+                  已配对设备 ({pairedDevices.length})
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={loadingInbox}
+                    onClick={() => void refreshInbox()}
+                    className="cb-btn-glass px-3 py-1.5 rounded-xl text-[12px] font-medium text-[#0B192E] inline-flex items-center gap-1.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingInbox ? 'animate-spin' : ''}`} />
+                    检查收件箱
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPairPanel((v) => !v)}
+                    className="cb-btn-primary px-3 py-1.5 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    配对新设备
+                  </button>
+                </div>
+              </div>
+
+              {showPairPanel && !activeSession && (
+                <div className="rounded-xl bg-white/70 border border-white/90 p-4 space-y-3">
+                  <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
+                    <button
+                      type="button"
+                      onClick={() => setPairPanelRole('create')}
+                      className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
+                        pairPanelRole === 'create'
+                          ? 'cb-glass-pill-active text-[#0062CC]'
+                          : 'text-[#334B68]'
+                      }`}
+                    >
+                      生成配对码
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPairPanelRole('join')}
+                      className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
+                        pairPanelRole === 'join'
+                          ? 'cb-glass-pill-active text-[#0062CC]'
+                          : 'text-[#334B68]'
+                      }`}
+                    >
+                      输入配对码
+                    </button>
+                  </div>
+
+                  {pairPanelRole === 'create' ? (
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
+                        <button
+                          type="button"
+                          onClick={() => setPairCreateMode(1)}
+                          className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
+                            pairCreateMode === 1
+                              ? 'cb-glass-pill-active text-[#0062CC]'
+                              : 'text-[#334B68]'
+                          }`}
+                        >
+                          二维码
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPairCreateMode(2)}
+                          className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
+                            pairCreateMode === 2
+                              ? 'cb-glass-pill-active text-[#0062CC]'
+                              : 'text-[#334B68]'
+                          }`}
+                        >
+                          房间码
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={flowStarting}
+                        onClick={() => void handleStartPairCreate()}
+                        className="cb-btn-primary px-4 py-1.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5"
+                      >
+                        {flowStarting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        开始配对
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={pairJoinInput}
+                        onChange={(e) => setPairJoinInput(formatCodeOrUriInput(e.target.value))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && isReadySyncInput(pairJoinInput)) {
+                            void handleStartPairJoin();
+                          }
+                        }}
+                        placeholder="XXXX-XXXX 或 synctool://pair?..."
+                        className="cb-input flex-1 px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#0B192E]"
+                      />
+                      <button
+                        type="button"
+                        disabled={flowStarting || !isReadySyncInput(pairJoinInput)}
+                        onClick={() => void handleStartPairJoin()}
+                        className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold"
+                      >
+                        连接
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {pairedDevices.length === 0 ? (
+                <div className="py-8 text-center text-[13px] text-[#334B68]">暂无已配对设备</div>
+              ) : (
+                <div className="space-y-2">
+                  {pairedDevices.map((dev) => {
+                    const isMobile = ['android', 'ios'].includes(
+                      (dev.platform || '').toLowerCase(),
+                    );
+                    const isPushing = pushingDeviceId === dev.deviceId;
+                    const isRevoking = revokingDeviceId === dev.deviceId;
+                    return (
+                      <div
+                        key={dev.deviceId}
+                        className="rounded-xl bg-white/70 border border-white/90 px-4 py-3 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-[#007AFF]/12 border border-[#007AFF]/25 flex items-center justify-center text-[#0062CC] shrink-0">
+                            {isMobile ? (
+                              <Smartphone className="w-4 h-4" />
+                            ) : (
+                              <Laptop className="w-4 h-4" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[14px] font-semibold text-[#0B192E] truncate">
+                              {dev.label}
+                            </div>
+                            <div className="text-[12px] text-[#334B68]">
+                              {dev.platform || '设备'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isPushing || isRevoking || snapshot.profiles.length === 0}
+                            onClick={() => void handlePushToDevice(dev, 'auto')}
+                            className="cb-btn-primary px-3.5 py-1.5 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1.5"
+                          >
+                            {isPushing ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Send className="w-3.5 h-3.5" />
+                            )}
+                            推送
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isPushing || isRevoking}
+                            onClick={() => void handleRevokeDevice(dev)}
+                            className="cb-btn-glass p-1.5 rounded-xl text-[#D70015]"
+                            title="移除"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+    </div>
+  );
+};

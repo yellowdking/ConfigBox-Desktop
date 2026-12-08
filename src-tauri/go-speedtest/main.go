@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	helperVersion       = "1.3.0"
+	helperVersion       = "1.5.0"
 	defaultLatencyURL   = "https://cp.cloudflare.com/generate_204"
 	defaultDownloadURL  = "https://speed.cloudflare.com/__down?bytes=50000000"
 	fallbackDownloadURL = "https://cachefly.cachefly.net/100mb.test"
@@ -1619,9 +1619,18 @@ func main() {
 	os.Stdout = os.Stderr
 
 	showVersion := flag.Bool("v", false, "print helper version")
+	syncDaemon := flag.Bool("sync-daemon", false, "run persistent synctool JSON-RPC daemon over stdio")
+	syncDir := flag.String("sync-dir", "", "directory for synctool keystore and relay settings")
 	flag.Parse()
 	if *showVersion {
 		_, _ = fmt.Fprintf(ndjsonFile, "cb-speedtest %s (mihomo %s)\n", helperVersion, C.Version)
+		return
+	}
+	if *syncDaemon {
+		if err := runSyncDaemon(*syncDir, os.Stdin, ndjsonFile); err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "sync daemon error: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 

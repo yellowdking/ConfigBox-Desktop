@@ -160,7 +160,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="h-10 px-3.5 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors"
+            className="h-10 px-3.5 rounded-xl bg-[#007AFF] hover:bg-[#0062CC] text-white text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors"
           >
             <FolderOpen className="w-4 h-4 shrink-0" />
             <span>本地 YAML</span>
@@ -169,18 +169,18 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
           <button
             type="button"
             onClick={() => setUrlModalOpen(true)}
-            className="h-10 px-3.5 rounded-xl bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors"
+            className="h-10 px-3.5 rounded-xl bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#E2E8F0] text-[#0B192E] text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors"
           >
-            <CloudDownload className="w-4 h-4 text-[#0284C7] shrink-0" />
+            <CloudDownload className="w-4 h-4 text-[#0062CC] shrink-0" />
             <span>订阅链接</span>
           </button>
 
           <button
             type="button"
             onClick={() => setPasteModalOpen(true)}
-            className="h-10 px-3.5 rounded-xl bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors"
+            className="h-10 px-3.5 rounded-xl bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#E2E8F0] text-[#0B192E] text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors"
           >
-            <ClipboardPaste className="w-4 h-4 text-[#64748B] shrink-0" />
+            <ClipboardPaste className="w-4 h-4 text-[#334B68] shrink-0" />
             <span>粘贴文本</span>
           </button>
 
@@ -196,9 +196,9 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
           <button
             type="button"
             onClick={() => void onImportDemo()}
-            className="h-10 px-3.5 rounded-xl bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#E2E8F0] text-[#0F172A] text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors col-span-2 sm:col-span-1"
+            className="h-10 px-3.5 rounded-xl bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#E2E8F0] text-[#0B192E] text-[13px] font-medium inline-flex items-center justify-center gap-2 transition-colors col-span-2 sm:col-span-1"
           >
-            <FlaskConical className="w-4 h-4 text-[#64748B] shrink-0" />
+            <FlaskConical className="w-4 h-4 text-[#334B68] shrink-0" />
             <span>示例</span>
           </button>
         </div>
@@ -207,7 +207,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
           type="button"
           disabled={!canCompose}
           onClick={() => setComposeOpen(true)}
-          className="w-full h-10 px-4 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-45 text-white text-[13.5px] font-medium inline-flex items-center justify-center gap-2 transition-colors"
+          className="w-full h-10 px-4 rounded-xl bg-[#059669] hover:bg-[#047857] disabled:opacity-45 text-white text-[14px] font-medium inline-flex items-center justify-center gap-2 transition-colors"
         >
           <Sparkles className="w-4 h-4 shrink-0" />
           <span>
@@ -221,7 +221,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
       {/* Config Pool List */}
       {snapshot.profiles.length === 0 ? (
         <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-2xl p-8 text-center space-y-3">
-          <div className="text-[15px] font-semibold text-[#0F172A]">尚未添加配置</div>
+          <div className="text-[15px] font-semibold text-[#0B192E]">尚未添加配置</div>
           <button
             type="button"
             onClick={() => setBlankModalOpen(true)}
@@ -234,7 +234,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
       ) : (
         <div className="space-y-3">
           <div className="flex items-center justify-between px-0.5">
-            <h3 className="text-[13px] font-semibold text-[#64748B]">
+            <h3 className="text-[13px] font-semibold text-[#334B68]">
               配置池 ({snapshot.profiles.length}) · 全局节点池 ({snapshot.globalNodePool.length} 节点)
             </h3>
           </div>
@@ -278,7 +278,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
                                 if (e.key === 'Enter') void commitRename(profile);
                                 if (e.key === 'Escape') setRenamingId(null);
                               }}
-                              className="h-7 flex-1 min-w-0 px-2.5 rounded-lg bg-[#F8FAFC] border border-[#0284C7] text-[13.5px] font-medium text-[#0F172A] focus:outline-none"
+                              className="h-7 flex-1 min-w-0 px-2.5 rounded-lg bg-[#F8FAFC] border border-[#007AFF] text-[14px] font-medium text-[#0B192E] focus:outline-none"
                             />
                             <button
                               type="button"
@@ -290,23 +290,23 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
                             <button
                               type="button"
                               onClick={() => setRenamingId(null)}
-                              className="h-7 w-7 rounded-lg bg-[#F8FAFC] text-[#64748B] inline-flex items-center justify-center shrink-0"
+                              className="h-7 w-7 rounded-lg bg-[#F8FAFC] text-[#334B68] inline-flex items-center justify-center shrink-0"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         ) : (
                           <div className="flex items-center flex-wrap gap-1.5">
-                            <span className="text-[15px] font-semibold text-[#0F172A] truncate max-w-[200px]">
+                            <span className="text-[15px] font-semibold text-[#0B192E] truncate max-w-[200px]">
                               {profile.name}
                             </span>
                             {profile.isComposed && (
-                              <span className="px-2 py-0.5 rounded-md bg-[#E0F2FE] text-[#0284C7] text-[11px] font-semibold shrink-0">
+                              <span className="px-2 py-0.5 rounded-md bg-[#007AFF]/12 text-[#0062CC] text-[12px] font-semibold shrink-0">
                                 撮合配置
                               </span>
                             )}
                             {isActive && (
-                              <span className="px-2 py-0.5 rounded-md bg-[#ECFDF5] text-[#059669] text-[11px] font-semibold shrink-0">
+                              <span className="px-2 py-0.5 rounded-md bg-[#ECFDF5] text-[#059669] text-[12px] font-semibold shrink-0">
                                 当前编辑
                               </span>
                             )}
@@ -314,21 +314,21 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
                         )}
 
                         {profile.isComposed && profile.baseProfileName ? (
-                          <div className="text-[12px] text-[#64748B] truncate mt-1">
+                          <div className="text-[12px] text-[#334B68] truncate mt-1">
                             基底：{profile.baseProfileName}
                           </div>
                         ) : profile.subscriptionUrl ? (
-                          <div className="text-[11.5px] font-mono text-[#64748B] truncate mt-1">
+                          <div className="text-[12px] font-mono text-[#334B68] truncate mt-1">
                             {profile.subscriptionUrl}
                           </div>
                         ) : null}
 
                         {quota && (
                           <div
-                            className={`inline-flex items-center max-w-full px-2 py-0.5 rounded-md border font-mono text-[11px] tabular-nums truncate mt-1.5 ${
+                            className={`inline-flex items-center max-w-full px-2 py-0.5 rounded-md border font-mono text-[12px] tabular-nums truncate mt-1.5 ${
                               quota.expired
                                 ? 'bg-[#FEE2E2] border-[#DC2626]/25 text-[#DC2626]'
-                                : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#64748B]'
+                                : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#334B68]'
                             }`}
                           >
                             {quota.text}
@@ -348,7 +348,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
                             setRenameDraft(profile.name);
                             setRenamingId(profile.id);
                           }}
-                          className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] transition-colors"
+                          className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] transition-colors"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
@@ -358,7 +358,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
                             type="button"
                             title="基础配置"
                             onClick={() => setBaseConfigTarget(fullProfile)}
-                            className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC] transition-colors"
+                            className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC] transition-colors"
                           >
                             <SlidersHorizontal className="w-3.5 h-3.5" />
                           </button>
@@ -398,7 +398,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
                                 setBusyProfileId(null);
                               }
                             }}
-                            className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#0284C7] hover:bg-[#E0F2FE] transition-colors disabled:opacity-50"
+                            className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-[#0062CC] hover:bg-[#007AFF]/12 transition-colors disabled:opacity-50"
                           >
                             <RefreshCw
                               className={`w-4 h-4 ${isBusy ? 'animate-spin' : ''}`}
@@ -445,7 +445,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
         >
           <form onSubmit={handleConfirmUrl} className="space-y-3.5">
             <div>
-              <label className="block text-[12px] font-medium text-[#64748B] mb-1">
+              <label className="block text-[12px] font-medium text-[#334B68] mb-1">
                 配置名称
               </label>
               <input
@@ -453,11 +453,11 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
                 value={urlName}
                 onChange={(e) => setUrlName(e.target.value)}
                 placeholder="例如：主力订阅"
-                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13.5px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-[#FFFFFF]"
+                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[14px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-[#FFFFFF]"
               />
             </div>
             <div>
-              <label className="block text-[12px] font-medium text-[#64748B] mb-1">
+              <label className="block text-[12px] font-medium text-[#334B68] mb-1">
                 订阅链接
               </label>
               <textarea
@@ -466,21 +466,21 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
                 autoFocus
                 onChange={(e) => setUrlValue(e.target.value)}
                 placeholder="https://..."
-                className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12.5px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-[#FFFFFF] resize-none"
+                className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[13px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-[#FFFFFF] resize-none"
               />
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setUrlModalOpen(false)}
-                className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]"
+                className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC]"
               >
                 取消
               </button>
               <button
                 type="submit"
                 disabled={!urlValue.trim() || submittingUrl}
-                className="h-9 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white text-[13px] font-medium transition-colors"
+                className="h-9 px-4 rounded-xl bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-50 text-white text-[13px] font-medium transition-colors"
               >
                 {submittingUrl ? '拉取中...' : '导入'}
               </button>
@@ -499,7 +499,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
         >
           <form onSubmit={handleConfirmPaste} className="space-y-3.5">
             <div>
-              <label className="block text-[12px] font-medium text-[#64748B] mb-1">
+              <label className="block text-[12px] font-medium text-[#334B68] mb-1">
                 配置名称
               </label>
               <input
@@ -507,11 +507,11 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
                 value={pasteName}
                 onChange={(e) => setPasteName(e.target.value)}
                 placeholder="粘贴配置"
-                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13.5px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-[#FFFFFF]"
+                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[14px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-[#FFFFFF]"
               />
             </div>
             <div>
-              <label className="block text-[12px] font-medium text-[#64748B] mb-1">
+              <label className="block text-[12px] font-medium text-[#334B68] mb-1">
                 YAML / 规则模板 / 节点列表
               </label>
               <textarea
@@ -520,21 +520,21 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
                 autoFocus
                 onChange={(e) => setPasteYaml(e.target.value)}
                 placeholder="粘贴 Clash YAML 配置或节点内容..."
-                className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-[#FFFFFF] resize-y"
+                className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-[#FFFFFF] resize-y"
               />
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setPasteModalOpen(false)}
-                className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]"
+                className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC]"
               >
                 取消
               </button>
               <button
                 type="submit"
                 disabled={!pasteYaml.trim() || submittingPaste}
-                className="h-9 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white text-[13px] font-medium transition-colors"
+                className="h-9 px-4 rounded-xl bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-50 text-white text-[13px] font-medium transition-colors"
               >
                 {submittingPaste ? '导入中...' : '导入'}
               </button>
@@ -553,7 +553,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
         >
           <form onSubmit={handleConfirmBlank} className="space-y-3.5">
             <div>
-              <label className="block text-[12px] font-medium text-[#64748B] mb-1">
+              <label className="block text-[12px] font-medium text-[#334B68] mb-1">
                 配置名称
               </label>
               <input
@@ -562,11 +562,11 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
                 autoFocus
                 onChange={(e) => setBlankName(e.target.value)}
                 placeholder="自建配置"
-                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[13.5px] text-[#0F172A] focus:outline-none focus:border-[#059669] focus:bg-[#FFFFFF]"
+                className="w-full h-9 px-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] text-[14px] text-[#0B192E] focus:outline-none focus:border-[#059669] focus:bg-[#FFFFFF]"
               />
             </div>
             <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
-              <span className="text-[13px] text-[#0F172A]">预置默认策略组与基础规则</span>
+              <span className="text-[13px] text-[#0B192E]">预置默认策略组与基础规则</span>
               <button
                 type="button"
                 role="switch"
@@ -587,7 +587,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
               <button
                 type="button"
                 onClick={() => setBlankModalOpen(false)}
-                className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]"
+                className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC]"
               >
                 取消
               </button>
@@ -607,14 +607,14 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
       {deletingProfile && (
         <ModalShell title="删除配置" onClose={() => setDeletingProfile(null)}>
           <div className="space-y-4">
-            <p className="text-[13.5px] text-[#0F172A]">
+            <p className="text-[14px] text-[#0B192E]">
               确认删除配置「<span className="font-semibold">{deletingProfile.name}</span>」？
             </p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeletingProfile(null)}
-                className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]"
+                className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC]"
               >
                 取消
               </button>
@@ -664,7 +664,7 @@ export const ProfilesTab: React.FC<ProfilesTabProps> = ({
 };
 
 const StatChip: React.FC<{ text: string }> = ({ text }) => (
-  <span className="px-2 py-0.5 rounded-md bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[11.5px] text-[#64748B] tabular-nums">
+  <span className="px-2 py-0.5 rounded-md bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] text-[#334B68] tabular-nums">
     {text}
   </span>
 );
@@ -694,11 +694,11 @@ const ModalShell: React.FC<{
         className={`w-full ${maxWidthClass} bg-[#FFFFFF] border border-[#E2E8F0] rounded-2xl shadow-xl p-5`}
       >
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-[15px] font-semibold text-[#0F172A]">{title}</h3>
+          <h3 className="text-[15px] font-semibold text-[#0B192E]">{title}</h3>
           <button
             type="button"
             onClick={onClose}
-            className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]"
+            className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -906,8 +906,8 @@ const BaseConfigModal: React.FC<{
             onClick={() => switchTab(0)}
             className={`h-8 rounded-lg text-[13px] font-medium transition-colors ${
               tab === 0
-                ? 'bg-[#FFFFFF] text-[#0284C7] shadow-sm border border-[#E2E8F0]'
-                : 'text-[#64748B] hover:text-[#0F172A]'
+                ? 'bg-[#FFFFFF] text-[#0062CC] shadow-sm border border-[#E2E8F0]'
+                : 'text-[#334B68] hover:text-[#0B192E]'
             }`}
           >
             常用项
@@ -917,8 +917,8 @@ const BaseConfigModal: React.FC<{
             onClick={() => switchTab(1)}
             className={`h-8 rounded-lg text-[13px] font-medium transition-colors ${
               tab === 1
-                ? 'bg-[#FFFFFF] text-[#0284C7] shadow-sm border border-[#E2E8F0]'
-                : 'text-[#64748B] hover:text-[#0F172A]'
+                ? 'bg-[#FFFFFF] text-[#0062CC] shadow-sm border border-[#E2E8F0]'
+                : 'text-[#334B68] hover:text-[#0B192E]'
             }`}
           >
             原始 YAML
@@ -928,7 +928,7 @@ const BaseConfigModal: React.FC<{
         {tab === 0 ? (
           <div className="space-y-3">
             <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
-              <span className="text-[13px] font-medium text-[#0F172A]">
+              <span className="text-[13px] font-medium text-[#0B192E]">
                 混合端口
               </span>
               <input
@@ -945,12 +945,12 @@ const BaseConfigModal: React.FC<{
                     );
                   }
                 }}
-                className="w-24 h-8 px-2.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] font-mono text-[13px] text-[#0F172A] text-right tabular-nums focus:outline-none focus:border-[#0284C7]"
+                className="w-24 h-8 px-2.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] font-mono text-[13px] text-[#0B192E] text-right tabular-nums focus:outline-none focus:border-[#007AFF]"
               />
             </div>
 
             <div className="px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] flex items-center justify-between gap-3">
-              <span className="text-[13px] font-medium text-[#0F172A]">
+              <span className="text-[13px] font-medium text-[#0B192E]">
                 运行模式
               </span>
               <div className="inline-flex gap-1">
@@ -967,8 +967,8 @@ const BaseConfigModal: React.FC<{
                       }
                       className={`h-7 px-2.5 rounded-lg border text-[12px] font-medium transition-colors ${
                         active
-                          ? 'bg-[#E0F2FE] border-[#0284C7] text-[#0284C7]'
-                          : 'bg-[#FFFFFF] border-[#E2E8F0] text-[#64748B] hover:text-[#0F172A]'
+                          ? 'bg-[#007AFF]/12 border-[#007AFF] text-[#0062CC]'
+                          : 'bg-[#FFFFFF] border-[#E2E8F0] text-[#334B68] hover:text-[#0B192E]'
                       }`}
                     >
                       {opt.label}
@@ -1012,12 +1012,12 @@ const BaseConfigModal: React.FC<{
             value={yamlDraft}
             onChange={(e) => setYamlDraft(e.target.value)}
             spellCheck={false}
-            className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] leading-[1.55] text-[#0F172A] focus:outline-none focus:border-[#0284C7] focus:bg-[#FFFFFF] resize-y"
+            className="w-full p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] font-mono text-[12px] leading-[1.55] text-[#0B192E] focus:outline-none focus:border-[#007AFF] focus:bg-[#FFFFFF] resize-y"
           />
         )}
 
         <div className="flex items-center justify-between pt-1">
-          <span className="text-[11.5px] text-[#64748B]">
+          <span className="text-[12px] text-[#334B68]">
             {isDirty ? '有未保存修改' : ''}
           </span>
           <div className="flex items-center gap-2">
@@ -1026,7 +1026,7 @@ const BaseConfigModal: React.FC<{
               onClick={() => {
                 if (!saving) onClose();
               }}
-              className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]"
+              className="h-9 px-4 rounded-xl text-[13px] font-medium text-[#334B68] hover:text-[#0B192E] hover:bg-[#F8FAFC]"
             >
               取消
             </button>
@@ -1034,7 +1034,7 @@ const BaseConfigModal: React.FC<{
               type="button"
               disabled={!isDirty || saving}
               onClick={() => void handleSave()}
-              className="h-9 px-4 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-45 text-white text-[13px] font-medium transition-colors"
+              className="h-9 px-4 rounded-xl bg-[#007AFF] hover:bg-[#0062CC] disabled:opacity-45 text-white text-[13px] font-medium transition-colors"
             >
               {saving ? '保存中...' : '保存'}
             </button>
@@ -1051,7 +1051,7 @@ const SwitchRow: React.FC<{
   onToggle: () => void;
 }> = ({ label, checked, onToggle }) => (
   <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0]">
-    <span className="text-[13px] font-medium text-[#0F172A]">{label}</span>
+    <span className="text-[13px] font-medium text-[#0B192E]">{label}</span>
     <button
       type="button"
       role="switch"

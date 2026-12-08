@@ -487,8 +487,9 @@ mod tests {
         p1.meta.id = "../bad".to_string();
         let mut p2 = engine::create_blank_profile("B", false);
         p2.meta.id = "fixed01".to_string();
-        let mut p3 = engine::create_blank_profile("", false);
+        let mut p3 = engine::create_blank_profile("C", false);
         p3.meta.id = "fixed01".to_string();
+        p3.meta.name = "   ".to_string();
 
         let clean = sanitize_incoming_profiles(vec![p1, p2, p3]);
         assert_eq!(clean.len(), 3);

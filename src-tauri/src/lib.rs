@@ -2839,6 +2839,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uuid::Uuid;
 
     #[test]
     fn test_clash_import_scheme_encoding() {

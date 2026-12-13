@@ -4,8 +4,6 @@ import {
   FileCode2,
   FolderOpen,
   Globe,
-  Layers,
-  ListFilter,
   RefreshCw,
   Share2,
   type LucideIcon,
@@ -13,7 +11,6 @@ import {
 import { api, formatError } from './api';
 import type {
   AppModule,
-  ConfigTemplate,
   LatencyState,
   ProxyGroupEntry,
   ProxyNode,
@@ -25,9 +22,7 @@ import type {
 } from './types';
 import { ModalShell } from './components/common/ModalShell';
 import { OutputsView } from './components/outputs/OutputsView';
-import { GroupPoolView } from './components/groups/GroupPoolView';
 import { NodesView } from './components/nodes/NodesView';
-import { RulesView } from './components/rules/RulesView';
 import { SyncTab } from './components/SyncTab';
 
 const IceJadeLogo: React.FC = () => (
@@ -144,7 +139,6 @@ export function App() {
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<AppModule>('outputs');
-  const [rulesTemplateId, setRulesTemplateId] = useState('');
 
   const [latencies, setLatencies] = useState<Record<string, LatencyState>>({});
   const [testingLatency, setTestingLatency] = useState(false);
@@ -176,13 +170,6 @@ export function App() {
   const notify = useCallback((text: string, isError = false) => {
     setToast({ id: Date.now(), text, isError });
   }, []);
-
-  const notifyWithUndo = useCallback(
-    (text: string, undoFn: () => void | Promise<void>) => {
-      setToast({ id: Date.now(), text, isError: false, undoFn });
-    },
-    [],
-  );
 
   useEffect(() => {
     if (!toast) return;
@@ -223,26 +210,6 @@ export function App() {
     };
   }, [refreshSnapshot]);
 
-  // Keep rulesTemplateId synced with active output's template when empty or deleted
-  useEffect(() => {
-    if (!snapshot || snapshot.templates.length === 0) return;
-    if (
-      rulesTemplateId &&
-      snapshot.templates.some((t) => t.id === rulesTemplateId)
-    ) {
-      return;
-    }
-    const activeOut = snapshot.outputs.find(
-      (o) => o.id === snapshot.activeOutputId,
-    );
-    const preferredId =
-      activeOut &&
-      snapshot.templates.some((t) => t.id === activeOut.templateId)
-        ? activeOut.templateId
-        : snapshot.templates[0].id;
-    setRulesTemplateId(preferredId);
-  }, [snapshot, rulesTemplateId]);
-
   const runSnapshotAction = useCallback(
     async (
       fn: () => Promise<WorkspaceSnapshot>,
@@ -259,27 +226,6 @@ export function App() {
       }
     },
     [notify],
-  );
-
-  const handleSaveTemplateWithUndo = useCallback(
-    async (
-      prevTpl: ConfigTemplate,
-      nextTpl: ConfigTemplate,
-      undoMsg: string,
-    ): Promise<boolean> => {
-      try {
-        const next = await api.saveTemplate(nextTpl);
-        setSnapshot(next);
-        notifyWithUndo(undoMsg, async () => {
-          await runSnapshotAction(() => api.saveTemplate(prevTpl), '已撤销');
-        });
-        return true;
-      } catch (err) {
-        notify(formatError(err), true);
-        return false;
-      }
-    },
-    [notify, notifyWithUndo, runSnapshotAction],
   );
 
   const handleExportUris = useCallback(
@@ -618,14 +564,6 @@ export function App() {
   }
 
   const subPort = snapshot.subPort || snapshot.settings.subPort || 17890;
-  const rulesTemplate =
-    snapshot.templates.find((t) => t.id === rulesTemplateId) ??
-    snapshot.templates[0];
-
-  const totalGroupsCount = snapshot.templates.reduce(
-    (acc, t) => acc + t.proxyGroups.length,
-    0,
-  );
 
   const navItems: Array<{
     key: AppModule;
@@ -640,22 +578,10 @@ export function App() {
       count: snapshot.outputs.length,
     },
     {
-      key: 'groups',
-      label: '策略组池',
-      icon: Layers,
-      count: totalGroupsCount,
-    },
-    {
       key: 'nodes',
       label: '节点池',
       icon: Globe,
       count: snapshot.nodes.length,
-    },
-    {
-      key: 'rules',
-      label: '规则',
-      icon: ListFilter,
-      count: rulesTemplate?.rules.length,
     },
     {
       key: 'sync',
@@ -933,79 +859,6 @@ export function App() {
                     '已删除外部订阅',
                   )
                 }
-                onNotify={notify}
-              />
-            )}
-
-            {activeTab === 'groups' && (
-              <GroupPoolView
-                snapshot={snapshot}
-                onSaveTemplate={(tpl) =>
-                  runSnapshotAction(() => api.saveTemplate(tpl))
-                }
-                onDeleteTemplate={(templateId) =>
-                  runSnapshotAction(
-                    () => api.deleteTemplate(templateId),
-                    '已删除来源',
-                  )
-                }
-                onCreateFromPreset={(presetId, name) =>
-                  runSnapshotAction(
-                    () => api.createTemplateFromPreset(presetId, name),
-                    `已导入预设 ${name || ''}`,
-                  )
-                }
-                onImportFullClashUrl={(
-                  url,
-                  name,
-                  alsoCreateTemplate,
-                  alsoCreateOutput,
-                ) =>
-                  runSnapshotAction(
-                    () =>
-                      api.importFullClashUrl(
-                        url,
-                        name,
-                        alsoCreateTemplate,
-                        alsoCreateOutput,
-                      ),
-                    '已导入配置',
-                  )
-                }
-                onImportTemplateYaml={(
-                  name,
-                  rawYaml,
-                  alsoImportNodes,
-                  nodeTag,
-                ) =>
-                  runSnapshotAction(
-                    () =>
-                      api.importTemplateYaml(
-                        name,
-                        rawYaml,
-                        alsoImportNodes,
-                        nodeTag,
-                      ),
-                    `已导入 ${name}`,
-                  )
-                }
-                onOpenRulesForTemplate={(templateId) => {
-                  setRulesTemplateId(templateId);
-                  setActiveTab('rules');
-                }}
-                onNotify={notify}
-              />
-            )}
-
-            {activeTab === 'rules' && (
-              <RulesView
-                snapshot={snapshot}
-                selectedTemplateId={rulesTemplateId}
-                onSelectTemplateId={setRulesTemplateId}
-                onSaveTemplate={(tpl) =>
-                  runSnapshotAction(() => api.saveTemplate(tpl))
-                }
-                onSaveTemplateWithUndo={handleSaveTemplateWithUndo}
                 onNotify={notify}
               />
             )}

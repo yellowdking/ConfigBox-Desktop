@@ -46,10 +46,9 @@ impl RuntimeStore {
             last_written_active_yaml: None,
         };
         if let Some(active_out) = store.resolve_active_output().cloned() {
-            let tpl = store.find_template(&active_out.template_id).cloned();
-            let compiled = engine::compile_output_subscription(
+            let compiled = engine::compile_output_subscription_with_templates(
                 &active_out,
-                tpl.as_ref(),
+                &store.workspace.templates,
                 &store.workspace.nodes,
             );
             store.sync_runtime_active_yaml(&active_out.id, &compiled);
@@ -173,9 +172,11 @@ impl AppRuntime {
         guard: &RuntimeStore,
         output: &OutputSubscription,
     ) -> ResolvedSubscription {
-        let tpl = guard.find_template(&output.template_id);
-        let yaml_content =
-            engine::compile_output_subscription(output, tpl, &guard.workspace.nodes);
+        let yaml_content = engine::compile_output_subscription_with_templates(
+            output,
+            &guard.workspace.templates,
+            &guard.workspace.nodes,
+        );
         let eligible = engine::resolve_output_nodes(output, &guard.workspace.nodes);
         let sub_ids: HashSet<&str> = eligible
             .iter()
@@ -549,10 +550,9 @@ impl AppRuntime {
         }
 
         let compiled_yaml = if let Some(active_out) = guard.resolve_active_output().cloned() {
-            let tpl = guard.find_template(&active_out.template_id).cloned();
-            let yaml = engine::compile_output_subscription(
+            let yaml = engine::compile_output_subscription_with_templates(
                 &active_out,
-                tpl.as_ref(),
+                &guard.workspace.templates,
                 &guard.workspace.nodes,
             );
             guard.sync_runtime_active_yaml(&active_out.id, &yaml);
@@ -1976,10 +1976,25 @@ async fn compile_output_preview(
         .iter()
         .find(|o| o.id == output_id)
         .ok_or_else(|| "订阅不存在".to_string())?;
-    let tpl = guard.find_template(&output.template_id);
-    Ok(engine::compile_output_subscription(
+    Ok(engine::compile_output_subscription_with_templates(
         output,
-        tpl,
+        &guard.workspace.templates,
+        &guard.workspace.nodes,
+    ))
+}
+
+#[tauri::command]
+async fn preview_compiled_output(
+    state: State<'_, Arc<AppRuntime>>,
+    output: OutputSubscription,
+) -> Result<String, String> {
+    let guard = state
+        .store
+        .lock()
+        .map_err(|_| "存储锁异常".to_string())?;
+    Ok(engine::compile_output_subscription_with_templates(
+        &output,
+        &guard.workspace.templates,
         &guard.workspace.nodes,
     ))
 }
@@ -2801,6 +2816,7 @@ pub fn run() {
             delete_output,
             reorder_outputs,
             compile_output_preview,
+            preview_compiled_output,
             reset_output_board_from_template,
             auto_group_output_by_region,
             test_nodes_latency,

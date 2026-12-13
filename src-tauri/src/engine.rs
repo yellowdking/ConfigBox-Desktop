@@ -3283,9 +3283,31 @@ pub fn resolve_output_groups(
     }
 }
 
+pub fn compile_output_subscription_with_templates(
+    output: &OutputSubscription,
+    templates: &[ConfigTemplate],
+    global_nodes: &[ProxyNode],
+) -> String {
+    let primary = templates
+        .iter()
+        .find(|t| t.id == output.template_id)
+        .or_else(|| templates.first());
+    compile_output_subscription_inner(output, primary, templates, global_nodes)
+}
+
 pub fn compile_output_subscription(
     output: &OutputSubscription,
     template: Option<&ConfigTemplate>,
+    global_nodes: &[ProxyNode],
+) -> String {
+    let slice: Vec<ConfigTemplate> = template.into_iter().cloned().collect();
+    compile_output_subscription_inner(output, template, &slice, global_nodes)
+}
+
+fn compile_output_subscription_inner(
+    output: &OutputSubscription,
+    template: Option<&ConfigTemplate>,
+    all_templates: &[ConfigTemplate],
     global_nodes: &[ProxyNode],
 ) -> String {
     let mut eligible_nodes = resolve_output_nodes(output, global_nodes);
@@ -3366,25 +3388,90 @@ pub fn compile_output_subscription(
         dump_map(&base_map)
     };
 
-    let mut combined_rules: Vec<RuleEntry> = Vec::new();
-    if !output.extra_rules.is_empty() {
-        combined_rules.extend(output.extra_rules.iter().cloned());
+    let mut non_match_rules: Vec<RuleEntry> = Vec::new();
+    let mut seen_rule_keys: HashSet<String> = HashSet::new();
+    let mut extra_match: Option<RuleEntry> = None;
+    let mut tpl_match: Option<RuleEntry> = None;
+
+    for r in &output.extra_rules {
+        if r.rule_type.trim().eq_ignore_ascii_case("MATCH") {
+            if r.enabled && extra_match.is_none() {
+                extra_match = Some(r.clone());
+            }
+            continue;
+        }
+        let key = r.to_clash_rule_string();
+        if seen_rule_keys.insert(key) {
+            non_match_rules.push(r.clone());
+        }
     }
     if let Some(tpl) = template {
-        combined_rules.extend(tpl.rules.iter().cloned());
-    } else if combined_rules.is_empty() {
+        for r in &tpl.rules {
+            if r.rule_type.trim().eq_ignore_ascii_case("MATCH") {
+                if r.enabled && tpl_match.is_none() {
+                    tpl_match = Some(r.clone());
+                }
+                continue;
+            }
+            let key = r.to_clash_rule_string();
+            if seen_rule_keys.insert(key) {
+                non_match_rules.push(r.clone());
+            }
+        }
+    } else if non_match_rules.is_empty() && extra_match.is_none() {
+        non_match_rules.push(RuleEntry::new("GEOIP", "LAN", "DIRECT", true));
+        non_match_rules.push(RuleEntry::new("GEOIP", "CN", "DIRECT", false));
+    }
+
+    let mut combined_rules = non_match_rules;
+    if let Some(m) = extra_match.or(tpl_match) {
+        combined_rules.push(m);
+    } else {
         let fallback_target = effective_groups
-            .first()
+            .iter()
+            .find(|g| g.enabled)
             .map(|g| g.name.as_str())
             .unwrap_or("DIRECT");
-        combined_rules.push(RuleEntry::new("GEOIP", "LAN", "DIRECT", true));
-        combined_rules.push(RuleEntry::new("GEOIP", "CN", "DIRECT", false));
         combined_rules.push(RuleEntry::new("MATCH", "", fallback_target, false));
     }
 
-    let rule_providers_yaml = template
-        .map(|t| t.rule_providers_yaml.clone())
+    let mut providers_map: YamlMap = template
+        .and_then(|t| {
+            if t.rule_providers_yaml.trim().is_empty() {
+                None
+            } else {
+                parse_map(&t.rule_providers_yaml).ok()
+            }
+        })
         .unwrap_or_default();
+
+    let needed_providers: HashSet<&str> = combined_rules
+        .iter()
+        .filter(|r| r.enabled && r.rule_type.trim().eq_ignore_ascii_case("RULE-SET"))
+        .map(|r| r.payload.trim())
+        .filter(|p| !p.is_empty())
+        .collect();
+
+    if !needed_providers.is_empty() {
+        for other in all_templates {
+            if other.rule_providers_yaml.trim().is_empty() {
+                continue;
+            }
+            if let Ok(other_map) = parse_map(&other.rule_providers_yaml) {
+                for (k, v) in other_map {
+                    if needed_providers.contains(k.as_str()) && !providers_map.contains_key(&k) {
+                        providers_map.insert(k, v);
+                    }
+                }
+            }
+        }
+    }
+
+    let rule_providers_yaml = if providers_map.is_empty() {
+        String::new()
+    } else {
+        dump_map(&providers_map)
+    };
 
     let temp_profile = SplitProfile {
         meta: ProfileMeta {
@@ -5030,5 +5117,92 @@ rules:
         assert_eq!(migrated.outputs.len(), 1);
         assert_eq!(active_out, p1.meta.id);
         assert_eq!(migrated.external_subscriptions.len(), 1);
+    }
+
+    #[test]
+    fn test_compile_output_with_templates_rules_dedup_match_and_rule_providers() {
+        let mut tpl_a = ConfigTemplate {
+            id: "tpl_a".to_string(),
+            name: "模板A".to_string(),
+            base_config_yaml: "mixed-port: 7890\n".to_string(),
+            proxy_groups: vec![build_proxy_group(
+                None,
+                "🚀 节点选择",
+                "select",
+                vec!["DIRECT".to_string()],
+                None,
+                None,
+                None,
+                true,
+            )],
+            rules: vec![
+                RuleEntry::new("DOMAIN-SUFFIX", "openai.com", "🤖 AI", false),
+                RuleEntry::new("MATCH", "", "🚀 节点选择", false),
+            ],
+            rule_providers_yaml: String::new(),
+            created_at: 0,
+            updated_at: 0,
+        };
+        tpl_a.rules.push(RuleEntry::new("GEOIP", "CN", "DIRECT", false));
+
+        let tpl_b = ConfigTemplate {
+            id: "tpl_b".to_string(),
+            name: "模板B".to_string(),
+            base_config_yaml: String::new(),
+            proxy_groups: vec![build_proxy_group(
+                None,
+                "🤖 AI",
+                "select",
+                vec!["DIRECT".to_string()],
+                None,
+                None,
+                None,
+                true,
+            )],
+            rules: vec![],
+            rule_providers_yaml: "custom_ai:\n  type: http\n  behavior: domain\n  url: https://example.com/ai.yaml\n  path: ./ruleset/ai.yaml\n  interval: 86400\n".to_string(),
+            created_at: 0,
+            updated_at: 0,
+        };
+
+        let mut out = OutputSubscription {
+            id: "out_1".to_string(),
+            name: "组合订阅".to_string(),
+            alias: String::new(),
+            template_id: "tpl_a".to_string(),
+            node_selection_mode: NodeSelectionMode::All,
+            selected_tags: vec![],
+            selected_node_ids: vec![],
+            group_mode: GroupOrchestrationMode::Board,
+            custom_groups: vec![
+                tpl_a.proxy_groups[0].clone(),
+                tpl_b.proxy_groups[0].clone(),
+            ],
+            override_base_yaml: String::new(),
+            extra_rules: vec![
+                RuleEntry::new("DOMAIN-SUFFIX", "openai.com", "🤖 AI", false),
+                RuleEntry::new("RULE-SET", "custom_ai", "🤖 AI", false),
+                RuleEntry::new("MATCH", "", "🤖 AI", false),
+            ],
+            created_at: 0,
+            updated_at: 0,
+        };
+
+        let templates = vec![tpl_a, tpl_b];
+        let yaml = compile_output_subscription_with_templates(&out, &templates, &[]);
+        // Duplicate rule deduplicated; MATCH appears once at the end and prefers extra_rules MATCH
+        assert_eq!(yaml.matches("DOMAIN-SUFFIX,openai.com,🤖 AI").count(), 1);
+        assert_eq!(yaml.matches("MATCH,").count(), 1);
+        assert!(yaml.contains("MATCH,🤖 AI"));
+        assert!(yaml.contains("custom_ai:"));
+        assert!(yaml.contains("RULE-SET,custom_ai,🤖 AI"));
+        // GEOIP,CN must precede MATCH
+        let cn_pos = yaml.find("GEOIP,CN,DIRECT").unwrap();
+        let match_pos = yaml.find("MATCH,🤖 AI").unwrap();
+        assert!(cn_pos < match_pos);
+
+        // Ensure unused variable warning won't happen if mutated
+        out.name = "x".to_string();
+        let _ = out;
     }
 }

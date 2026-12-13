@@ -1,6 +1,6 @@
 export type NodeSource = 'SUBSCRIPTION' | 'CUSTOM';
 
-export type AppModule = 'outputs' | 'nodes' | 'templates' | 'rules' | 'sync';
+export type AppModule = 'outputs' | 'groups' | 'nodes' | 'rules' | 'sync';
 
 export interface ProxyNode {
   id: string;

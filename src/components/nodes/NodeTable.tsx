@@ -34,6 +34,9 @@ import {
 } from '../../types';
 import { EgressIpChip, LatencyChip, SpeedChip } from '../common/SpeedtestBar';
 
+const ROW_GRID =
+  'grid grid-cols-[20px_18px_66px_minmax(130px,1.35fr)_minmax(150px,1fr)_150px_112px] lg:grid-cols-[20px_18px_66px_minmax(150px,1.4fr)_104px_minmax(175px,1fr)_186px_112px] items-center gap-2.5';
+
 function protocolBadgeClass(type: string): string {
   const t = type.toLowerCase();
   if (t === 'ss' || t === 'shadowsocks') return 'cb-badge-emerald';
@@ -111,7 +114,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
     <div
       ref={setNodeRef}
       style={style}
-      className={`group flex items-center gap-2.5 px-3 py-2 rounded-xl border transition-colors ${
+      className={`group ${ROW_GRID} px-3 py-2 rounded-xl border transition-colors ${
         isSelected
           ? 'bg-[#E4F3F0]/65 border-[#0F766E]'
           : 'bg-white border-[#DCE7E5] hover:border-[#BCD1CE]'
@@ -124,7 +127,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
         {...listeners}
         disabled={!canReorder}
         title={canReorder ? '拖拽排序' : '仅在默认全部视图下可拖拽排序'}
-        className={`w-5 h-6 flex items-center justify-center rounded text-[#7F979A] shrink-0 ${
+        className={`w-5 h-6 flex items-center justify-center rounded text-[#7F979A] ${
           canReorder
             ? 'cursor-grab active:cursor-grabbing hover:text-[#132628]'
             : 'opacity-25 cursor-not-allowed'
@@ -138,7 +141,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
         type="button"
         onClick={(e) => onToggleSelect(e.shiftKey)}
         aria-label="选择节点"
-        className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+        className={`w-4 h-4 rounded flex items-center justify-center border transition-colors ${
           isSelected
             ? 'bg-[#0F766E] border-[#0F766E] text-white'
             : 'bg-white border-[#BCD1CE] hover:border-[#0F766E]'
@@ -149,7 +152,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
 
       {/* Protocol Badge */}
       <span
-        className={`w-[64px] text-center px-1.5 py-0.5 rounded-md font-mono text-[11px] font-semibold uppercase shrink-0 truncate ${protocolBadgeClass(
+        className={`w-[66px] text-center px-1.5 py-0.5 rounded-md font-mono text-[11px] font-semibold uppercase truncate ${protocolBadgeClass(
           node.type,
         )}`}
       >
@@ -157,7 +160,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
       </span>
 
       {/* Name + Inline Rename */}
-      <div className="min-w-0 flex-[1.35] flex items-center gap-1.5">
+      <div className="min-w-0 flex items-center gap-1">
         {isRenaming ? (
           <div className="flex items-center gap-1 w-full">
             <input
@@ -191,7 +194,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
             <button
               type="button"
               onClick={onInspectEdit}
-              className="text-[13.5px] font-medium text-[#132628] hover:text-[#0F766E] truncate text-left"
+              className="text-[13.5px] font-medium text-[#132628] hover:text-[#0F766E] truncate text-left min-w-0 flex-1"
               title={node.name}
             >
               {node.name}
@@ -209,57 +212,60 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
       </div>
 
       {/* Tags */}
-      <div className="hidden lg:flex items-center gap-1 max-w-[170px] overflow-hidden shrink-0">
-        {node.tags.slice(0, 2).map((tag) => (
+      <div className="hidden lg:flex items-center gap-1 min-w-0 overflow-hidden">
+        {node.tags.slice(0, 1).map((tag) => (
           <span
             key={tag}
-            className="px-2 py-0.5 rounded-md bg-[#EDF4F3] border border-[#DCE7E5] text-[#4C6467] text-[11.5px] truncate max-w-[82px]"
+            title={node.tags.join(', ')}
+            className="px-2 py-0.5 rounded-md bg-[#EDF4F3] border border-[#DCE7E5] text-[#4C6467] text-[11.5px] truncate max-w-[78px]"
           >
             {tag}
           </span>
         ))}
-        {node.tags.length > 2 && (
-          <span className="text-[11px] font-mono text-[#7F979A]">
-            +{node.tags.length - 2}
+        {node.tags.length > 1 && (
+          <span className="text-[11px] font-mono text-[#7F979A] shrink-0">
+            +{node.tags.length - 1}
           </span>
         )}
       </div>
 
-      {/* Server:Port + DNS/IP Toggle */}
-      <div className="min-w-0 flex-1 flex items-center gap-1.5">
+      {/* Server:Port + Fixed-Slot DNS/IP Toggle */}
+      <div className="min-w-0 flex items-center gap-1.5">
         <span
-          className="font-mono text-[12px] text-[#4C6467] truncate"
+          className="font-mono text-[12px] text-[#4C6467] truncate flex-1 min-w-0"
           title={formatHostPort(node.server, node.port)}
         >
           {formatHostPort(node.server, node.port)}
         </span>
-        {isDomain ? (
-          <button
-            type="button"
-            onClick={onConvertToIp}
-            title="解析域名为 IP"
-            className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[#4C6467] hover:text-[#0F766E] hover:bg-[#E4F3F0] shrink-0 transition-colors"
-          >
-            <Globe className="w-3.5 h-3.5" />
-          </button>
-        ) : canRestore ? (
-          <button
-            type="button"
-            onClick={onRestoreDomain}
-            title={`恢复域名: ${node.originalDomain}`}
-            className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[#246082] bg-[#EBF4FA] hover:brightness-95 shrink-0 transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-        ) : null}
+        <div className="w-6 h-6 shrink-0 flex items-center justify-center">
+          {isDomain ? (
+            <button
+              type="button"
+              onClick={onConvertToIp}
+              title="解析域名为 IP"
+              className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[#4C6467] hover:text-[#0F766E] hover:bg-[#E4F3F0] transition-colors"
+            >
+              <Globe className="w-3.5 h-3.5" />
+            </button>
+          ) : canRestore ? (
+            <button
+              type="button"
+              onClick={onRestoreDomain}
+              title={`恢复域名: ${node.originalDomain}`}
+              className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[#246082] bg-[#EBF4FA] hover:brightness-95 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* Relay + Latency / Speed */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center justify-end gap-1.5 min-w-0 overflow-hidden">
         {node.dialerProxy && (
           <span
             title={`中转: ${node.dialerProxy}`}
-            className="px-2 py-0.5 rounded-md cb-badge-amber text-[11.5px] font-medium max-w-[110px] truncate"
+            className="px-2 py-0.5 rounded-md cb-badge-amber text-[11px] font-medium max-w-[80px] truncate"
           >
             ⛓ {node.dialerProxy}
           </span>
@@ -270,7 +276,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
       </div>
 
       {/* Inline Row Actions */}
-      <div className="flex items-center gap-0.5 shrink-0">
+      <div className="flex items-center justify-end gap-0.5">
         <button
           type="button"
           onClick={onBindRelay}
@@ -385,6 +391,18 @@ export const NodeTable: React.FC<NodeTableProps> = ({
         strategy={verticalListSortingStrategy}
       >
         <div className="space-y-1.5">
+          <div
+            className={`${ROW_GRID} px-3 py-2 rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] text-[11.5px] font-semibold text-[#7F979A] select-none`}
+          >
+            <span />
+            <span />
+            <span className="text-center">协议</span>
+            <span>节点</span>
+            <span className="hidden lg:block">标签</span>
+            <span>地址</span>
+            <span className="text-right">测速</span>
+            <span className="text-right">操作</span>
+          </div>
           {nodes.map((node) => (
             <SortableNodeRow
               key={node.id}

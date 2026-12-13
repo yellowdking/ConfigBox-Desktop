@@ -133,6 +133,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   const [testingRelay, setTestingRelay] = useState(false);
   const [pingResult, setPingResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [showSetupGuide, setShowSetupGuide] = useState(false);
+  const [showCustomForm, setShowCustomForm] = useState(false);
   const [showUnlockModal, setShowUnlockModal] = useState(false);
   const [unlockCodeDraft, setUnlockCodeDraft] = useState('');
   const [unlockingRelay, setUnlockingRelay] = useState(false);
@@ -231,7 +232,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
       }
       if (!initialPingDoneRef.current) {
         initialPingDoneRef.current = true;
-        if (ov.relay.mode !== 'custom' || ov.relay.hasCustom) {
+        if (ov.relay.officialUnlocked || (ov.relay.mode === 'custom' && ov.relay.hasCustom)) {
           void runAutoPing();
         }
       }
@@ -296,24 +297,22 @@ export const SyncTab: React.FC<SyncTabProps> = ({
     };
   }, [refreshInbox, refreshOverview]);
 
-  const handleSelectRelayTab = async (nextMode: 'default' | 'custom') => {
-    if (nextMode === 'default') {
-      const now = Date.now();
-      if (now - lastDefaultTapMsRef.current > 3000) {
-        defaultTapCountRef.current = 1;
-      } else {
-        defaultTapCountRef.current += 1;
-      }
-      lastDefaultTapMsRef.current = now;
-      if (defaultTapCountRef.current >= 7) {
-        defaultTapCountRef.current = 0;
-        setUnlockCodeDraft('');
-        setShowUnlockModal(true);
-      }
+  const handleStealthTap = () => {
+    const now = Date.now();
+    if (now - lastDefaultTapMsRef.current > 3000) {
+      defaultTapCountRef.current = 1;
     } else {
-      defaultTapCountRef.current = 0;
+      defaultTapCountRef.current += 1;
     }
+    lastDefaultTapMsRef.current = now;
+    if (defaultTapCountRef.current >= 7) {
+      defaultTapCountRef.current = 0;
+      setUnlockCodeDraft('');
+      setShowUnlockModal(true);
+    }
+  };
 
+  const handleSelectRelayTab = async (nextMode: 'default' | 'custom') => {
     const switchingTab = relayTabMode !== nextMode;
     setRelayTabMode(nextMode);
     if (switchingTab) {
@@ -328,7 +327,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         setInboxItems([]);
         void refreshInbox();
         void runAutoPing();
-        onNotify('已切换至官方默认中继');
+        onNotify('已切换至内置中继');
       } catch (err) {
         if (mountedRef.current) onNotify(formatError(err), true);
       } finally {
@@ -364,12 +363,13 @@ export const SyncTab: React.FC<SyncTabProps> = ({
       if (!mountedRef.current) return;
       setShowUnlockModal(false);
       setUnlockCodeDraft('');
+      setShowCustomForm(false);
       setRelayTabMode('default');
       setOverview((prev) => (prev ? { ...prev, relay: updated } : prev));
       setPingResult(null);
       void refreshInbox();
       void api.syncStartWatchInbox().catch(() => {});
-      onNotify('已启用官方默认中继');
+      onNotify('已启用内置中继');
       void runAutoPing();
     } catch (err) {
       if (mountedRef.current) {
@@ -393,6 +393,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
       const updated = await api.syncSetRelayMode('custom', clean);
       if (!mountedRef.current) return;
       setCustomUriDraft('');
+      setShowCustomForm(false);
       setPingResult(null);
       setOverview((prev) => (prev ? { ...prev, relay: updated } : prev));
       setInboxItems([]);
@@ -407,13 +408,16 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   };
 
   const handleTestRelay = async () => {
-    if (relayTabMode === 'custom' && !customUriDraft.trim() && overview?.relay.mode !== 'custom') {
-      setPingResult({ ok: false, text: '请先保存自定义中继' });
+    const draftTrimmed = customUriDraft.trim();
+    const officialReady = Boolean(overview?.relay.officialUnlocked);
+    const customSaved = Boolean(overview?.relay.hasCustom && overview?.relay.mode === 'custom');
+    if (!draftTrimmed && !customSaved && (!officialReady || relayTabMode === 'custom')) {
+      setPingResult({ ok: false, text: '未配置中继' });
       return;
     }
     setTestingRelay(true);
     try {
-      const draft = relayTabMode === 'custom' && customUriDraft.trim() ? customUriDraft.trim() : undefined;
+      const draft = draftTrimmed ? draftTrimmed : undefined;
       const res = await api.syncPingRelay(draft);
       if (!mountedRef.current) return;
       setPingResult({ ok: true, text: `已连通 ${res.latencyMs}ms` });
@@ -477,6 +481,11 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   };
 
   const handleStartOneshotSend = async () => {
+    if (!overview?.relay.officialUnlocked && !overview?.relay.hasCustom) {
+      setShowCustomForm(true);
+      onNotify('请先配置中继', true);
+      return;
+    }
     setFlowStarting(true);
     try {
       await resetActiveFlow(true);
@@ -496,6 +505,11 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   };
 
   const handleStartReceive = async () => {
+    if (!overview?.relay.officialUnlocked && !overview?.relay.hasCustom) {
+      setShowCustomForm(true);
+      onNotify('请先配置中继', true);
+      return;
+    }
     if (!isReadySyncInput(receiveInput)) {
       onNotify('请输入 8 位房间码或配对链接', true);
       return;
@@ -534,6 +548,11 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   };
 
   const handleStartPairCreate = async () => {
+    if (!overview?.relay.officialUnlocked && !overview?.relay.hasCustom) {
+      setShowCustomForm(true);
+      onNotify('请先配置中继', true);
+      return;
+    }
     setFlowStarting(true);
     try {
       await resetActiveFlow(true);
@@ -552,6 +571,11 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   };
 
   const handleStartPairJoin = async () => {
+    if (!overview?.relay.officialUnlocked && !overview?.relay.hasCustom) {
+      setShowCustomForm(true);
+      onNotify('请先配置中继', true);
+      return;
+    }
     if (!isReadySyncInput(pairJoinInput)) {
       onNotify('请输入 8 位房间码或配对链接', true);
       return;
@@ -599,6 +623,11 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   };
 
   const handlePushToDevice = async (dev: SyncPairedDevice, delivery: 'auto' | 'pipe' = 'auto') => {
+    if (!overview?.relay.officialUnlocked && !overview?.relay.hasCustom) {
+      setShowCustomForm(true);
+      onNotify('请先配置中继', true);
+      return;
+    }
     setPushingDeviceId(dev.deviceId);
     try {
       const res = await api.syncSendToDevice(dev.deviceId, delivery, syncScope);
@@ -688,14 +717,22 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   const currentPairUri = flowStatus?.pairUri || activeSession?.pairUri || '';
   const currentRoomCode = flowStatus?.roomCode || activeSession?.roomCode || '';
   const pairedDevices = overview?.pairedDevices ?? [];
+  const officialUnlocked = Boolean(overview?.relay.officialUnlocked);
+  const hasCustom = Boolean(overview?.relay.hasCustom);
   const isCustomActive = overview?.relay.mode === 'custom';
-  const relayStatusLabel = pingResult
-    ? pingResult.text
-    : relayTabMode === 'custom' && !isCustomActive
-      ? '未保存自定义中继'
-      : isCustomActive
+  const relayStatusLabel = !officialUnlocked
+    ? pingResult
+      ? pingResult.text
+      : hasCustom
         ? '自定义中继'
-        : '官方默认中继';
+        : '未配置中继'
+    : pingResult
+      ? pingResult.text
+      : relayTabMode === 'custom' && !isCustomActive
+        ? '未保存自定义中继'
+        : isCustomActive
+          ? '自定义中继'
+          : '内置中继';
 
   const renderInteractiveFlowCard = () => {
     if (!activeSession || !flowStatus) return null;
@@ -948,62 +985,112 @@ export const SyncTab: React.FC<SyncTabProps> = ({
       {/* Top Relay & Local Device Bar */}
       <div className="cb-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
-              <button
-                type="button"
-                disabled={savingRelay}
-                onClick={() => void handleSelectRelayTab('default')}
-                className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
-                  relayTabMode === 'default'
-                    ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                    : 'text-[#4C6467] hover:text-[#132628]'
-                }`}
-              >
-                官方默认
-              </button>
-              <button
-                type="button"
-                disabled={savingRelay}
-                onClick={() => void handleSelectRelayTab('custom')}
-                className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
-                  relayTabMode === 'custom'
-                    ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                    : 'text-[#4C6467] hover:text-[#132628]'
-                }`}
-              >
-                自定义中继
-              </button>
-            </div>
+          {officialUnlocked ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+                <button
+                  type="button"
+                  disabled={savingRelay}
+                  onClick={() => void handleSelectRelayTab('default')}
+                  className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
+                    relayTabMode === 'default'
+                      ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                      : 'text-[#4C6467] hover:text-[#132628]'
+                  }`}
+                >
+                  内置中继
+                </button>
+                <button
+                  type="button"
+                  disabled={savingRelay}
+                  onClick={() => void handleSelectRelayTab('custom')}
+                  className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
+                    relayTabMode === 'custom'
+                      ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                      : 'text-[#4C6467] hover:text-[#132628]'
+                  }`}
+                >
+                  自定义中继
+                </button>
+              </div>
 
-            <div className="flex items-center gap-2 text-[13px] font-medium">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  pingResult === null
-                    ? 'bg-[#0F766E]'
-                    : pingResult.ok
-                      ? 'bg-[#14724B]'
-                      : 'bg-[#B83742]'
-                }`}
-              />
-              <span
-                className={
-                  pingResult && !pingResult.ok ? 'text-[#B83742]' : 'text-[#132628]'
-                }
-              >
-                {relayStatusLabel}
-              </span>
+              <div className="flex items-center gap-2 text-[13px] font-medium">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    pingResult === null
+                      ? 'bg-[#0F766E]'
+                      : pingResult.ok
+                        ? 'bg-[#14724B]'
+                        : 'bg-[#B83742]'
+                  }`}
+                />
+                <span
+                  className={
+                    pingResult && !pingResult.ok ? 'text-[#B83742]' : 'text-[#132628]'
+                  }
+                >
+                  {relayStatusLabel}
+                </span>
+                <button
+                  type="button"
+                  disabled={testingRelay || savingRelay}
+                  onClick={() => void handleTestRelay()}
+                  className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-semibold text-[#0D615A] inline-flex items-center gap-1"
+                >
+                  {testingRelay && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  测试
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-2 text-[13px] font-medium">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    !hasCustom && pingResult === null
+                      ? 'bg-[#7F979A]'
+                      : pingResult === null
+                        ? 'bg-[#0F766E]'
+                        : pingResult.ok
+                          ? 'bg-[#14724B]'
+                          : 'bg-[#B83742]'
+                  }`}
+                />
+                <span
+                  onClick={handleStealthTap}
+                  className={`select-none cursor-default ${
+                    pingResult && !pingResult.ok
+                      ? 'text-[#B83742]'
+                      : hasCustom
+                        ? 'text-[#132628]'
+                        : 'text-[#4C6467]'
+                  }`}
+                >
+                  {relayStatusLabel}
+                </span>
+              </div>
+
+              {hasCustom && (
+                <button
+                  type="button"
+                  disabled={testingRelay || savingRelay}
+                  onClick={() => void handleTestRelay()}
+                  className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-semibold text-[#0D615A] inline-flex items-center gap-1"
+                >
+                  {testingRelay && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  测试
+                </button>
+              )}
+
               <button
                 type="button"
-                disabled={testingRelay || savingRelay}
-                onClick={() => void handleTestRelay()}
-                className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-semibold text-[#0D615A] inline-flex items-center gap-1"
+                onClick={() => setShowCustomForm((prev) => !prev)}
+                className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#132628]"
               >
-                {testingRelay && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                测试
+                {showCustomForm ? '收起' : hasCustom ? '更换中继' : '配置中继'}
               </button>
             </div>
-          </div>
+          )}
 
           {/* Device Name */}
           <div className="flex items-center gap-2">
@@ -1058,7 +1145,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
           </div>
         </div>
 
-        {relayTabMode === 'custom' && (
+        {((officialUnlocked && relayTabMode === 'custom') ||
+          (!officialUnlocked && showCustomForm)) && (
           <div className="space-y-3 pt-1">
             <div className="flex flex-wrap items-center gap-2">
               <input

@@ -270,6 +270,10 @@ export const api = {
     return invoke<string>('compile_output_preview', { outputId });
   },
 
+  previewCompiledOutput(output: OutputSubscription): Promise<string> {
+    return invoke<string>('preview_compiled_output', { output });
+  },
+
   resetOutputBoardFromTemplate(outputId: string): Promise<WorkspaceSnapshot> {
     return invoke<WorkspaceSnapshot>('reset_output_board_from_template', { outputId });
   },

@@ -4,7 +4,7 @@ import {
   FileCode2,
   FolderOpen,
   Globe,
-  LayoutTemplate,
+  Layers,
   ListFilter,
   RefreshCw,
   Share2,
@@ -25,8 +25,8 @@ import type {
 } from './types';
 import { ModalShell } from './components/common/ModalShell';
 import { OutputsView } from './components/outputs/OutputsView';
+import { GroupPoolView } from './components/groups/GroupPoolView';
 import { NodesView } from './components/nodes/NodesView';
-import { TemplatesView } from './components/templates/TemplatesView';
 import { RulesView } from './components/rules/RulesView';
 import { SyncTab } from './components/SyncTab';
 
@@ -622,6 +622,11 @@ export function App() {
     snapshot.templates.find((t) => t.id === rulesTemplateId) ??
     snapshot.templates[0];
 
+  const totalGroupsCount = useMemo(
+    () => snapshot.templates.reduce((acc, t) => acc + t.proxyGroups.length, 0),
+    [snapshot.templates],
+  );
+
   const navItems: Array<{
     key: AppModule;
     label: string;
@@ -630,21 +635,21 @@ export function App() {
   }> = [
     {
       key: 'outputs',
-      label: '订阅',
+      label: '配置',
       icon: Share2,
       count: snapshot.outputs.length,
     },
     {
-      key: 'nodes',
-      label: '节点',
-      icon: Globe,
-      count: snapshot.nodes.length,
+      key: 'groups',
+      label: '策略组池',
+      icon: Layers,
+      count: totalGroupsCount,
     },
     {
-      key: 'templates',
-      label: '模板',
-      icon: LayoutTemplate,
-      count: snapshot.templates.length,
+      key: 'nodes',
+      label: '节点池',
+      icon: Globe,
+      count: snapshot.nodes.length,
     },
     {
       key: 'rules',
@@ -762,6 +767,7 @@ export function App() {
             {activeTab === 'outputs' && (
               <OutputsView
                 snapshot={snapshot}
+                latencies={latencies}
                 onSelectOutput={(outputId) =>
                   runSnapshotAction(() => api.selectOutput(outputId))
                 }
@@ -931,13 +937,39 @@ export function App() {
               />
             )}
 
-            {activeTab === 'templates' && (
-              <TemplatesView
+            {activeTab === 'groups' && (
+              <GroupPoolView
                 snapshot={snapshot}
+                onSaveTemplate={(tpl) =>
+                  runSnapshotAction(() => api.saveTemplate(tpl))
+                }
+                onDeleteTemplate={(templateId) =>
+                  runSnapshotAction(
+                    () => api.deleteTemplate(templateId),
+                    '已删除来源',
+                  )
+                }
                 onCreateFromPreset={(presetId, name) =>
                   runSnapshotAction(
                     () => api.createTemplateFromPreset(presetId, name),
-                    `已创建 ${name || '模板'}`,
+                    `已导入预设 ${name || ''}`,
+                  )
+                }
+                onImportFullClashUrl={(
+                  url,
+                  name,
+                  alsoCreateTemplate,
+                  alsoCreateOutput,
+                ) =>
+                  runSnapshotAction(
+                    () =>
+                      api.importFullClashUrl(
+                        url,
+                        name,
+                        alsoCreateTemplate,
+                        alsoCreateOutput,
+                      ),
+                    '已导入配置',
                   )
                 }
                 onImportTemplateYaml={(
@@ -954,28 +986,14 @@ export function App() {
                         alsoImportNodes,
                         nodeTag,
                       ),
-                    `已导入模板 ${name}`,
-                  )
-                }
-                onSaveTemplate={(tpl) =>
-                  runSnapshotAction(() => api.saveTemplate(tpl), '模板已保存')
-                }
-                onDuplicateTemplate={(templateId, newName) =>
-                  runSnapshotAction(
-                    () => api.duplicateTemplate(templateId, newName),
-                    '已复制模板',
-                  )
-                }
-                onDeleteTemplate={(templateId) =>
-                  runSnapshotAction(
-                    () => api.deleteTemplate(templateId),
-                    '已删除模板',
+                    `已导入 ${name}`,
                   )
                 }
                 onOpenRulesForTemplate={(templateId) => {
                   setRulesTemplateId(templateId);
                   setActiveTab('rules');
                 }}
+                onNotify={notify}
               />
             )}
 

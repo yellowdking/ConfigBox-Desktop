@@ -5012,7 +5012,8 @@ rules:
 
         // 4. Cascade rename & reorder by tag
         ws.outputs[0] = out;
-        let renamed = rename_global_node_cascade(&mut ws, &ws.nodes[2].id.clone(), "美国住宅落地").unwrap();
+        let target_id = ws.nodes[2].id.clone();
+        let renamed = rename_global_node_cascade(&mut ws, &target_id, "美国住宅落地").unwrap();
         assert_eq!(renamed.name, "美国住宅落地");
         assert!(ws.outputs[0].custom_groups[1]
             .proxies

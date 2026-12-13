@@ -10,8 +10,8 @@ pub mod yaml_codec;
 
 use crate::models::{
     new_short_id, now_millis, ConfigTemplate, DesktopSettings, ExternalSubscription,
-    GroupOrchestrationMode, NodeSelectionMode, NodeSource, OutputSubscription, ProxyGroupEntry,
-    ProxyNode, RuleEntry, WorkspaceData, WorkspaceSnapshot,
+    GroupOrchestrationMode, NodeSelectionMode, NodeSource, OutputSubscription, ProxyNode,
+    RuleEntry, WorkspaceData, WorkspaceSnapshot,
 };
 use crate::speedtest::SpeedtestController;
 use crate::storage::StorageManager;
@@ -28,7 +28,6 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State, WindowEvent};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
-use uuid::Uuid;
 
 struct RuntimeStore {
     storage: StorageManager,
@@ -466,9 +465,9 @@ impl AppRuntime {
                 }
             }
 
-            for sub in &mut guard.workspace.external_subscriptions {
-                sub.node_count = guard
-                    .workspace
+            let ws = &mut guard.workspace;
+            for sub in &mut ws.external_subscriptions {
+                sub.node_count = ws
                     .nodes
                     .iter()
                     .filter(|n| n.subscription_id.as_deref() == Some(sub.id.as_str()))

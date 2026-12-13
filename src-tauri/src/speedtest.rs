@@ -1040,11 +1040,7 @@ mod tests {
             udp: true,
             dialer_proxy: Some("🚀 入口组".to_string()),
             source: NodeSource::Custom,
-            subscription_id: None,
-            origin_profile_id: None,
-            origin_profile_name: None,
-            original_domain: None,
-            raw_yaml: String::new(),
+            ..Default::default()
         };
         let entry_node = ProxyNode {
             id: "n_entry".to_string(),
@@ -1053,24 +1049,18 @@ mod tests {
             server: "203.0.113.5".to_string(),
             port: 443,
             udp: true,
-            dialer_proxy: None,
             source: NodeSource::Subscription,
-            subscription_id: None,
-            origin_profile_id: None,
-            origin_profile_name: None,
-            original_domain: None,
             raw_yaml: "name: 香港专线\ntype: trojan\nserver: 203.0.113.5\nport: 443\npassword: pwd\n"
                 .to_string(),
+            ..Default::default()
         };
         let group = ProxyGroupEntry {
             id: "g_entry".to_string(),
             name: "🚀 入口组".to_string(),
             group_type: "select".to_string(),
             proxies: vec!["香港专线".to_string()],
-            url: None,
-            interval: None,
-            raw_yaml: String::new(),
             enabled: true,
+            ..Default::default()
         };
         let req = SpeedtestRequest {
             request_id: "req_test".to_string(),
@@ -1106,13 +1096,8 @@ mod tests {
             server: "198.18.0.1".to_string(),
             port: 8388,
             udp: true,
-            dialer_proxy: None,
             source: NodeSource::Custom,
-            subscription_id: None,
-            origin_profile_id: None,
-            origin_profile_name: None,
-            original_domain: None,
-            raw_yaml: String::new(),
+            ..Default::default()
         };
         let events: Arc<Mutex<Vec<SpeedtestProgressEvent>>> = Arc::new(Mutex::new(Vec::new()));
         let events_clone = events.clone();

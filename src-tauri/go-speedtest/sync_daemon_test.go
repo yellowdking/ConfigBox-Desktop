@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/yellowdking/synctool/sdk/go/envelope"
 )
 
 func TestOfficialRelayLockedByDefaultAndPBKDF2SealRoundtrip(t *testing.T) {
@@ -113,5 +115,41 @@ func TestSyncDaemonOverviewAndSettingsRPC(t *testing.T) {
 	}
 	if len(ov.LocalDeviceID) != 32 {
 		t.Fatalf("expected 32-hex localDeviceId, got %q", ov.LocalDeviceID)
+	}
+}
+
+func TestBuildConfigBoxParcelV2AndManifestSummary(t *testing.T) {
+	v2Bundle := `{"schemaVersion":2,"exportedAt":"2026-12-13T05:00:00Z","workspace":{"schemaVersion":2,"nodes":[{}],"templates":[{}],"outputs":[{"name":"主力订阅"}]}}`
+	summary := SyncBundleSummary{
+		ProfileCount:        1,
+		ProfileNames:        []string{"主力订阅"},
+		ExportedAt:          "2026-12-13T05:00:00Z",
+		BundleSchemaVersion: 2,
+		NodeCount:           12,
+		TemplateCount:       3,
+		OutputCount:         2,
+	}
+	_, cleanup, err := buildConfigBoxParcel(v2Bundle, summary, "测试桌面端")
+	if err != nil {
+		t.Fatalf("buildConfigBoxParcel v2 failed: %v", err)
+	}
+	cleanup()
+
+	m := envelope.Manifest{
+		InlinePayload: map[string]any{
+			"bundleSchemaVersion": float64(2),
+			"profileCount":        float64(2),
+			"profileNames":        []any{"主力订阅", "游戏分流"},
+			"exportedAt":          "2026-12-13T05:00:00Z",
+			"sourcePlatform":      "windows",
+			"sourceDevice":        "Win11",
+			"nodeCount":           float64(12),
+			"templateCount":       float64(3),
+			"outputCount":         float64(2),
+		},
+	}
+	cnt, names, exp, plat, dev, sver, ncnt, tcnt, ocnt := extractManifestProfileSummary(m)
+	if cnt != 2 || len(names) != 2 || exp == "" || plat != "windows" || dev != "Win11" || sver != 2 || ncnt != 12 || tcnt != 3 || ocnt != 2 {
+		t.Fatalf("unexpected v2 summary: cnt=%d names=%v sver=%d n=%d t=%d o=%d", cnt, names, sver, ncnt, tcnt, ocnt)
 	}
 }

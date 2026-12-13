@@ -1,7 +1,7 @@
 use crate::engine;
 use crate::models::{
     DesktopSettings, NodeSource, NodeSubscription, ProfileMeta, ProxyGroupEntry, ProxyNode,
-    RuleEntry, SplitProfile,
+    RuleEntry, SplitProfile, WorkspaceData,
 };
 use crate::yaml_codec::{self, YamlMap};
 use indexmap::IndexMap;
@@ -201,6 +201,54 @@ impl StorageManager {
 
     pub fn runtime_yaml_path(&self) -> PathBuf {
         self.data_root.join("runtime").join("active.yaml")
+    }
+
+    pub fn v2_workspace_path(&self) -> PathBuf {
+        self.data_root.join("v2").join("workspace.json")
+    }
+
+    pub fn save_workspace(&self, data: &WorkspaceData) -> Result<(), String> {
+        let mut normalized = data.clone();
+        normalized.schema_version = 2;
+        let json_str = serde_json::to_string_pretty(&normalized)
+            .map_err(|e| format!("序列化工作区失败: {e}"))?;
+        write_text_atomic(&self.v2_workspace_path(), &json_str)
+    }
+
+    pub fn load_or_migrate_v2(&self) -> (WorkspaceData, DesktopSettings) {
+        let mut settings = self.load_settings();
+        let ws_path = self.v2_workspace_path();
+        if let Ok(raw) = fs::read_to_string(&ws_path) {
+            if let Ok(mut parsed) = serde_json::from_str::<WorkspaceData>(&raw) {
+                parsed.schema_version = 2;
+                if parsed.templates.is_empty() {
+                    parsed.templates = engine::default_starter_templates();
+                }
+                if parsed.outputs.is_empty() {
+                    let defaults = engine::default_workspace_data();
+                    parsed.outputs = defaults.outputs;
+                }
+                if settings.active_output_id.is_empty()
+                    || !parsed.outputs.iter().any(|o| o.id == settings.active_output_id)
+                {
+                    settings.active_output_id = parsed
+                        .outputs
+                        .first()
+                        .map(|o| o.id.clone())
+                        .unwrap_or_default();
+                    let _ = self.save_settings(&settings);
+                }
+                return (parsed, settings);
+            }
+        }
+
+        let legacy_profiles = self.load_all_profiles();
+        let (workspace, migrated_active_id) =
+            engine::migrate_v1_profiles_to_v2(&legacy_profiles, &settings.active_profile_id);
+        settings.active_output_id = migrated_active_id;
+        let _ = self.save_workspace(&workspace);
+        let _ = self.save_settings(&settings);
+        (workspace, settings)
     }
 
     fn settings_path(&self) -> PathBuf {
@@ -1270,6 +1318,49 @@ rules:
         let reloaded4 = mgr.load_profile(&saved4.meta.id).unwrap();
         assert_eq!(reloaded4.proxies[0].name, "Node-B");
         assert_eq!(reloaded4.proxies[1].name, "Node-A");
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_v2_workspace_load_and_non_destructive_v1_migration() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "configbox_v2_mig_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let mgr = StorageManager::with_root(tmp_dir.clone(), true);
+
+        let v1_yaml = r#"proxies:
+  - name: "Legacy-HK"
+    type: trojan
+    server: hk.example.com
+    port: 443
+    password: pwd
+proxy-groups:
+  - name: "🚀 节点选择"
+    type: select
+    proxies:
+      - "Legacy-HK"
+      - DIRECT
+rules:
+  - MATCH,🚀 节点选择
+"#;
+        let v1 = engine::split_config(v1_yaml, "旧主力", "https://example.com/legacy.yaml").unwrap();
+        let saved_v1 = mgr.save_profile(&v1).unwrap();
+        let mut s = mgr.load_settings();
+        s.active_profile_id = saved_v1.meta.id.clone();
+        mgr.save_settings(&s).unwrap();
+
+        let (ws, loaded_settings) = mgr.load_or_migrate_v2();
+        assert_eq!(ws.schema_version, 2);
+        assert_eq!(ws.nodes.len(), 1);
+        assert_eq!(ws.nodes[0].name, "Legacy-HK");
+        assert_eq!(ws.templates.len(), 1);
+        assert_eq!(ws.outputs.len(), 1);
+        assert_eq!(loaded_settings.active_output_id, saved_v1.meta.id);
+        assert!(mgr.v2_workspace_path().is_file());
+        // Legacy v1 directory remains intact
+        assert!(mgr.load_profile(&saved_v1.meta.id).is_some());
 
         let _ = fs::remove_dir_all(&tmp_dir);
     }

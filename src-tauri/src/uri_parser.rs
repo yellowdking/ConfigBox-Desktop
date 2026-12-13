@@ -1193,6 +1193,7 @@ fn build_custom_node(
         origin_profile_id: None,
         origin_profile_name: None,
         original_domain: None,
+        tags: Vec::new(),
         raw_yaml: dump_map(map),
     }
 }

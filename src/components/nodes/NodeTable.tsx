@@ -1,0 +1,419 @@
+import React, { useState } from 'react';
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  arrayMove,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import {
+  ArrowLeftRight,
+  Check,
+  Copy,
+  Edit3,
+  Globe,
+  GripVertical,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  formatHostPort,
+  isIpLiteral,
+  type LatencyState,
+  type ProxyNode,
+} from '../../types';
+import { EgressIpChip, LatencyChip, SpeedChip } from '../common/SpeedtestBar';
+
+function protocolBadgeClass(type: string): string {
+  const t = type.toLowerCase();
+  if (t === 'ss' || t === 'shadowsocks') return 'cb-badge-emerald';
+  if (t === 'vless' || t === 'vmess') return 'cb-badge-jade';
+  if (t === 'trojan' || t === 'hysteria2' || t === 'hysteria') return 'cb-badge-ice';
+  if (t === 'tuic' || t === 'anytls' || t === 'mieru') return 'cb-badge-amber';
+  return 'bg-[#EDF4F3] text-[#4C6467] border border-[#DCE7E5]';
+}
+
+interface SortableNodeRowProps {
+  node: ProxyNode;
+  canReorder: boolean;
+  isSelected: boolean;
+  latency?: LatencyState;
+  isRenaming: boolean;
+  renameDraft: string;
+  onChangeRenameDraft: (val: string) => void;
+  onStartRename: () => void;
+  onCommitRename: () => void;
+  onCancelRename: () => void;
+  onToggleSelect: (shiftKey: boolean) => void;
+  onTestNode: (mode?: 'full') => void;
+  onCopyIp: (ip: string) => void;
+  onConvertToIp: () => void;
+  onRestoreDomain: () => void;
+  onBindRelay: () => void;
+  onInspectEdit: () => void;
+  onCopyUri: () => void;
+  onDelete: () => void;
+}
+
+const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
+  node,
+  canReorder,
+  isSelected,
+  latency,
+  isRenaming,
+  renameDraft,
+  onChangeRenameDraft,
+  onStartRename,
+  onCommitRename,
+  onCancelRename,
+  onToggleSelect,
+  onTestNode,
+  onCopyIp,
+  onConvertToIp,
+  onRestoreDomain,
+  onBindRelay,
+  onInspectEdit,
+  onCopyUri,
+  onDelete,
+}) => {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: node.id,
+    disabled: !canReorder,
+  });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.55 : 1,
+  };
+
+  const isDomain = !isIpLiteral(node.server);
+  const canRestore = Boolean(node.originalDomain?.trim()) && !isDomain;
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`group flex items-center gap-2.5 px-3 py-2 rounded-xl border transition-colors ${
+        isSelected
+          ? 'bg-[#E4F3F0]/65 border-[#0F766E]'
+          : 'bg-white border-[#DCE7E5] hover:border-[#BCD1CE]'
+      }`}
+    >
+      {/* Drag Handle */}
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        disabled={!canReorder}
+        title={canReorder ? '拖拽排序' : '仅在默认全部视图下可拖拽排序'}
+        className={`w-5 h-6 flex items-center justify-center rounded text-[#7F979A] shrink-0 ${
+          canReorder
+            ? 'cursor-grab active:cursor-grabbing hover:text-[#132628]'
+            : 'opacity-25 cursor-not-allowed'
+        }`}
+      >
+        <GripVertical className="w-3.5 h-3.5" />
+      </button>
+
+      {/* Checkbox */}
+      <button
+        type="button"
+        onClick={(e) => onToggleSelect(e.shiftKey)}
+        aria-label="选择节点"
+        className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${
+          isSelected
+            ? 'bg-[#0F766E] border-[#0F766E] text-white'
+            : 'bg-white border-[#BCD1CE] hover:border-[#0F766E]'
+        }`}
+      >
+        {isSelected && <Check className="w-3 h-3 stroke-[2.5]" />}
+      </button>
+
+      {/* Protocol Badge */}
+      <span
+        className={`w-[64px] text-center px-1.5 py-0.5 rounded-md font-mono text-[11px] font-semibold uppercase shrink-0 truncate ${protocolBadgeClass(
+          node.type,
+        )}`}
+      >
+        {node.type}
+      </span>
+
+      {/* Name + Inline Rename */}
+      <div className="min-w-0 flex-[1.35] flex items-center gap-1.5">
+        {isRenaming ? (
+          <div className="flex items-center gap-1 w-full">
+            <input
+              type="text"
+              autoFocus
+              value={renameDraft}
+              onChange={(e) => onChangeRenameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') onCommitRename();
+                if (e.key === 'Escape') onCancelRename();
+              }}
+              className="h-7 flex-1 min-w-0 px-2 cb-input text-[13px]"
+            />
+            <button
+              type="button"
+              onClick={onCommitRename}
+              className="w-6 h-6 rounded-md cb-badge-jade inline-flex items-center justify-center shrink-0"
+            >
+              <Check className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onCancelRename}
+              className="w-6 h-6 rounded-md bg-[#EDF4F3] text-[#4C6467] inline-flex items-center justify-center shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={onInspectEdit}
+              className="text-[13.5px] font-medium text-[#132628] hover:text-[#0F766E] truncate text-left"
+              title={node.name}
+            >
+              {node.name}
+            </button>
+            <button
+              type="button"
+              onClick={onStartRename}
+              title="重命名"
+              className="opacity-0 group-hover:opacity-100 w-6 h-6 rounded-md inline-flex items-center justify-center text-[#7F979A] hover:text-[#132628] hover:bg-[#EDF4F3] shrink-0 transition-opacity"
+            >
+              <Pencil className="w-3 h-3" />
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Tags */}
+      <div className="hidden lg:flex items-center gap-1 max-w-[170px] overflow-hidden shrink-0">
+        {node.tags.slice(0, 2).map((tag) => (
+          <span
+            key={tag}
+            className="px-2 py-0.5 rounded-md bg-[#EDF4F3] border border-[#DCE7E5] text-[#4C6467] text-[11.5px] truncate max-w-[82px]"
+          >
+            {tag}
+          </span>
+        ))}
+        {node.tags.length > 2 && (
+          <span className="text-[11px] font-mono text-[#7F979A]">
+            +{node.tags.length - 2}
+          </span>
+        )}
+      </div>
+
+      {/* Server:Port + DNS/IP Toggle */}
+      <div className="min-w-0 flex-1 flex items-center gap-1.5">
+        <span
+          className="font-mono text-[12px] text-[#4C6467] truncate"
+          title={formatHostPort(node.server, node.port)}
+        >
+          {formatHostPort(node.server, node.port)}
+        </span>
+        {isDomain ? (
+          <button
+            type="button"
+            onClick={onConvertToIp}
+            title="解析域名为 IP"
+            className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[#4C6467] hover:text-[#0F766E] hover:bg-[#E4F3F0] shrink-0 transition-colors"
+          >
+            <Globe className="w-3.5 h-3.5" />
+          </button>
+        ) : canRestore ? (
+          <button
+            type="button"
+            onClick={onRestoreDomain}
+            title={`恢复域名: ${node.originalDomain}`}
+            className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[#246082] bg-[#EBF4FA] hover:brightness-95 shrink-0 transition-colors"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+        ) : null}
+      </div>
+
+      {/* Relay + Latency / Speed */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        {node.dialerProxy && (
+          <span
+            title={`中转: ${node.dialerProxy}`}
+            className="px-2 py-0.5 rounded-md cb-badge-amber text-[11.5px] font-medium max-w-[110px] truncate"
+          >
+            ⛓ {node.dialerProxy}
+          </span>
+        )}
+        <LatencyChip latency={latency} onClick={() => onTestNode()} />
+        <SpeedChip latency={latency} onClick={() => onTestNode('full')} />
+        <EgressIpChip egressIp={latency?.egressIp} onCopy={onCopyIp} />
+      </div>
+
+      {/* Inline Row Actions */}
+      <div className="flex items-center gap-0.5 shrink-0">
+        <button
+          type="button"
+          onClick={onBindRelay}
+          title="链式代理"
+          className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition-colors ${
+            node.dialerProxy
+              ? 'text-[#A15609] bg-[#FCF4E6]'
+              : 'text-[#4C6467] hover:text-[#132628] hover:bg-[#EDF4F3]'
+          }`}
+        >
+          <ArrowLeftRight className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onInspectEdit}
+          title="查看 / 编辑"
+          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#132628] hover:bg-[#EDF4F3] transition-colors"
+        >
+          <Edit3 className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onCopyUri}
+          title="复制 URI"
+          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#132628] hover:bg-[#EDF4F3] transition-colors"
+        >
+          <Copy className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onDelete}
+          title="删除节点"
+          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#7F979A] hover:text-[#B83742] hover:bg-[#FDEFEF] transition-colors"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export interface NodeTableProps {
+  nodes: ProxyNode[];
+  canReorder: boolean;
+  selectedIds: Set<string>;
+  latencies: Record<string, LatencyState>;
+  onToggleSelect: (nodeId: string, shiftKey: boolean) => void;
+  onReorderNodes: (orderedIds: string[]) => Promise<void>;
+  onRenameNode: (nodeId: string, newName: string) => Promise<boolean>;
+  onTestNodes: (nodes: ProxyNode[], mode?: 'full') => Promise<void>;
+  onCopyIp: (ip: string) => void;
+  onConvertToIp: (nodeIds: string[]) => Promise<void>;
+  onRestoreDomain: (nodeIds: string[]) => Promise<void>;
+  onBindRelay: (node: ProxyNode) => void;
+  onEditNode: (node: ProxyNode) => void;
+  onCopyUri: (node: ProxyNode) => Promise<void>;
+  onDeleteNode: (nodeId: string) => Promise<void>;
+}
+
+export const NodeTable: React.FC<NodeTableProps> = ({
+  nodes,
+  canReorder,
+  selectedIds,
+  latencies,
+  onToggleSelect,
+  onReorderNodes,
+  onRenameNode,
+  onTestNodes,
+  onCopyIp,
+  onConvertToIp,
+  onRestoreDomain,
+  onBindRelay,
+  onEditNode,
+  onCopyUri,
+  onDeleteNode,
+}) => {
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 5 },
+    }),
+  );
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const oldIndex = nodes.findIndex((n) => n.id === active.id);
+    const newIndex = nodes.findIndex((n) => n.id === over.id);
+    if (oldIndex < 0 || newIndex < 0) return;
+    const reordered = arrayMove(nodes, oldIndex, newIndex).map((n) => n.id);
+    void onReorderNodes(reordered);
+  };
+
+  const commitRename = async (node: ProxyNode) => {
+    const next = renameDraft.trim();
+    setRenamingId(null);
+    if (next && next !== node.name) {
+      await onRenameNode(node.id, next);
+    }
+  };
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragEnd={handleDragEnd}
+    >
+      <SortableContext
+        items={nodes.map((n) => n.id)}
+        strategy={verticalListSortingStrategy}
+      >
+        <div className="space-y-1.5">
+          {nodes.map((node) => (
+            <SortableNodeRow
+              key={node.id}
+              node={node}
+              canReorder={canReorder}
+              isSelected={selectedIds.has(node.id)}
+              latency={latencies[node.id]}
+              isRenaming={renamingId === node.id}
+              renameDraft={renameDraft}
+              onChangeRenameDraft={setRenameDraft}
+              onStartRename={() => {
+                setRenamingId(node.id);
+                setRenameDraft(node.name);
+              }}
+              onCommitRename={() => void commitRename(node)}
+              onCancelRename={() => setRenamingId(null)}
+              onToggleSelect={(shift) => onToggleSelect(node.id, shift)}
+              onTestNode={(mode) => void onTestNodes([node], mode)}
+              onCopyIp={onCopyIp}
+              onConvertToIp={() => void onConvertToIp([node.id])}
+              onRestoreDomain={() => void onRestoreDomain([node.id])}
+              onBindRelay={() => onBindRelay(node)}
+              onInspectEdit={() => onEditNode(node)}
+              onCopyUri={() => void onCopyUri(node)}
+              onDelete={() => void onDeleteNode(node.id)}
+            />
+          ))}
+        </div>
+      </SortableContext>
+    </DndContext>
+  );
+};

@@ -1,34 +1,6 @@
 export type NodeSource = 'SUBSCRIPTION' | 'CUSTOM';
 
-export type AppModule = 'profiles' | 'nodes' | 'groups' | 'rules' | 'export' | 'sync';
-
-export interface ProfileMeta {
-  id: string;
-  name: string;
-  subscriptionUrl: string;
-  alias: string;
-  createdAt: number;
-  updatedAt: number;
-  nodeCount: number;
-  groupCount: number;
-  ruleCount: number;
-  relayBoundCount: number;
-  subscriptionCount: number;
-  isComposed: boolean;
-  baseProfileName: string;
-  subscriptionUserinfo: string;
-}
-
-export interface NodeSubscription {
-  id: string;
-  name: string;
-  url: string;
-  namePrefix: string;
-  autoAddToGroups: string[];
-  lastUpdatedAt: number;
-  nodeCount: number;
-  userinfo: string;
-}
+export type AppModule = 'outputs' | 'nodes' | 'templates' | 'rules' | 'sync';
 
 export interface ProxyNode {
   id: string;
@@ -43,20 +15,19 @@ export interface ProxyNode {
   originProfileId?: string | null;
   originProfileName?: string | null;
   originalDomain?: string | null;
+  tags: string[];
   rawYaml: string;
 }
 
-export interface GlobalPoolNode {
-  key: string;
-  node: ProxyNode;
-  originProfileId: string;
-  originProfileName: string;
-}
-
-export interface DonorSelectionInput {
-  donorProfileId: string;
-  selectedGroupNames: string[];
-  selectedRuleIds: string[];
+export interface ExternalSubscription {
+  id: string;
+  name: string;
+  url: string;
+  namePrefix: string;
+  tag: string;
+  lastUpdatedAt: number;
+  nodeCount: number;
+  userinfo: string;
 }
 
 export interface ProxyGroupEntry {
@@ -68,6 +39,10 @@ export interface ProxyGroupEntry {
   interval?: number | null;
   rawYaml: string;
   enabled: boolean;
+  includeAllNodes: boolean;
+  filterRegex: string;
+  excludeRegex: string;
+  dialerProxyGroup?: string | null;
 }
 
 export interface RuleEntry {
@@ -79,28 +54,52 @@ export interface RuleEntry {
   enabled: boolean;
 }
 
-export interface SplitProfile {
-  meta: ProfileMeta;
+export interface ConfigTemplate {
+  id: string;
+  name: string;
   baseConfigYaml: string;
-  proxies: ProxyNode[];
   proxyGroups: ProxyGroupEntry[];
   rules: RuleEntry[];
   ruleProvidersYaml: string;
-  nodeSubscriptions: NodeSubscription[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type NodeSelectionMode = 'all' | 'tags' | 'manual';
+
+export type GroupOrchestrationMode = 'auto' | 'board';
+
+export interface OutputSubscription {
+  id: string;
+  name: string;
+  alias: string;
+  templateId: string;
+  nodeSelectionMode: NodeSelectionMode;
+  selectedTags: string[];
+  selectedNodeIds: string[];
+  groupMode: GroupOrchestrationMode;
+  customGroups: ProxyGroupEntry[];
+  overrideBaseYaml: string;
+  extraRules: RuleEntry[];
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface DesktopSettings {
   subPort: number;
   subRunning: boolean;
   activeProfileId: string;
+  activeOutputId: string;
 }
 
-export interface PoolSnapshot {
-  profiles: ProfileMeta[];
-  allProfiles: SplitProfile[];
-  globalNodePool: GlobalPoolNode[];
-  activeProfile: SplitProfile | null;
+export interface WorkspaceSnapshot {
+  nodes: ProxyNode[];
+  externalSubscriptions: ExternalSubscription[];
+  templates: ConfigTemplate[];
+  outputs: OutputSubscription[];
+  activeOutputId: string;
   compiledYaml: string;
+  compiledNodeCounts: Record<string, number>;
   settings: DesktopSettings;
   subServerRunning: boolean;
   subPort: number;
@@ -180,6 +179,21 @@ export function isIpLiteral(host: string): boolean {
   return clean.includes(':');
 }
 
+export function formatHostPort(server: string, port: number): string {
+  const clean = server.trim();
+  if (clean.includes(':') && !clean.startsWith('[')) {
+    return `[${clean}]:${port}`;
+  }
+  return `${clean}:${port}`;
+}
+
+export function shortId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID().replace(/-/g, '').slice(0, 8);
+  }
+  return Math.random().toString(36).slice(2, 10);
+}
+
 export interface SubscriptionUserinfo {
   text: string;
   expired: boolean;
@@ -255,122 +269,6 @@ export function formatSubscriptionUserinfo(
   return { text: parts.join(' · '), expired };
 }
 
-export interface ProfilesTabProps {
-  snapshot: PoolSnapshot;
-  poolLatencies: Record<string, LatencyState>;
-  onSelectProfile: (profileId: string) => Promise<boolean>;
-  onCreateBlankProfile: (name: string, withStarter: boolean) => Promise<boolean>;
-  onImportYaml: (name: string, rawYaml: string) => Promise<boolean>;
-  onImportUrl: (url: string, name?: string) => Promise<boolean>;
-  onImportDemo: () => Promise<boolean>;
-  onRenameProfile: (profileId: string, newName: string) => Promise<boolean>;
-  onDeleteProfile: (profileId: string) => Promise<boolean>;
-  onRefreshSubscription: (profileId: string) => Promise<boolean>;
-  onSyncFromPool: (profileId: string) => Promise<boolean>;
-  onComposeProfile: (params: {
-    name: string;
-    baseProfileId: string;
-    includeBaseGroups: boolean;
-    includeBaseRules: boolean;
-    donors: DonorSelectionInput[];
-    selectedPoolKeys: string[];
-    autoPopulateGroups: string[];
-  }) => Promise<boolean>;
-  onSaveProfile: (profile: SplitProfile, desc?: string) => Promise<boolean>;
-  onNotify: (msg: string, isError?: boolean) => void;
-}
-
-export interface NodesTabProps {
-  snapshot: PoolSnapshot;
-  latencies: Record<string, LatencyState>;
-  testingLatency: boolean;
-  latencyProgress: SpeedtestProgressSummary | null;
-  poolLatencies: Record<string, LatencyState>;
-  testingPool: boolean;
-  poolProgress: SpeedtestProgressSummary | null;
-  speedtestMode: SpeedtestMode;
-  speedtestSettings: SpeedtestSettings;
-  onChangeSpeedtestMode: (mode: SpeedtestMode) => void;
-  onChangeSpeedtestSettings: (patch: Partial<SpeedtestSettings>) => void;
-  onCancelSpeedtest: () => Promise<void>;
-  onSaveProfile: (profile: SplitProfile, desc?: string) => Promise<boolean>;
-  onSaveProfileWithUndo: (
-    prevProfile: SplitProfile,
-    nextProfile: SplitProfile,
-    undoMsg: string,
-  ) => Promise<boolean>;
-  onCreateBlankProfile: (name?: string, withStarter?: boolean) => Promise<boolean>;
-  onTestNodes: (nodes: ProxyNode[], modeOverride?: SpeedtestMode) => Promise<void>;
-  onTestPoolNodes: (entries: GlobalPoolNode[], modeOverride?: SpeedtestMode) => Promise<void>;
-  onResolveDomain: (domain: string) => Promise<string[]>;
-  onConvertDomainToIp: (nodeIds: string[], chosenIp?: string) => Promise<boolean>;
-  onRestoreDomain: (nodeIds: string[]) => Promise<boolean>;
-  onTransferNodes: (
-    nodeIds: string[],
-    targetProfileId: string,
-    moveNodes: boolean,
-    targetGroups: string[],
-  ) => Promise<boolean>;
-  onAddFromPool: (
-    poolKeys: string[],
-    targetProfileId: string,
-    targetGroups: string[],
-  ) => Promise<boolean>;
-  onParseRawYaml: (rawYaml: string) => Promise<ProxyNode[]>;
-  onPatchNodeRawYaml: (
-    node: ProxyNode,
-    name: string,
-    server: string,
-    port: number,
-    udp: boolean,
-    dialerProxy?: string | null,
-  ) => Promise<ProxyNode>;
-  onExportUris: (nodes: ProxyNode[]) => Promise<string[]>;
-  onUpsertSub: (sub: NodeSubscription, fetchNow?: boolean) => Promise<boolean>;
-  onRefreshSub: (subId: string) => Promise<boolean>;
-  onRefreshAllSubs: () => Promise<boolean>;
-  onDeleteSub: (subId: string, removeNodes: boolean) => Promise<boolean>;
-  onNotify: (msg: string, isError?: boolean) => void;
-}
-
-export interface GroupsTabProps {
-  snapshot: PoolSnapshot;
-  onSaveProfile: (profile: SplitProfile, desc?: string) => Promise<boolean>;
-  onSaveProfileWithUndo?: (
-    prevProfile: SplitProfile,
-    nextProfile: SplitProfile,
-    undoMsg: string,
-  ) => Promise<boolean>;
-  onCreateBlankProfile: (name?: string, withStarter?: boolean) => Promise<boolean>;
-  onMixinGroups: (
-    donorProfileId: string,
-    groupNames: string[],
-    populateNodes: boolean,
-  ) => Promise<boolean>;
-  onNotify: (msg: string, isError?: boolean) => void;
-}
-
-export interface RulesTabProps {
-  snapshot: PoolSnapshot;
-  onSaveProfile: (profile: SplitProfile, desc?: string) => Promise<boolean>;
-  onSaveProfileWithUndo: (
-    prevProfile: SplitProfile,
-    nextProfile: SplitProfile,
-    undoMsg: string,
-  ) => Promise<boolean>;
-  onCreateBlankProfile: (name?: string, withStarter?: boolean) => Promise<boolean>;
-  onMixinRules: (donorProfileId: string, ruleIds: string[]) => Promise<boolean>;
-  onNotify: (msg: string, isError?: boolean) => void;
-}
-
-export interface ExportTabProps {
-  snapshot: PoolSnapshot;
-  onToggleSubServer: (running: boolean, port?: number) => Promise<number | null>;
-  onOpenClashImport: (subUrl: string) => Promise<void>;
-  onCreateBlankProfile: (name: string, withStarter: boolean) => Promise<boolean>;
-  onNotify: (msg: string, isError?: boolean) => void;
-}
-
 export interface SyncRelayStatus {
   mode: 'default' | 'custom' | string;
   hasCustom: boolean;
@@ -408,6 +306,10 @@ export interface SyncInboxItem {
   profileCount: number;
   profileNames: string[];
   exportedAt: string;
+  bundleSchemaVersion?: number;
+  nodeCount?: number;
+  templateCount?: number;
+  outputCount?: number;
 }
 
 export interface SyncReceivePreview {
@@ -417,6 +319,10 @@ export interface SyncReceivePreview {
   exportedAt: string;
   profileCount: number;
   profileNames: string[];
+  bundleSchemaVersion?: number;
+  nodeCount?: number;
+  templateCount?: number;
+  outputCount?: number;
 }
 
 export interface SyncFlowSession {
@@ -472,15 +378,21 @@ export interface SyncImportSummary {
   profilesAdded: number;
   profilesUpdated: number;
   totalProfiles: number;
+  nodesAdded?: number;
+  nodesUpdated?: number;
+  templatesAdded?: number;
+  templatesUpdated?: number;
+  outputsAdded?: number;
+  outputsUpdated?: number;
 }
 
 export interface SyncApplyResponse {
   summary: SyncImportSummary;
-  snapshot: PoolSnapshot;
+  snapshot: WorkspaceSnapshot;
 }
 
 export interface SyncTabProps {
-  snapshot: PoolSnapshot;
-  onSnapshotUpdated: (next: PoolSnapshot) => void;
+  snapshot: WorkspaceSnapshot;
+  onSnapshotUpdated: (next: WorkspaceSnapshot) => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }

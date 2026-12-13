@@ -34,6 +34,7 @@ import (
 const (
 	syncAppID      = "com.yellowdking.configbox"
 	syncSchema     = "configbox.sync.v1"
+	syncSchemaV2   = "configbox.sync.v2"
 	syncRoleBundle = "configbox_bundle"
 	syncBlobName   = "configbox_bundle.json.gz"
 	syncBlobMIME   = "application/gzip"
@@ -447,33 +448,45 @@ type SyncOverviewDTO struct {
 }
 
 type SyncInboxItemDTO struct {
-	ItemID         string   `json:"itemId"`
-	MsgID          string   `json:"msgId"`
-	SenderDeviceID string   `json:"senderDeviceId"`
-	SenderLabel    string   `json:"senderLabel"`
-	SenderPlatform string   `json:"senderPlatform"`
-	CreatedAt      int64    `json:"createdAt"`
-	ExpiresAt      int64    `json:"expiresAt"`
-	TotalBytes     int64    `json:"totalBytes"`
-	ProfileCount   int      `json:"profileCount"`
-	ProfileNames   []string `json:"profileNames"`
-	ExportedAt     string   `json:"exportedAt"`
+	ItemID              string   `json:"itemId"`
+	MsgID               string   `json:"msgId"`
+	SenderDeviceID      string   `json:"senderDeviceId"`
+	SenderLabel         string   `json:"senderLabel"`
+	SenderPlatform      string   `json:"senderPlatform"`
+	CreatedAt           int64    `json:"createdAt"`
+	ExpiresAt           int64    `json:"expiresAt"`
+	TotalBytes          int64    `json:"totalBytes"`
+	ProfileCount        int      `json:"profileCount"`
+	ProfileNames        []string `json:"profileNames"`
+	ExportedAt          string   `json:"exportedAt"`
+	BundleSchemaVersion int      `json:"bundleSchemaVersion,omitempty"`
+	NodeCount           int      `json:"nodeCount,omitempty"`
+	TemplateCount       int      `json:"templateCount,omitempty"`
+	OutputCount         int      `json:"outputCount,omitempty"`
 }
 
 type SyncBundleSummary struct {
-	ProfileCount int      `json:"profileCount"`
-	ProfileNames []string `json:"profileNames"`
-	ExportedAt   string   `json:"exportedAt,omitempty"`
-	SourceDevice string   `json:"sourceDevice,omitempty"`
+	ProfileCount        int      `json:"profileCount"`
+	ProfileNames        []string `json:"profileNames"`
+	ExportedAt          string   `json:"exportedAt,omitempty"`
+	SourceDevice        string   `json:"sourceDevice,omitempty"`
+	BundleSchemaVersion int      `json:"bundleSchemaVersion,omitempty"`
+	NodeCount           int      `json:"nodeCount,omitempty"`
+	TemplateCount       int      `json:"templateCount,omitempty"`
+	OutputCount         int      `json:"outputCount,omitempty"`
 }
 
 type SyncReceivePreviewDTO struct {
-	PreviewID      string   `json:"previewId"`
-	SourceDevice   string   `json:"sourceDevice"`
-	SourcePlatform string   `json:"sourcePlatform"`
-	ExportedAt     string   `json:"exportedAt"`
-	ProfileCount   int      `json:"profileCount"`
-	ProfileNames   []string `json:"profileNames"`
+	PreviewID           string   `json:"previewId"`
+	SourceDevice        string   `json:"sourceDevice"`
+	SourcePlatform      string   `json:"sourcePlatform"`
+	ExportedAt          string   `json:"exportedAt"`
+	ProfileCount        int      `json:"profileCount"`
+	ProfileNames        []string `json:"profileNames"`
+	BundleSchemaVersion int      `json:"bundleSchemaVersion,omitempty"`
+	NodeCount           int      `json:"nodeCount,omitempty"`
+	TemplateCount       int      `json:"templateCount,omitempty"`
+	OutputCount         int      `json:"outputCount,omitempty"`
 }
 
 type SyncFlowSessionDTO struct {
@@ -587,13 +600,24 @@ func buildConfigBoxParcel(bundleJSON string, summary SyncBundleSummary, localLab
 	if dev == "" {
 		dev = defaultSyncDeviceLabel()
 	}
+	schemaVer := 1
+	schemaStr := syncSchema
+	if summary.BundleSchemaVersion >= 2 {
+		schemaVer = 2
+		schemaStr = syncSchemaV2
+	}
 	inline := map[string]any{
-		"bundleSchemaVersion": 1,
+		"bundleSchemaVersion": schemaVer,
 		"exportedAt":          exportedAt,
 		"sourcePlatform":      syncPlatformName(),
 		"sourceDevice":        dev,
 		"profileCount":        summary.ProfileCount,
 		"profileNames":        names,
+	}
+	if schemaVer >= 2 {
+		inline["nodeCount"] = summary.NodeCount
+		inline["templateCount"] = summary.TemplateCount
+		inline["outputCount"] = summary.OutputCount
 	}
 	inlineRaw, err := json.Marshal(inline)
 	if err != nil {
@@ -632,26 +656,38 @@ func buildConfigBoxParcel(bundleJSON string, summary SyncBundleSummary, localLab
 	cleanup := func() {
 		clear(gzBytes)
 	}
-	return envelope.ParcelJSON(syncAppID, syncSchema, inline, blob), cleanup, nil
+	return envelope.ParcelJSON(syncAppID, schemaStr, inline, blob), cleanup, nil
 }
 
-func extractManifestProfileSummary(m envelope.Manifest) (count int, names []string, exportedAt, sourcePlatform, sourceDevice string) {
+func extractManifestInt(in map[string]any, key string) int {
+	if in == nil {
+		return 0
+	}
+	switch v := in[key].(type) {
+	case float64:
+		if v > 0 {
+			return int(v)
+		}
+	case int:
+		if v > 0 {
+			return v
+		}
+	case json.Number:
+		if n, err := v.Int64(); err == nil && n > 0 {
+			return int(n)
+		}
+	}
+	return 0
+}
+
+func extractManifestProfileSummary(m envelope.Manifest) (count int, names []string, exportedAt, sourcePlatform, sourceDevice string, schemaVer, nodeCnt, tplCnt, outCnt int) {
 	in := m.InlinePayload
 	if in != nil {
-		switch v := in["profileCount"].(type) {
-		case float64:
-			if v > 0 {
-				count = int(v)
-			}
-		case int:
-			if v > 0 {
-				count = v
-			}
-		case json.Number:
-			if n, err := v.Int64(); err == nil && n > 0 {
-				count = int(n)
-			}
-		}
+		count = extractManifestInt(in, "profileCount")
+		schemaVer = extractManifestInt(in, "bundleSchemaVersion")
+		nodeCnt = extractManifestInt(in, "nodeCount")
+		tplCnt = extractManifestInt(in, "templateCount")
+		outCnt = extractManifestInt(in, "outputCount")
 		if rawNames, ok := in["profileNames"].([]any); ok {
 			for _, item := range rawNames {
 				if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
@@ -700,7 +736,7 @@ func decodeReceivedConfigBoxParcel(p envelope.ReceivedParcel) (string, SyncRecei
 	if p.Manifest.AppID != syncAppID {
 		return "", SyncReceivePreviewDTO{}, envelope.NewError(envelope.ErrCodeManifestInvalid, false, 0, "应用标识不匹配", nil)
 	}
-	if p.Manifest.Schema != syncSchema {
+	if p.Manifest.Schema != syncSchema && p.Manifest.Schema != syncSchemaV2 {
 		return "", SyncReceivePreviewDTO{}, envelope.NewError(envelope.ErrCodeManifestInvalid, false, 0, "数据版本不兼容", nil)
 	}
 	if len(p.Blobs) == 0 {
@@ -746,6 +782,13 @@ func decodeReceivedConfigBoxParcel(p envelope.ReceivedParcel) (string, SyncRecei
 				Name string `json:"name"`
 			} `json:"meta"`
 		} `json:"profiles"`
+		Workspace *struct {
+			Nodes     []json.RawMessage `json:"nodes"`
+			Templates []json.RawMessage `json:"templates"`
+			Outputs   []struct {
+				Name string `json:"name"`
+			} `json:"outputs"`
+		} `json:"workspace"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return "", SyncReceivePreviewDTO{}, envelope.WrapError(envelope.ErrCodeManifestInvalid, false, 0, "解析同步配置失败", err)
@@ -754,11 +797,28 @@ func decodeReceivedConfigBoxParcel(p envelope.ReceivedParcel) (string, SyncRecei
 		return "", SyncReceivePreviewDTO{}, envelope.NewError(envelope.ErrCodeUnsupportedVersion, false, 0, "同步数据版本不兼容", nil)
 	}
 
-	_, mNames, mExp, mPlat, mDev := extractManifestProfileSummary(p.Manifest)
+	_, mNames, mExp, mPlat, mDev, _, mNodes, mTpls, mOuts := extractManifestProfileSummary(p.Manifest)
 	names := make([]string, 0, len(parsed.Profiles))
-	for _, pr := range parsed.Profiles {
-		if n := strings.TrimSpace(pr.Meta.Name); n != "" {
-			names = append(names, n)
+	profileCount := len(parsed.Profiles)
+	nodeCount := mNodes
+	templateCount := mTpls
+	outputCount := mOuts
+
+	if parsed.Workspace != nil {
+		nodeCount = len(parsed.Workspace.Nodes)
+		templateCount = len(parsed.Workspace.Templates)
+		outputCount = len(parsed.Workspace.Outputs)
+		profileCount = outputCount
+		for _, out := range parsed.Workspace.Outputs {
+			if n := strings.TrimSpace(out.Name); n != "" {
+				names = append(names, n)
+			}
+		}
+	} else {
+		for _, pr := range parsed.Profiles {
+			if n := strings.TrimSpace(pr.Meta.Name); n != "" {
+				names = append(names, n)
+			}
 		}
 	}
 	if len(names) == 0 {
@@ -778,11 +838,15 @@ func decodeReceivedConfigBoxParcel(p envelope.ReceivedParcel) (string, SyncRecei
 	}
 
 	pv := SyncReceivePreviewDTO{
-		SourceDevice:   srcDev,
-		SourcePlatform: srcPlat,
-		ExportedAt:     expAt,
-		ProfileCount:   len(parsed.Profiles),
-		ProfileNames:   names,
+		SourceDevice:        srcDev,
+		SourcePlatform:      srcPlat,
+		ExportedAt:          expAt,
+		ProfileCount:        profileCount,
+		ProfileNames:        names,
+		BundleSchemaVersion: parsed.SchemaVersion,
+		NodeCount:           nodeCount,
+		TemplateCount:       templateCount,
+		OutputCount:         outputCount,
 	}
 	return string(raw), pv, nil
 }
@@ -1528,7 +1592,7 @@ func (s *syncDaemonServer) handleRPC(method string, params json.RawMessage) (any
 		}
 		out := make([]SyncInboxItemDTO, 0, len(previews))
 		for _, pv := range previews {
-			cnt, names, expAt, plat, dev := extractManifestProfileSummary(pv.Manifest)
+			cnt, names, expAt, plat, dev, schemaVer, nodeCnt, tplCnt, outCnt := extractManifestProfileSummary(pv.Manifest)
 			senderLbl := strings.TrimSpace(pv.Manifest.Sender.Label)
 			senderPlat := strings.TrimSpace(pv.Manifest.Sender.Platform)
 			if card, _ := s.keyStore.GetDevice(pv.Manifest.Sender.DeviceID); card != nil && !card.Revoked {
@@ -1546,17 +1610,21 @@ func (s *syncDaemonServer) handleRPC(method string, params json.RawMessage) (any
 				senderPlat = plat
 			}
 			out = append(out, SyncInboxItemDTO{
-				ItemID:         pv.ItemID,
-				MsgID:          pv.Manifest.MsgID,
-				SenderDeviceID: pv.Manifest.Sender.DeviceID,
-				SenderLabel:    senderLbl,
-				SenderPlatform: senderPlat,
-				CreatedAt:      pv.CreatedAt,
-				ExpiresAt:      pv.ExpiresAt,
-				TotalBytes:     pv.TotalBytes,
-				ProfileCount:   cnt,
-				ProfileNames:   names,
-				ExportedAt:     expAt,
+				ItemID:              pv.ItemID,
+				MsgID:               pv.Manifest.MsgID,
+				SenderDeviceID:      pv.Manifest.Sender.DeviceID,
+				SenderLabel:         senderLbl,
+				SenderPlatform:      senderPlat,
+				CreatedAt:           pv.CreatedAt,
+				ExpiresAt:           pv.ExpiresAt,
+				TotalBytes:          pv.TotalBytes,
+				ProfileCount:        cnt,
+				ProfileNames:        names,
+				ExportedAt:          expAt,
+				BundleSchemaVersion: schemaVer,
+				NodeCount:           nodeCnt,
+				TemplateCount:       tplCnt,
+				OutputCount:         outCnt,
 			})
 		}
 		return out, nil

@@ -1,4 +1,4 @@
-use crate::models::{new_short_id, PoolSnapshot, SplitProfile};
+use crate::models::{new_short_id, SplitProfile, WorkspaceData, WorkspaceSnapshot};
 use crate::speedtest;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -72,17 +72,21 @@ pub struct ConfigBoxSyncBundle {
     pub source_device: String,
     pub active_profile_id: String,
     pub profiles: Vec<SplitProfile>,
+    pub active_output_id: String,
+    pub workspace: Option<WorkspaceData>,
 }
 
 impl Default for ConfigBoxSyncBundle {
     fn default() -> Self {
         Self {
-            schema_version: 1,
+            schema_version: 2,
             exported_at: now_rfc3339_utc(),
             source_platform: current_sync_platform().to_string(),
             source_device: String::new(),
             active_profile_id: String::new(),
             profiles: Vec::new(),
+            active_output_id: String::new(),
+            workspace: None,
         }
     }
 }
@@ -94,6 +98,10 @@ pub struct SyncBundleSummary {
     pub profile_names: Vec<String>,
     pub exported_at: String,
     pub source_device: String,
+    pub bundle_schema_version: u32,
+    pub node_count: usize,
+    pub template_count: usize,
+    pub output_count: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -143,6 +151,10 @@ pub struct SyncInboxItem {
     pub profile_count: usize,
     pub profile_names: Vec<String>,
     pub exported_at: String,
+    pub bundle_schema_version: u32,
+    pub node_count: usize,
+    pub template_count: usize,
+    pub output_count: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -154,6 +166,10 @@ pub struct SyncReceivePreview {
     pub exported_at: String,
     pub profile_count: usize,
     pub profile_names: Vec<String>,
+    pub bundle_schema_version: u32,
+    pub node_count: usize,
+    pub template_count: usize,
+    pub output_count: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -208,13 +224,19 @@ pub struct SyncImportSummary {
     pub profiles_added: usize,
     pub profiles_updated: usize,
     pub total_profiles: usize,
+    pub nodes_added: usize,
+    pub nodes_updated: usize,
+    pub templates_added: usize,
+    pub templates_updated: usize,
+    pub outputs_added: usize,
+    pub outputs_updated: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncApplyResponse {
     pub summary: SyncImportSummary,
-    pub snapshot: PoolSnapshot,
+    pub snapshot: WorkspaceSnapshot,
 }
 
 pub fn sanitize_incoming_profiles(profiles: Vec<SplitProfile>) -> Vec<SplitProfile> {
@@ -240,13 +262,79 @@ pub fn sanitize_incoming_profiles(profiles: Vec<SplitProfile>) -> Vec<SplitProfi
     out
 }
 
+pub fn sanitize_incoming_workspace(mut ws: WorkspaceData) -> WorkspaceData {
+    ws.schema_version = 2;
+    let mut seen_tpl_ids = HashSet::new();
+    for tpl in &mut ws.templates {
+        let candidate = tpl.id.trim().to_string();
+        if !is_safe_profile_id(&candidate) || !seen_tpl_ids.insert(candidate.clone()) {
+            let mut next = new_short_id();
+            while !seen_tpl_ids.insert(next.clone()) {
+                next = new_short_id();
+            }
+            tpl.id = next;
+        } else {
+            tpl.id = candidate;
+        }
+        if tpl.name.trim().is_empty() {
+            tpl.name = "同步模板".to_string();
+        }
+    }
+
+    let mut seen_out_ids = HashSet::new();
+    for out in &mut ws.outputs {
+        let candidate = out.id.trim().to_string();
+        if !is_safe_profile_id(&candidate) || !seen_out_ids.insert(candidate.clone()) {
+            let mut next = new_short_id();
+            while !seen_out_ids.insert(next.clone()) {
+                next = new_short_id();
+            }
+            out.id = next;
+        } else {
+            out.id = candidate;
+        }
+        if out.name.trim().is_empty() {
+            out.name = "同步订阅".to_string();
+        }
+    }
+
+    let mut seen_sub_ids = HashSet::new();
+    for sub in &mut ws.external_subscriptions {
+        let candidate = sub.id.trim().to_string();
+        if !is_safe_profile_id(&candidate) || !seen_sub_ids.insert(candidate.clone()) {
+            let mut next = new_short_id();
+            while !seen_sub_ids.insert(next.clone()) {
+                next = new_short_id();
+            }
+            sub.id = next;
+        } else {
+            sub.id = candidate;
+        }
+    }
+
+    ws.nodes = crate::engine::deduplicate_nodes(&ws.nodes);
+    ws
+}
+
 pub fn decode_sync_bundle(bundle_json: &str) -> Result<ConfigBoxSyncBundle, String> {
     let bundle: ConfigBoxSyncBundle = serde_json::from_str(bundle_json)
         .map_err(|e| format!("解析同步数据失败: {e}"))?;
     if bundle.schema_version < 1 || bundle.schema_version > 2 {
         return Err("同步数据版本不兼容，请升级双端".to_string());
     }
-    if bundle.profiles.is_empty() {
+    if bundle.schema_version == 2 {
+        if let Some(ref ws) = bundle.workspace {
+            if ws.nodes.is_empty()
+                && ws.templates.is_empty()
+                && ws.outputs.is_empty()
+                && bundle.profiles.is_empty()
+            {
+                return Err("同步配置内容为空".to_string());
+            }
+        } else if bundle.profiles.is_empty() {
+            return Err("同步配置内容为空".to_string());
+        }
+    } else if bundle.profiles.is_empty() {
         return Err("同步配置内容为空".to_string());
     }
     Ok(bundle)
@@ -474,12 +562,30 @@ mod tests {
             source_device: "Pixel 9".to_string(),
             active_profile_id: p.meta.id.clone(),
             profiles: vec![p.clone()],
+            active_output_id: String::new(),
+            workspace: None,
         };
         let raw = serde_json::to_string(&bundle).unwrap();
         let decoded = decode_sync_bundle(&raw).unwrap();
         assert_eq!(decoded.profiles.len(), 1);
         assert_eq!(decoded.profiles[0].meta.name, "测试同步配置");
         assert_eq!(decoded.source_platform, "android");
+
+        let ws = engine::default_workspace_data();
+        let v2_bundle = ConfigBoxSyncBundle {
+            schema_version: 2,
+            exported_at: "2026-12-13T05:00:00Z".to_string(),
+            source_platform: "windows".to_string(),
+            source_device: "Desktop".to_string(),
+            active_profile_id: String::new(),
+            profiles: Vec::new(),
+            active_output_id: ws.outputs[0].id.clone(),
+            workspace: Some(ws),
+        };
+        let raw_v2 = serde_json::to_string(&v2_bundle).unwrap();
+        let decoded_v2 = decode_sync_bundle(&raw_v2).unwrap();
+        assert_eq!(decoded_v2.schema_version, 2);
+        assert!(decoded_v2.workspace.is_some());
     }
 
     #[test]

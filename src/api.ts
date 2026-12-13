@@ -1,12 +1,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
-  DonorSelectionInput,
+  ConfigTemplate,
+  ExternalSubscription,
   LatencyState,
-  NodeSubscription,
-  PoolSnapshot,
+  OutputSubscription,
   ProxyNode,
   SpeedtestRequest,
-  SplitProfile,
   SyncApplyResponse,
   SyncDirectSendResult,
   SyncFlowSession,
@@ -15,6 +14,7 @@ import type {
   SyncOverview,
   SyncPingInfo,
   SyncRelayStatus,
+  WorkspaceSnapshot,
 } from './types';
 
 function normalizeSpeedtestItem(val: unknown): LatencyState {
@@ -66,131 +66,219 @@ function normalizeSpeedtestItem(val: unknown): LatencyState {
 }
 
 export const api = {
-  getSnapshot(): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('get_snapshot');
+  getSnapshot(): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('get_snapshot');
   },
 
-  selectProfile(profileId: string): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('select_profile', { profileId });
+  selectOutput(outputId: string): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('select_output', { outputId });
   },
 
-  createBlankProfile(name: string, withStarter = true): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('create_blank_profile', { name, withStarter });
+  // Global Node Library
+  importNodesRaw(rawText: string, tags: string[]): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('import_nodes_raw', { rawText, tags });
   },
 
-  importYaml(name: string, rawYaml: string): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('import_yaml', { name, rawYaml });
+  updateGlobalNode(node: ProxyNode): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('update_global_node', { node });
   },
 
-  importUrl(url: string, name?: string): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('import_url', { url, name: name ?? null });
+  renameGlobalNode(nodeId: string, newName: string): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('rename_global_node', { nodeId, newName });
   },
 
-  renameProfile(profileId: string, newName: string, alias?: string): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('rename_profile', {
-      profileId,
-      newName,
-      alias: alias ?? null,
-    });
+  deleteGlobalNodes(nodeIds: string[]): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('delete_global_nodes', { nodeIds });
   },
 
-  deleteProfile(profileId: string): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('delete_profile', { profileId });
+  reorderGlobalNodes(orderedIds: string[]): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('reorder_global_nodes', { orderedIds });
   },
 
-  refreshProfileSubscription(profileId: string): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('refresh_profile_subscription', { profileId });
+  reorderNodesByTags(tagOrder: string[]): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('reorder_nodes_by_tags', { tagOrder });
   },
 
-  composeProfile(params: {
-    name: string;
-    baseProfileId: string;
-    includeBaseGroups: boolean;
-    includeBaseRules: boolean;
-    donors: DonorSelectionInput[];
-    selectedPoolKeys: string[];
-    autoPopulateGroups: string[];
-  }): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('compose_profile', {
-      name: params.name,
-      baseProfileId: params.baseProfileId,
-      includeBaseGroups: params.includeBaseGroups,
-      includeBaseRules: params.includeBaseRules,
-      donors: params.donors,
-      selectedPoolKeys: params.selectedPoolKeys,
-      autoPopulateGroups: params.autoPopulateGroups,
-    });
-  },
-
-  mixinFromDonor(params: {
-    donorProfileId: string;
-    groupNames: string[];
-    ruleIds: string[];
-    populateNodes: boolean;
-  }): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('mixin_from_donor', {
-      donorProfileId: params.donorProfileId,
-      groupNames: params.groupNames,
-      ruleIds: params.ruleIds,
-      populateNodes: params.populateNodes,
-    });
-  },
-
-  syncProfileFromPool(profileId?: string): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('sync_profile_from_pool', {
-      profileId: profileId ?? null,
-    });
-  },
-
-  saveActiveProfile(profile: SplitProfile, description?: string): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('save_active_profile', {
-      profile,
-      description: description ?? null,
-    });
-  },
-
-  addNodesFromPool(
-    poolKeys: string[],
-    targetProfileId: string,
-    targetGroups: string[],
-  ): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('add_nodes_from_pool', {
-      poolKeys,
-      targetProfileId,
-      targetGroups,
-    });
-  },
-
-  transferNodes(
+  batchTagNodes(
     nodeIds: string[],
-    targetProfileId: string,
-    moveNodes: boolean,
-    targetGroups: string[],
-  ): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('transfer_nodes', {
+    tags: string[],
+    mode: 'add' | 'replace' | 'remove',
+  ): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('batch_tag_nodes', { nodeIds, tags, mode });
+  },
+
+  batchRenameNodes(
+    nodeIds: string[],
+    prefix: string,
+    findText: string,
+    replaceText: string,
+  ): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('batch_rename_nodes', {
       nodeIds,
-      targetProfileId,
-      moveNodes,
-      targetGroups,
+      prefix,
+      findText,
+      replaceText,
     });
   },
 
-  upsertNodeSubscription(sub: NodeSubscription, fetchNow = true): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('upsert_node_subscription', { sub, fetchNow });
+  batchBindRelay(nodeIds: string[], entryProxy?: string | null): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('batch_bind_relay', {
+      nodeIds,
+      entryProxy: entryProxy ?? null,
+    });
   },
 
-  refreshNodeSubscription(subId: string): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('refresh_node_subscription', { subId });
+  resolveDomainIps(domain: string): Promise<string[]> {
+    return invoke<string[]>('resolve_domain_ips', { domain });
   },
 
-  refreshAllNodeSubscriptions(): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('refresh_all_node_subscriptions');
+  convertNodesDomainToIp(nodeIds: string[], chosenIp?: string): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('convert_nodes_domain_to_ip', {
+      nodeIds,
+      chosenIp: chosenIp ?? null,
+    });
   },
 
-  deleteNodeSubscription(subId: string, removeNodes: boolean): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('delete_node_subscription', { subId, removeNodes });
+  restoreNodesDomain(nodeIds: string[]): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('restore_nodes_domain', { nodeIds });
   },
 
+  parseRawNodeYaml(rawYaml: string): Promise<ProxyNode[]> {
+    return invoke<ProxyNode[]>('parse_raw_node_yaml', { rawYaml });
+  },
+
+  exportNodesUris(nodes: ProxyNode[]): Promise<string[]> {
+    return invoke<string[]>('export_nodes_uris', { nodes });
+  },
+
+  patchNodeRawYaml(
+    node: ProxyNode,
+    name: string,
+    server: string,
+    port: number,
+    udp: boolean,
+    dialerProxy?: string | null,
+  ): Promise<ProxyNode> {
+    return invoke<ProxyNode>('patch_node_raw_yaml', {
+      node,
+      name,
+      server,
+      port,
+      udp,
+      dialerProxy: dialerProxy ?? null,
+    });
+  },
+
+  // External Subscriptions
+  upsertExternalSubscription(
+    sub: ExternalSubscription,
+    fetchNow = true,
+  ): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('upsert_external_subscription', { sub, fetchNow });
+  },
+
+  refreshExternalSubscription(subId: string): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('refresh_external_subscription', { subId });
+  },
+
+  refreshAllExternalSubscriptions(): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('refresh_all_external_subscriptions');
+  },
+
+  deleteExternalSubscription(
+    subId: string,
+    removeNodes: boolean,
+  ): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('delete_external_subscription', {
+      subId,
+      removeNodes,
+    });
+  },
+
+  // Templates
+  createTemplateFromPreset(
+    presetId: string,
+    name?: string,
+  ): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('create_template_from_preset', {
+      presetId,
+      name: name ?? null,
+    });
+  },
+
+  importTemplateYaml(
+    name: string,
+    rawYaml: string,
+    alsoImportNodes: boolean,
+    nodeTag?: string,
+  ): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('import_template_yaml', {
+      name,
+      rawYaml,
+      alsoImportNodes,
+      nodeTag: nodeTag ?? null,
+    });
+  },
+
+  saveTemplate(template: ConfigTemplate): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('save_template', { template });
+  },
+
+  duplicateTemplate(templateId: string, newName?: string): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('duplicate_template', {
+      templateId,
+      newName: newName ?? null,
+    });
+  },
+
+  deleteTemplate(templateId: string): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('delete_template', { templateId });
+  },
+
+  importFullClashUrl(
+    url: string,
+    name: string | undefined,
+    alsoCreateTemplate: boolean,
+    alsoCreateOutput: boolean,
+  ): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('import_full_clash_url', {
+      url,
+      name: name ?? null,
+      alsoCreateTemplate,
+      alsoCreateOutput,
+    });
+  },
+
+  // Output Subscriptions
+  createOutput(output: OutputSubscription): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('create_output', { output });
+  },
+
+  updateOutput(output: OutputSubscription): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('update_output', { output });
+  },
+
+  deleteOutput(outputId: string): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('delete_output', { outputId });
+  },
+
+  reorderOutputs(orderedIds: string[]): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('reorder_outputs', { orderedIds });
+  },
+
+  compileOutputPreview(outputId: string): Promise<string> {
+    return invoke<string>('compile_output_preview', { outputId });
+  },
+
+  resetOutputBoardFromTemplate(outputId: string): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('reset_output_board_from_template', { outputId });
+  },
+
+  autoGroupOutputByRegion(outputId: string): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('auto_group_output_by_region', { outputId });
+  },
+
+  // Speedtest
   async testNodesLatency(nodes: ProxyNode[]): Promise<Record<string, LatencyState>> {
     const raw = await invoke<unknown>('test_nodes_latency', { nodes });
     const result: Record<string, LatencyState> = {};
@@ -239,49 +327,9 @@ export const api = {
     return invoke<void>('cancel_nodes_speedtest');
   },
 
-  resolveDomainIps(domain: string): Promise<string[]> {
-    return invoke<string[]>('resolve_domain_ips', { domain });
-  },
-
-  convertNodesDomainToIp(nodeIds: string[], chosenIp?: string): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('convert_nodes_domain_to_ip', {
-      nodeIds,
-      chosenIp: chosenIp ?? null,
-    });
-  },
-
-  restoreNodesDomain(nodeIds: string[]): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('restore_nodes_domain', { nodeIds });
-  },
-
-  parseRawNodeYaml(rawYaml: string): Promise<ProxyNode[]> {
-    return invoke<ProxyNode[]>('parse_raw_node_yaml', { rawYaml });
-  },
-
-  exportNodesUris(nodes: ProxyNode[]): Promise<string[]> {
-    return invoke<string[]>('export_nodes_uris', { nodes });
-  },
-
-  patchNodeRawYaml(
-    node: ProxyNode,
-    name: string,
-    server: string,
-    port: number,
-    udp: boolean,
-    dialerProxy?: string | null,
-  ): Promise<ProxyNode> {
-    return invoke<ProxyNode>('patch_node_raw_yaml', {
-      node,
-      name,
-      server,
-      port,
-      udp,
-      dialerProxy: dialerProxy ?? null,
-    });
-  },
-
-  toggleSubServer(running: boolean, port?: number): Promise<PoolSnapshot> {
-    return invoke<PoolSnapshot>('toggle_sub_server', {
+  // Local HTTP Server & OS Integration
+  toggleSubServer(running: boolean, port?: number): Promise<WorkspaceSnapshot> {
+    return invoke<WorkspaceSnapshot>('toggle_sub_server', {
       running,
       port: port ?? null,
     });
@@ -295,6 +343,7 @@ export const api = {
     return invoke<void>('open_data_dir');
   },
 
+  // Cross-Device Sync
   syncGetOverview(): Promise<SyncOverview> {
     return invoke<SyncOverview>('sync_get_overview');
   },

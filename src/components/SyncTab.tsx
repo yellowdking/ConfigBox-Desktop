@@ -29,7 +29,8 @@ import type {
   SyncPairedDevice,
   SyncTabProps,
 } from '../types';
-import { generateQrMatrix } from '../utils/qrCode';
+import { ModalShell } from './common/ModalShell';
+import { QrCodeSvg } from './common/QrCodeSvg';
 
 type SyncSubTab = 'send' | 'receive' | 'devices';
 
@@ -98,59 +99,22 @@ function fmtCountdown(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-const CrispQrSvg: React.FC<{ value: string; size?: number }> = ({ value, size = 184 }) => {
-  const quiet = 4;
-  const { dim, pathData, err } = useMemo(() => {
-    if (!value) return { dim: 0, pathData: '', err: '二维码为空' };
-    try {
-      const matrix = generateQrMatrix(value);
-      const parts: string[] = [];
-      for (let r = 0; r < matrix.length; r++) {
-        const row = matrix[r];
-        let c = 0;
-        while (c < row.length) {
-          if (!row[c]) {
-            c++;
-            continue;
-          }
-          const start = c;
-          while (c < row.length && row[c]) c++;
-          parts.push(`M${start + quiet} ${r + quiet}h${c - start}v1h-${c - start}z`);
-        }
-      }
-      return { dim: matrix.length + quiet * 2, pathData: parts.join(''), err: '' };
-    } catch {
-      return { dim: 0, pathData: '', err: '请使用房间码或复制链接' };
-    }
-  }, [value]);
-
-  if (!dim || err) {
-    return (
-      <div
-        style={{ width: size, height: 132 }}
-        className="cb-glass-card flex items-center justify-center p-3 text-center text-[12px] text-[#334B68]"
-      >
-        {err}
-      </div>
-    );
+function formatBundleCounts(item: {
+  profileCount: number;
+  bundleSchemaVersion?: number;
+  nodeCount?: number;
+  templateCount?: number;
+  outputCount?: number;
+}): string {
+  if (
+    item.bundleSchemaVersion === 2 ||
+    (item.nodeCount ?? 0) > 0 ||
+    (item.templateCount ?? 0) > 0
+  ) {
+    return `${item.nodeCount ?? 0} 节点 · ${item.templateCount ?? 0} 模板 · ${item.outputCount ?? item.profileCount} 订阅`;
   }
-
-  return (
-    <div className="inline-flex p-2.5 rounded-2xl bg-white border border-white/90 shadow-sm shrink-0">
-      <svg
-        width={size}
-        height={size}
-        viewBox={`0 0 ${dim} ${dim}`}
-        shapeRendering="crispEdges"
-        role="img"
-        aria-label="二维码"
-      >
-        <rect width={dim} height={dim} fill="#FFFFFF" />
-        {pathData && <path d={pathData} fill="#0B192E" />}
-      </svg>
-    </div>
-  );
-};
+  return `${item.profileCount || 1} 套配置`;
+}
 
 export const SyncTab: React.FC<SyncTabProps> = ({
   snapshot,
@@ -740,18 +704,18 @@ export const SyncTab: React.FC<SyncTabProps> = ({
     if (st === 'ready_preview' && flowStatus.preview) {
       const pv = flowStatus.preview;
       return (
-        <div className="cb-glass-card p-5 space-y-4">
+        <div className="cb-card p-5 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <div className="text-[14px] font-semibold text-[#0B192E]">
-                {pv.sourceDevice || '远端设备'} · {pv.profileCount} 套配置
+              <div className="text-[14px] font-semibold text-[#132628]">
+                {pv.sourceDevice || '远端设备'} · {formatBundleCounts(pv)}
               </div>
               {pv.profileNames.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {pv.profileNames.map((name, idx) => (
                     <span
                       key={`${name}-${idx}`}
-                      className="px-2.5 py-0.5 rounded-lg bg-[#007AFF]/10 border border-[#007AFF]/25 text-[12px] font-medium text-[#0062CC]"
+                      className="px-2.5 py-0.5 rounded-lg cb-badge-jade text-[12px] font-medium"
                     >
                       {name}
                     </span>
@@ -761,14 +725,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
             </div>
           </div>
 
-          <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
+          <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
             <button
               type="button"
               onClick={() => setImportMode('merge')}
               className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
                 importMode === 'merge'
-                  ? 'cb-glass-pill-active text-[#0062CC]'
-                  : 'text-[#334B68] hover:text-[#0B192E]'
+                  ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                  : 'text-[#4C6467] hover:text-[#132628]'
               }`}
             >
               合并
@@ -778,8 +742,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
               onClick={() => setImportMode('overwrite')}
               className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
                 importMode === 'overwrite'
-                  ? 'cb-glass-pill-active text-[#D70015]'
-                  : 'text-[#334B68] hover:text-[#0B192E]'
+                  ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#B83742]'
+                  : 'text-[#4C6467] hover:text-[#132628]'
               }`}
             >
               覆盖
@@ -800,7 +764,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
               type="button"
               disabled={applyingPreview}
               onClick={() => void resetActiveFlow(true)}
-              className="cb-btn-glass px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68]"
+              className="cb-btn-secondary px-4 py-2 rounded-xl text-[13px] font-medium text-[#4C6467]"
             >
               放弃
             </button>
@@ -811,15 +775,15 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
     if (st === 'completed') {
       return (
-        <div className="cb-glass-card p-5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-[14px] font-semibold text-[#00823B]">
+        <div className="cb-card p-5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-[14px] font-semibold text-[#14724B]">
             <Check className="w-4 h-4" />
             <span>{flowStatus.message || '已完成'}</span>
           </div>
           <button
             type="button"
             onClick={() => void resetActiveFlow(false)}
-            className="cb-btn-glass px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#0B192E]"
+            className="cb-btn-secondary px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#132628]"
           >
             完成
           </button>
@@ -829,14 +793,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
     if (st === 'error' || st === 'cancelled') {
       return (
-        <div className="cb-glass-card p-5 flex items-center justify-between gap-3 border-[#D70015]/30">
-          <span className="text-[13px] font-medium text-[#D70015]">
+        <div className="cb-card p-5 flex items-center justify-between gap-3 border-[#F3CDCF]">
+          <span className="text-[13px] font-medium text-[#B83742]">
             {flowStatus.message || '已取消'}
           </span>
           <button
             type="button"
             onClick={() => void resetActiveFlow(false)}
-            className="cb-btn-glass px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#0B192E]"
+            className="cb-btn-secondary px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#132628]"
           >
             返回
           </button>
@@ -845,16 +809,16 @@ export const SyncTab: React.FC<SyncTabProps> = ({
     }
 
     return (
-      <div className="cb-glass-card p-5 space-y-4">
+      <div className="cb-card p-5 space-y-4">
         {activeSession.role === 'initiator' && (currentPairUri || currentRoomCode) && (
           <div className="flex flex-col sm:flex-row items-center gap-5">
             {currentPairUri && activeSession.mode !== 2 && (
-              <CrispQrSvg value={currentPairUri} size={176} />
+              <QrCodeSvg value={currentPairUri} size={176} />
             )}
             <div className="flex-1 space-y-3 text-center sm:text-left">
               {currentRoomCode && (
                 <div className="flex items-center justify-center sm:justify-start gap-2">
-                  <span className="font-mono text-[22px] font-bold tracking-[0.16em] text-[#0B192E] px-3.5 py-2 rounded-xl bg-white/80 border border-white/95 select-all">
+                  <span className="font-mono text-[22px] font-bold tracking-[0.16em] text-[#132628] px-3.5 py-2 rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] select-all">
                     {formatRoomCode(currentRoomCode)}
                   </span>
                   <button
@@ -866,11 +830,11 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                         '房间码已复制',
                       )
                     }
-                    className="cb-btn-glass p-2.5 rounded-xl text-[#0B192E]"
+                    className="cb-btn-secondary p-2.5 rounded-xl text-[#132628]"
                     title="复制房间码"
                   >
                     {copiedKey === 'room' ? (
-                      <Check className="w-4 h-4 text-[#00823B]" />
+                      <Check className="w-4 h-4 text-[#14724B]" />
                     ) : (
                       <Copy className="w-4 h-4" />
                     )}
@@ -883,10 +847,10 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   <button
                     type="button"
                     onClick={() => void copyText(currentPairUri, 'uri', '链接已复制')}
-                    className="cb-btn-glass px-3 py-1.5 rounded-xl text-[13px] font-medium text-[#0B192E] inline-flex items-center gap-1.5"
+                    className="cb-btn-secondary px-3 py-1.5 rounded-xl text-[13px] font-medium text-[#132628] inline-flex items-center gap-1.5"
                   >
                     {copiedKey === 'uri' ? (
-                      <Check className="w-3.5 h-3.5 text-[#00823B]" />
+                      <Check className="w-3.5 h-3.5 text-[#14724B]" />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
@@ -894,7 +858,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   </button>
                 )}
                 {countdown > 0 && (
-                  <span className="px-2.5 py-1 rounded-lg bg-[#007AFF]/10 border border-[#007AFF]/25 text-[12px] font-mono font-medium text-[#0062CC]">
+                  <span className="px-2.5 py-1 rounded-lg cb-badge-jade text-[12px] font-mono font-medium">
                     {fmtCountdown(countdown)}
                   </span>
                 )}
@@ -904,8 +868,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         )}
 
         {st === 'awaiting_sas_input' && (
-          <div className="rounded-xl bg-white/75 border border-white/90 p-4 space-y-3">
-            <div className="text-[13px] font-semibold text-[#0B192E]">
+          <div className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] p-4 space-y-3">
+            <div className="text-[13px] font-semibold text-[#132628]">
               {flowStatus.message || '输入对端 6 位核验码'}
             </div>
             <div className="flex items-center gap-2">
@@ -919,7 +883,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   if (e.key === 'Enter' && sasDraft.length === 6) void handleSubmitSas();
                 }}
                 placeholder="000000"
-                className="cb-input w-40 px-3.5 py-2 rounded-xl font-mono text-[18px] font-bold tracking-[0.22em] text-center text-[#0B192E]"
+                className="cb-input w-40 px-3.5 py-2 rounded-xl font-mono text-[18px] font-bold tracking-[0.22em] text-center text-[#132628]"
               />
               <button
                 type="button"
@@ -934,9 +898,9 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         )}
 
         {st === 'awaiting_sas_confirm' && (
-          <div className="rounded-xl bg-white/75 border border-white/90 p-4 space-y-3">
-            <div className="text-[13px] font-medium text-[#334B68]">核验码</div>
-            <div className="font-mono text-[26px] font-bold tracking-[0.26em] text-[#0062CC]">
+          <div className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] p-4 space-y-3">
+            <div className="text-[13px] font-medium text-[#4C6467]">核验码</div>
+            <div className="font-mono text-[26px] font-bold tracking-[0.26em] text-[#0D615A]">
               {flowStatus.sas || '------'}
             </div>
             <div className="flex items-center gap-2">
@@ -952,7 +916,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                 type="button"
                 disabled={submittingSas}
                 onClick={() => void handleConfirmSas(false)}
-                className="cb-btn-glass px-4 py-2 rounded-xl text-[13px] font-medium text-[#D70015]"
+                className="cb-btn-secondary px-4 py-2 rounded-xl text-[13px] font-medium text-[#B83742]"
               >
                 拒绝
               </button>
@@ -962,14 +926,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
         {(st === 'waiting_peer' || st === 'transferring') && (
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-[13px] font-medium text-[#334B68]">
-              <Loader2 className="w-4 h-4 animate-spin text-[#007AFF]" />
+            <div className="flex items-center gap-2 text-[13px] font-medium text-[#4C6467]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
               <span>{st === 'transferring' ? '传输中...' : '等待连接...'}</span>
             </div>
             <button
               type="button"
               onClick={() => void resetActiveFlow(true)}
-              className="cb-btn-glass px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#D70015]"
+              className="cb-btn-secondary px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#B83742]"
             >
               取消
             </button>
@@ -981,749 +945,752 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
   return (
     <div className="space-y-4">
-        {/* Top Relay & Local Device Bar */}
-        <div className="cb-glass-card p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
-                <button
-                  type="button"
-                  disabled={savingRelay}
-                  onClick={() => void handleSelectRelayTab('default')}
-                  className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
-                    relayTabMode === 'default'
-                      ? 'cb-glass-pill-active text-[#0062CC]'
-                      : 'text-[#334B68] hover:text-[#0B192E]'
-                  }`}
-                >
-                  官方默认
-                </button>
-                <button
-                  type="button"
-                  disabled={savingRelay}
-                  onClick={() => void handleSelectRelayTab('custom')}
-                  className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
-                    relayTabMode === 'custom'
-                      ? 'cb-glass-pill-active text-[#0062CC]'
-                      : 'text-[#334B68] hover:text-[#0B192E]'
-                  }`}
-                >
-                  自定义中继
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2 text-[13px] font-medium">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    pingResult === null
-                      ? 'bg-[#007AFF]'
-                      : pingResult.ok
-                        ? 'bg-[#00823B]'
-                        : 'bg-[#D70015]'
-                  }`}
-                />
-                <span
-                  className={
-                    pingResult && !pingResult.ok ? 'text-[#D70015]' : 'text-[#0B192E]'
-                  }
-                >
-                  {relayStatusLabel}
-                </span>
-                <button
-                  type="button"
-                  disabled={testingRelay || savingRelay}
-                  onClick={() => void handleTestRelay()}
-                  className="cb-btn-glass px-2.5 py-1 rounded-lg text-[12px] font-semibold text-[#0062CC] inline-flex items-center gap-1"
-                >
-                  {testingRelay && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  测试
-                </button>
-              </div>
+      {/* Top Relay & Local Device Bar */}
+      <div className="cb-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+              <button
+                type="button"
+                disabled={savingRelay}
+                onClick={() => void handleSelectRelayTab('default')}
+                className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
+                  relayTabMode === 'default'
+                    ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                    : 'text-[#4C6467] hover:text-[#132628]'
+                }`}
+              >
+                官方默认
+              </button>
+              <button
+                type="button"
+                disabled={savingRelay}
+                onClick={() => void handleSelectRelayTab('custom')}
+                className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
+                  relayTabMode === 'custom'
+                    ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                    : 'text-[#4C6467] hover:text-[#132628]'
+                }`}
+              >
+                自定义中继
+              </button>
             </div>
 
-            {/* Device Name */}
-            <div className="flex items-center gap-2">
-              {editingLabel ? (
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={labelDraft}
-                    onChange={(e) => setLabelDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void handleSaveDeviceLabel();
-                      if (e.key === 'Escape') {
-                        setEditingLabel(false);
-                        setLabelDraft(overview?.localDeviceLabel || '');
-                      }
-                    }}
-                    className="cb-input px-2.5 py-1 rounded-lg text-[13px] w-36 text-[#0B192E]"
-                  />
-                  <button
-                    type="button"
-                    disabled={savingLabel}
-                    onClick={() => void handleSaveDeviceLabel()}
-                    className="cb-btn-primary px-2.5 py-1 rounded-lg text-[12px] font-semibold"
-                  >
-                    保存
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingLabel(false);
-                      setLabelDraft(overview?.localDeviceLabel || '');
-                    }}
-                    className="cb-btn-glass p-1 rounded-lg text-[#334B68]"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLabelDraft(overview?.localDeviceLabel || '');
-                    setEditingLabel(true);
-                  }}
-                  className="cb-btn-glass px-3 py-1.5 rounded-xl text-[13px] font-medium text-[#0B192E] inline-flex items-center gap-1.5"
-                >
-                  <Laptop className="w-3.5 h-3.5 text-[#0062CC]" />
-                  <span>{overview?.localDeviceLabel || '本机'}</span>
-                  <Edit3 className="w-3 h-3 text-[#334B68]" />
-                </button>
-              )}
+            <div className="flex items-center gap-2 text-[13px] font-medium">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  pingResult === null
+                    ? 'bg-[#0F766E]'
+                    : pingResult.ok
+                      ? 'bg-[#14724B]'
+                      : 'bg-[#B83742]'
+                }`}
+              />
+              <span
+                className={
+                  pingResult && !pingResult.ok ? 'text-[#B83742]' : 'text-[#132628]'
+                }
+              >
+                {relayStatusLabel}
+              </span>
+              <button
+                type="button"
+                disabled={testingRelay || savingRelay}
+                onClick={() => void handleTestRelay()}
+                className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-semibold text-[#0D615A] inline-flex items-center gap-1"
+              >
+                {testingRelay && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                测试
+              </button>
             </div>
           </div>
 
-          {relayTabMode === 'custom' && (
-            <div className="space-y-3 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
+          {/* Device Name */}
+          <div className="flex items-center gap-2">
+            {editingLabel ? (
+              <div className="flex items-center gap-1.5">
                 <input
-                  type="password"
-                  value={customUriDraft}
-                  onChange={(e) => setCustomUriDraft(e.target.value)}
-                  placeholder="synctool://relay?..."
-                  className="cb-input flex-1 min-w-[220px] px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#0B192E]"
+                  type="text"
+                  value={labelDraft}
+                  onChange={(e) => setLabelDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handleSaveDeviceLabel();
+                    if (e.key === 'Escape') {
+                      setEditingLabel(false);
+                      setLabelDraft(overview?.localDeviceLabel || '');
+                    }
+                  }}
+                  className="cb-input px-2.5 py-1 rounded-lg text-[13px] w-36 text-[#132628]"
                 />
                 <button
                   type="button"
-                  disabled={savingRelay || !customUriDraft.trim()}
-                  onClick={() => void handleSaveCustomRelay()}
-                  className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold"
+                  disabled={savingLabel}
+                  onClick={() => void handleSaveDeviceLabel()}
+                  className="cb-btn-primary px-2.5 py-1 rounded-lg text-[12px] font-semibold"
                 >
                   保存
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowSetupGuide((prev) => !prev)}
-                  className="cb-btn-glass px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#0062CC]"
+                  onClick={() => {
+                    setEditingLabel(false);
+                    setLabelDraft(overview?.localDeviceLabel || '');
+                  }}
+                  className="cb-btn-secondary p-1 rounded-lg text-[#4C6467]"
                 >
-                  {showSetupGuide ? '收起说明' : '搭建说明'}
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setLabelDraft(overview?.localDeviceLabel || '');
+                  setEditingLabel(true);
+                }}
+                className="cb-btn-secondary px-3 py-1.5 rounded-xl text-[13px] font-medium text-[#132628] inline-flex items-center gap-1.5"
+              >
+                <Laptop className="w-3.5 h-3.5 text-[#0F766E]" />
+                <span>{overview?.localDeviceLabel || '本机'}</span>
+                <Edit3 className="w-3 h-3 text-[#4C6467]" />
+              </button>
+            )}
+          </div>
+        </div>
 
-              {showSetupGuide && (
-                <div className="rounded-xl bg-white/75 border border-white/95 p-3.5 space-y-2.5 text-[12px] text-[#0B192E]">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold">
-                        1. 初始化并输出中继链接（将 1.2.3.4 替换为服务器公网 IP）
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void copyText(RELAY_INIT_CMD, 'cmd-init', '命令已复制')}
-                        className="cb-btn-glass px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0062CC] inline-flex items-center gap-1 shrink-0"
-                      >
-                        {copiedKey === 'cmd-init' ? (
-                          <Check className="w-3.5 h-3.5 text-[#00823B]" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        复制
-                      </button>
-                    </div>
-                    <pre className="p-2.5 rounded-lg bg-[#0B192E]/[0.05] font-mono text-[12px] text-[#0B192E] overflow-x-auto select-all">
-                      {RELAY_INIT_CMD}
-                    </pre>
-                  </div>
+        {relayTabMode === 'custom' && (
+          <div className="space-y-3 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="password"
+                value={customUriDraft}
+                onChange={(e) => setCustomUriDraft(e.target.value)}
+                placeholder="synctool://relay?..."
+                className="cb-input flex-1 min-w-[220px] px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#132628]"
+              />
+              <button
+                type="button"
+                disabled={savingRelay || !customUriDraft.trim()}
+                onClick={() => void handleSaveCustomRelay()}
+                className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold"
+              >
+                保存
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSetupGuide((prev) => !prev)}
+                className="cb-btn-secondary px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#0D615A]"
+              >
+                {showSetupGuide ? '收起说明' : '搭建说明'}
+              </button>
+            </div>
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold">
-                        2. 启动中继服务（需放行 TCP 54843 端口）
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => void copyText(RELAY_RUN_CMD, 'cmd-run', '命令已复制')}
-                        className="cb-btn-glass px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0062CC] inline-flex items-center gap-1 shrink-0"
-                      >
-                        {copiedKey === 'cmd-run' ? (
-                          <Check className="w-3.5 h-3.5 text-[#00823B]" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        复制
-                      </button>
-                    </div>
-                    <pre className="p-2.5 rounded-lg bg-[#0B192E]/[0.05] font-mono text-[12px] text-[#0B192E] overflow-x-auto select-all">
-                      {RELAY_RUN_CMD}
-                    </pre>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[#334B68]">
-                    <span>3. 将步骤 1 输出的 synctool://relay?... 链接粘贴至上方保存。</span>
+            {showSetupGuide && (
+              <div className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] p-3.5 space-y-2.5 text-[12px] text-[#132628]">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      1. 初始化并输出中继链接（将 1.2.3.4 替换为服务器公网 IP）
+                    </span>
                     <button
                       type="button"
-                      onClick={() => void copyText(RELAY_REPO_URL, 'repo-url', '仓库地址已复制')}
-                      className="cb-btn-glass px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0062CC] inline-flex items-center gap-1"
+                      onClick={() => void copyText(RELAY_INIT_CMD, 'cmd-init', '命令已复制')}
+                      className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0D615A] inline-flex items-center gap-1 shrink-0"
                     >
-                      {copiedKey === 'repo-url' ? (
-                        <Check className="w-3.5 h-3.5 text-[#00823B]" />
+                      {copiedKey === 'cmd-init' ? (
+                        <Check className="w-3.5 h-3.5 text-[#14724B]" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
-                      开源地址
+                      复制
                     </button>
                   </div>
+                  <pre className="p-2.5 rounded-lg bg-[#EDF4F3] font-mono text-[12px] text-[#132628] overflow-x-auto select-all">
+                    {RELAY_INIT_CMD}
+                  </pre>
                 </div>
-              )}
-            </div>
-          )}
-        </div>
 
-        {/* Sub-navigation: 发送 / 接收 / 设备 */}
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
-            <button
-              type="button"
-              onClick={() => setSubTab('send')}
-              className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                subTab === 'send'
-                  ? 'cb-glass-pill-active text-[#0062CC]'
-                  : 'text-[#334B68] hover:text-[#0B192E]'
-              }`}
-            >
-              <ArrowUpFromLine className="w-4 h-4" />
-              发送
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('receive')}
-              className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                subTab === 'receive'
-                  ? 'cb-glass-pill-active text-[#0062CC]'
-                  : 'text-[#334B68] hover:text-[#0B192E]'
-              }`}
-            >
-              <ArrowDownToLine className="w-4 h-4" />
-              接收
-            </button>
-            <button
-              type="button"
-              onClick={() => setSubTab('devices')}
-              className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                subTab === 'devices'
-                  ? 'cb-glass-pill-active text-[#0062CC]'
-                  : 'text-[#334B68] hover:text-[#0B192E]'
-              }`}
-            >
-              <Link2 className="w-4 h-4" />
-              设备
-              {inboxItems.length > 0 ? (
-                <span className="px-1.5 py-0.5 rounded-full bg-[#00823B] text-white text-[12px] font-bold leading-none">
-                  {inboxItems.length}
-                </span>
-              ) : pairedDevices.length > 0 ? (
-                <span className="px-1.5 py-0.5 rounded-full bg-[#007AFF]/15 text-[#0062CC] text-[12px] font-semibold leading-none">
-                  {pairedDevices.length}
-                </span>
-              ) : null}
-            </button>
-          </div>
-
-          {/* Sync scope selector for Send & Paired Push */}
-          {(subTab === 'send' || subTab === 'devices') && (
-            <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
-              <button
-                type="button"
-                onClick={() => setSyncScope('all')}
-                className={`px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors ${
-                  syncScope === 'all'
-                    ? 'cb-glass-pill-active text-[#0062CC]'
-                    : 'text-[#334B68] hover:text-[#0B192E]'
-                }`}
-              >
-                全部配置 ({snapshot.profiles.length})
-              </button>
-              <button
-                type="button"
-                disabled={!snapshot.activeProfile}
-                onClick={() => setSyncScope('active')}
-                className={`px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors ${
-                  syncScope === 'active'
-                    ? 'cb-glass-pill-active text-[#0062CC]'
-                    : 'text-[#334B68] hover:text-[#0B192E]'
-                }`}
-              >
-                当前配置
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Last import summary banner */}
-        {lastSummary && (
-          <div className="cb-glass-card px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-[13px] font-semibold text-[#00823B]">
-              <Check className="w-4 h-4" />
-              <span>
-                已同步（新增 {lastSummary.profilesAdded}，更新 {lastSummary.profilesUpdated}，共{' '}
-                {lastSummary.totalProfiles} 套）
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setLastSummary(null)}
-              className="cb-btn-glass px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#334B68]"
-            >
-              关闭
-            </button>
-          </div>
-        )}
-
-        {/* Active interactive session card */}
-        {activeSession && renderInteractiveFlowCard()}
-
-        {/* Tab 1: 发送 */}
-        {subTab === 'send' && !activeSession && (
-          <div className="cb-glass-card p-5 space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setSendMode(1)}
-                className={`p-3.5 rounded-xl border text-left transition-all ${
-                  sendMode === 1
-                    ? 'bg-[#007AFF]/12 border-[#007AFF]/50 text-[#0062CC]'
-                    : 'bg-white/60 border-white/85 text-[#0B192E] hover:bg-white/80'
-                }`}
-              >
-                <div className="flex items-center gap-2 text-[14px] font-semibold">
-                  <QrCode className="w-4 h-4" />
-                  <span>二维码</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSendMode(2)}
-                className={`p-3.5 rounded-xl border text-left transition-all ${
-                  sendMode === 2
-                    ? 'bg-[#007AFF]/12 border-[#007AFF]/50 text-[#0062CC]'
-                    : 'bg-white/60 border-white/85 text-[#0B192E] hover:bg-white/80'
-                }`}
-              >
-                <div className="flex items-center gap-2 text-[14px] font-semibold">
-                  <KeyRound className="w-4 h-4" />
-                  <span>房间码</span>
-                </div>
-              </button>
-            </div>
-
-            {isCustomActive && sendMode === 1 && (
-              <label className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white/65 border border-white/85 cursor-pointer">
-                <span className="text-[13px] font-medium text-[#0B192E]">携带自定义中继</span>
-                <input
-                  type="checkbox"
-                  checked={includeRelay}
-                  onChange={(e) => setIncludeRelay(e.target.checked)}
-                  className="w-4 h-4 accent-[#007AFF]"
-                />
-              </label>
-            )}
-
-            <button
-              type="button"
-              disabled={flowStarting || snapshot.profiles.length === 0}
-              onClick={() => void handleStartOneshotSend()}
-              className="cb-btn-primary w-full py-2.5 rounded-xl text-[14px] font-semibold inline-flex items-center justify-center gap-2"
-            >
-              {flowStarting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : sendMode === 1 ? (
-                <QrCode className="w-4 h-4" />
-              ) : (
-                <KeyRound className="w-4 h-4" />
-              )}
-              {sendMode === 1 ? '生成二维码' : '生成房间码'}
-            </button>
-          </div>
-        )}
-
-        {/* Tab 2: 接收 */}
-        {subTab === 'receive' && !activeSession && (
-          <div className="cb-glass-card p-5 space-y-4">
-            <input
-              type="text"
-              value={receiveInput}
-              onChange={(e) => setReceiveInput(formatCodeOrUriInput(e.target.value))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && isReadySyncInput(receiveInput)) {
-                  void handleStartReceive();
-                }
-              }}
-              placeholder="XXXX-XXXX 或 synctool://pair?..."
-              className={`cb-input w-full px-4 py-3 rounded-xl font-mono text-[#0B192E] ${
-                /^synctool:\/\//i.test(receiveInput)
-                  ? 'text-[13px]'
-                  : 'text-center text-[18px] font-bold tracking-[0.2em]'
-              }`}
-            />
-            <button
-              type="button"
-              disabled={flowStarting || !isReadySyncInput(receiveInput)}
-              onClick={() => void handleStartReceive()}
-              className="cb-btn-primary w-full py-2.5 rounded-xl text-[14px] font-semibold inline-flex items-center justify-center gap-2"
-            >
-              {flowStarting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <ArrowDownToLine className="w-4 h-4" />
-              )}
-              连接接收
-            </button>
-          </div>
-        )}
-
-        {/* Tab 3: 设备 & 收件箱 */}
-        {subTab === 'devices' && (
-          <div className="space-y-4">
-            {/* Inbox */}
-            {inboxItems.length > 0 && (
-              <div className="cb-glass-card p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[#0B192E]">
-                    <Inbox className="w-4 h-4 text-[#007AFF]" />
-                    <span>收件箱 ({inboxItems.length})</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex p-0.5 rounded-lg cb-glass-pill-bar">
-                      <button
-                        type="button"
-                        onClick={() => setImportMode('merge')}
-                        className={`px-2.5 py-1 rounded-md text-[12px] font-semibold ${
-                          importMode === 'merge'
-                            ? 'cb-glass-pill-active text-[#0062CC]'
-                            : 'text-[#334B68]'
-                        }`}
-                      >
-                        合并
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setImportMode('overwrite')}
-                        className={`px-2.5 py-1 rounded-md text-[12px] font-semibold ${
-                          importMode === 'overwrite'
-                            ? 'cb-glass-pill-active text-[#D70015]'
-                            : 'text-[#334B68]'
-                        }`}
-                      >
-                        覆盖
-                      </button>
-                    </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      2. 启动中继服务（需放行 TCP 54843 端口）
+                    </span>
                     <button
                       type="button"
-                      disabled={loadingInbox}
-                      onClick={() => void refreshInbox()}
-                      className="cb-btn-glass p-1.5 rounded-lg text-[#334B68]"
-                      title="刷新"
+                      onClick={() => void copyText(RELAY_RUN_CMD, 'cmd-run', '命令已复制')}
+                      className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0D615A] inline-flex items-center gap-1 shrink-0"
                     >
-                      <RefreshCw className={`w-3.5 h-3.5 ${loadingInbox ? 'animate-spin' : ''}`} />
+                      {copiedKey === 'cmd-run' ? (
+                        <Check className="w-3.5 h-3.5 text-[#14724B]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      复制
                     </button>
                   </div>
+                  <pre className="p-2.5 rounded-lg bg-[#EDF4F3] font-mono text-[12px] text-[#132628] overflow-x-auto select-all">
+                    {RELAY_RUN_CMD}
+                  </pre>
                 </div>
 
-                <div className="space-y-2">
-                  {inboxItems.map((item) => (
-                    <div
-                      key={item.itemId}
-                      className="rounded-xl bg-white/70 border border-white/90 px-4 py-3 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-semibold text-[#0B192E] truncate">
-                          {item.senderLabel || '已配对设备'} · {item.profileCount || 1} 套配置
-                        </div>
-                        {item.profileNames.length > 0 && (
-                          <div className="text-[12px] text-[#334B68] truncate mt-0.5">
-                            {item.profileNames.join(' · ')}
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          disabled={
-                            applyingInboxId === item.itemId ||
-                            dismissingInboxId === item.itemId
-                          }
-                          onClick={() => void handleApplyInbox(item)}
-                          className="cb-btn-primary px-3 py-1.5 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1"
-                        >
-                          {applyingInboxId === item.itemId && (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          )}
-                          应用
-                        </button>
-                        <button
-                          type="button"
-                          disabled={
-                            applyingInboxId === item.itemId ||
-                            dismissingInboxId === item.itemId
-                          }
-                          onClick={() => void handleDismissInbox(item.itemId)}
-                          className="cb-btn-glass p-1.5 rounded-lg text-[#D70015]"
-                          title="删除"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[#4C6467]">
+                  <span>3. 将步骤 1 输出的 synctool://relay?... 链接粘贴至上方保存。</span>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(RELAY_REPO_URL, 'repo-url', '仓库地址已复制')}
+                    className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0D615A] inline-flex items-center gap-1"
+                  >
+                    {copiedKey === 'repo-url' ? (
+                      <Check className="w-3.5 h-3.5 text-[#14724B]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    开源地址
+                  </button>
                 </div>
               </div>
             )}
+          </div>
+        )}
+      </div>
 
-            {/* Paired Devices List */}
-            <div className="cb-glass-card p-4 space-y-3">
+      {/* Sub-navigation: 发送 / 接收 / 设备 */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+          <button
+            type="button"
+            onClick={() => setSubTab('send')}
+            className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              subTab === 'send'
+                ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                : 'text-[#4C6467] hover:text-[#132628]'
+            }`}
+          >
+            <ArrowUpFromLine className="w-4 h-4" />
+            发送
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('receive')}
+            className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              subTab === 'receive'
+                ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                : 'text-[#4C6467] hover:text-[#132628]'
+            }`}
+          >
+            <ArrowDownToLine className="w-4 h-4" />
+            接收
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('devices')}
+            className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              subTab === 'devices'
+                ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                : 'text-[#4C6467] hover:text-[#132628]'
+            }`}
+          >
+            <Link2 className="w-4 h-4" />
+            设备
+            {inboxItems.length > 0 ? (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#14724B] text-white text-[12px] font-bold leading-none">
+                {inboxItems.length}
+              </span>
+            ) : pairedDevices.length > 0 ? (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#E4F3F0] text-[#0D615A] text-[12px] font-semibold leading-none">
+                {pairedDevices.length}
+              </span>
+            ) : null}
+          </button>
+        </div>
+
+        {/* Sync scope selector for Send & Paired Push */}
+        {(subTab === 'send' || subTab === 'devices') && (
+          <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+            <button
+              type="button"
+              onClick={() => setSyncScope('all')}
+              className={`px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors ${
+                syncScope === 'all'
+                  ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                  : 'text-[#4C6467] hover:text-[#132628]'
+              }`}
+            >
+              全部 ({snapshot.outputs.length})
+            </button>
+            <button
+              type="button"
+              disabled={!snapshot.activeOutputId}
+              onClick={() => setSyncScope('active')}
+              className={`px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors ${
+                syncScope === 'active'
+                  ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                  : 'text-[#4C6467] hover:text-[#132628]'
+              }`}
+            >
+              当前订阅
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Last import summary banner */}
+      {lastSummary && (
+        <div className="cb-card px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-[#14724B]">
+            <Check className="w-4 h-4" />
+            <span>
+              {(lastSummary.nodesAdded ?? 0) +
+                (lastSummary.nodesUpdated ?? 0) +
+                (lastSummary.templatesAdded ?? 0) +
+                (lastSummary.templatesUpdated ?? 0) >
+              0
+                ? `已同步（节点 +${lastSummary.nodesAdded ?? 0}/更新 ${lastSummary.nodesUpdated ?? 0} · 模板 +${lastSummary.templatesAdded ?? 0}/更新 ${lastSummary.templatesUpdated ?? 0} · 订阅 +${lastSummary.outputsAdded ?? lastSummary.profilesAdded}/更新 ${lastSummary.outputsUpdated ?? lastSummary.profilesUpdated}）`
+                : `已同步（新增 ${lastSummary.profilesAdded}，更新 ${lastSummary.profilesUpdated}，共 ${lastSummary.totalProfiles} 套）`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLastSummary(null)}
+            className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#4C6467]"
+          >
+            关闭
+          </button>
+        </div>
+      )}
+
+      {/* Active interactive session card */}
+      {activeSession && renderInteractiveFlowCard()}
+
+      {/* Tab 1: 发送 */}
+      {subTab === 'send' && !activeSession && (
+        <div className="cb-card p-5 space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setSendMode(1)}
+              className={`p-3.5 rounded-xl border text-left transition-all ${
+                sendMode === 1
+                  ? 'bg-[#E4F3F0] border-[#B2DCD5] text-[#0D615A]'
+                  : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#132628] hover:border-[#BCD1CE]'
+              }`}
+            >
+              <div className="flex items-center gap-2 text-[14px] font-semibold">
+                <QrCode className="w-4 h-4" />
+                <span>二维码</span>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSendMode(2)}
+              className={`p-3.5 rounded-xl border text-left transition-all ${
+                sendMode === 2
+                  ? 'bg-[#E4F3F0] border-[#B2DCD5] text-[#0D615A]'
+                  : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#132628] hover:border-[#BCD1CE]'
+              }`}
+            >
+              <div className="flex items-center gap-2 text-[14px] font-semibold">
+                <KeyRound className="w-4 h-4" />
+                <span>房间码</span>
+              </div>
+            </button>
+          </div>
+
+          {isCustomActive && sendMode === 1 && (
+            <label className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] cursor-pointer">
+              <span className="text-[13px] font-medium text-[#132628]">携带自定义中继</span>
+              <input
+                type="checkbox"
+                checked={includeRelay}
+                onChange={(e) => setIncludeRelay(e.target.checked)}
+                className="w-4 h-4 accent-[#0F766E]"
+              />
+            </label>
+          )}
+
+          <button
+            type="button"
+            disabled={flowStarting || (snapshot.outputs.length === 0 && snapshot.nodes.length === 0)}
+            onClick={() => void handleStartOneshotSend()}
+            className="cb-btn-primary w-full py-2.5 rounded-xl text-[14px] font-semibold inline-flex items-center justify-center gap-2"
+          >
+            {flowStarting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : sendMode === 1 ? (
+              <QrCode className="w-4 h-4" />
+            ) : (
+              <KeyRound className="w-4 h-4" />
+            )}
+            {sendMode === 1 ? '生成二维码' : '生成房间码'}
+          </button>
+        </div>
+      )}
+
+      {/* Tab 2: 接收 */}
+      {subTab === 'receive' && !activeSession && (
+        <div className="cb-card p-5 space-y-4">
+          <input
+            type="text"
+            value={receiveInput}
+            onChange={(e) => setReceiveInput(formatCodeOrUriInput(e.target.value))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && isReadySyncInput(receiveInput)) {
+                void handleStartReceive();
+              }
+            }}
+            placeholder="XXXX-XXXX 或 synctool://pair?..."
+            className={`cb-input w-full px-4 py-3 rounded-xl font-mono text-[#132628] ${
+              /^synctool:\/\//i.test(receiveInput)
+                ? 'text-[13px]'
+                : 'text-center text-[18px] font-bold tracking-[0.2em]'
+            }`}
+          />
+          <button
+            type="button"
+            disabled={flowStarting || !isReadySyncInput(receiveInput)}
+            onClick={() => void handleStartReceive()}
+            className="cb-btn-primary w-full py-2.5 rounded-xl text-[14px] font-semibold inline-flex items-center justify-center gap-2"
+          >
+            {flowStarting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <ArrowDownToLine className="w-4 h-4" />
+            )}
+            连接接收
+          </button>
+        </div>
+      )}
+
+      {/* Tab 3: 设备 & 收件箱 */}
+      {subTab === 'devices' && (
+        <div className="space-y-4">
+          {/* Inbox */}
+          {inboxItems.length > 0 && (
+            <div className="cb-card p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-[14px] font-semibold text-[#0B192E]">
-                  已配对设备 ({pairedDevices.length})
+                <div className="flex items-center gap-2 text-[14px] font-semibold text-[#132628]">
+                  <Inbox className="w-4 h-4 text-[#0F766E]" />
+                  <span>收件箱 ({inboxItems.length})</span>
                 </div>
                 <div className="flex items-center gap-2">
+                  <div className="inline-flex p-0.5 rounded-lg bg-[#EDF4F3] border border-[#DCE7E5]">
+                    <button
+                      type="button"
+                      onClick={() => setImportMode('merge')}
+                      className={`px-2.5 py-1 rounded-md text-[12px] font-semibold ${
+                        importMode === 'merge'
+                          ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                          : 'text-[#4C6467]'
+                      }`}
+                    >
+                      合并
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportMode('overwrite')}
+                      className={`px-2.5 py-1 rounded-md text-[12px] font-semibold ${
+                        importMode === 'overwrite'
+                          ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#B83742]'
+                          : 'text-[#4C6467]'
+                      }`}
+                    >
+                      覆盖
+                    </button>
+                  </div>
                   <button
                     type="button"
                     disabled={loadingInbox}
                     onClick={() => void refreshInbox()}
-                    className="cb-btn-glass px-3 py-1.5 rounded-xl text-[12px] font-medium text-[#0B192E] inline-flex items-center gap-1.5"
+                    className="cb-btn-secondary p-1.5 rounded-lg text-[#4C6467]"
+                    title="刷新"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${loadingInbox ? 'animate-spin' : ''}`} />
-                    检查收件箱
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {inboxItems.map((item) => (
+                  <div
+                    key={item.itemId}
+                    className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] px-4 py-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-semibold text-[#132628] truncate">
+                        {item.senderLabel || '已配对设备'} · {formatBundleCounts(item)}
+                      </div>
+                      {item.profileNames.length > 0 && (
+                        <div className="text-[12px] text-[#4C6467] truncate mt-0.5">
+                          {item.profileNames.join(' · ')}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={
+                          applyingInboxId === item.itemId ||
+                          dismissingInboxId === item.itemId
+                        }
+                        onClick={() => void handleApplyInbox(item)}
+                        className="cb-btn-primary px-3 py-1.5 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1"
+                      >
+                        {applyingInboxId === item.itemId && (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        )}
+                        应用
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          applyingInboxId === item.itemId ||
+                          dismissingInboxId === item.itemId
+                        }
+                        onClick={() => void handleDismissInbox(item.itemId)}
+                        className="cb-btn-secondary p-1.5 rounded-lg text-[#B83742]"
+                        title="删除"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Paired Devices List */}
+          <div className="cb-card p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[14px] font-semibold text-[#132628]">
+                已配对设备 ({pairedDevices.length})
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={loadingInbox}
+                  onClick={() => void refreshInbox()}
+                  className="cb-btn-secondary px-3 py-1.5 rounded-xl text-[12px] font-medium text-[#132628] inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingInbox ? 'animate-spin' : ''}`} />
+                  检查收件箱
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPairPanel((v) => !v)}
+                  className="cb-btn-primary px-3 py-1.5 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  配对新设备
+                </button>
+              </div>
+            </div>
+
+            {showPairPanel && !activeSession && (
+              <div className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] p-4 space-y-3">
+                <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+                  <button
+                    type="button"
+                    onClick={() => setPairPanelRole('create')}
+                    className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
+                      pairPanelRole === 'create'
+                        ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                        : 'text-[#4C6467]'
+                    }`}
+                  >
+                    生成配对码
                   </button>
                   <button
                     type="button"
-                    onClick={() => setShowPairPanel((v) => !v)}
-                    className="cb-btn-primary px-3 py-1.5 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1"
+                    onClick={() => setPairPanelRole('join')}
+                    className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
+                      pairPanelRole === 'join'
+                        ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                        : 'text-[#4C6467]'
+                    }`}
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    配对新设备
+                    输入配对码
                   </button>
                 </div>
-              </div>
 
-              {showPairPanel && !activeSession && (
-                <div className="rounded-xl bg-white/70 border border-white/90 p-4 space-y-3">
-                  <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
+                {pairPanelRole === 'create' ? (
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+                      <button
+                        type="button"
+                        onClick={() => setPairCreateMode(1)}
+                        className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
+                          pairCreateMode === 1
+                            ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                            : 'text-[#4C6467]'
+                        }`}
+                      >
+                        二维码
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPairCreateMode(2)}
+                        className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
+                          pairCreateMode === 2
+                            ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
+                            : 'text-[#4C6467]'
+                        }`}
+                      >
+                        房间码
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => setPairPanelRole('create')}
-                      className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
-                        pairPanelRole === 'create'
-                          ? 'cb-glass-pill-active text-[#0062CC]'
-                          : 'text-[#334B68]'
-                      }`}
+                      disabled={flowStarting}
+                      onClick={() => void handleStartPairCreate()}
+                      className="cb-btn-primary px-4 py-1.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5"
                     >
-                      生成配对码
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPairPanelRole('join')}
-                      className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
-                        pairPanelRole === 'join'
-                          ? 'cb-glass-pill-active text-[#0062CC]'
-                          : 'text-[#334B68]'
-                      }`}
-                    >
-                      输入配对码
+                      {flowStarting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      开始配对
                     </button>
                   </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={pairJoinInput}
+                      onChange={(e) => setPairJoinInput(formatCodeOrUriInput(e.target.value))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && isReadySyncInput(pairJoinInput)) {
+                          void handleStartPairJoin();
+                        }
+                      }}
+                      placeholder="XXXX-XXXX 或 synctool://pair?..."
+                      className="cb-input flex-1 px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#132628]"
+                    />
+                    <button
+                      type="button"
+                      disabled={flowStarting || !isReadySyncInput(pairJoinInput)}
+                      onClick={() => void handleStartPairJoin()}
+                      className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold"
+                    >
+                      连接
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
-                  {pairPanelRole === 'create' ? (
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <div className="inline-flex p-1 rounded-xl cb-glass-pill-bar">
-                        <button
-                          type="button"
-                          onClick={() => setPairCreateMode(1)}
-                          className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
-                            pairCreateMode === 1
-                              ? 'cb-glass-pill-active text-[#0062CC]'
-                              : 'text-[#334B68]'
-                          }`}
-                        >
-                          二维码
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPairCreateMode(2)}
-                          className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
-                            pairCreateMode === 2
-                              ? 'cb-glass-pill-active text-[#0062CC]'
-                              : 'text-[#334B68]'
-                          }`}
-                        >
-                          房间码
-                        </button>
+            {pairedDevices.length === 0 ? (
+              <div className="py-8 text-center text-[13px] text-[#4C6467]">暂无已配对设备</div>
+            ) : (
+              <div className="space-y-2">
+                {pairedDevices.map((dev) => {
+                  const isMobile = ['android', 'ios'].includes(
+                    (dev.platform || '').toLowerCase(),
+                  );
+                  const isPushing = pushingDeviceId === dev.deviceId;
+                  const isRevoking = revokingDeviceId === dev.deviceId;
+                  return (
+                    <div
+                      key={dev.deviceId}
+                      className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] px-4 py-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-[#E4F3F0] border border-[#B2DCD5] flex items-center justify-center text-[#0D615A] shrink-0">
+                          {isMobile ? (
+                            <Smartphone className="w-4 h-4" />
+                          ) : (
+                            <Laptop className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[14px] font-semibold text-[#132628] truncate">
+                            {dev.label}
+                          </div>
+                          <div className="text-[12px] text-[#4C6467]">
+                            {dev.platform || '设备'}
+                          </div>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={flowStarting}
-                        onClick={() => void handleStartPairCreate()}
-                        className="cb-btn-primary px-4 py-1.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5"
-                      >
-                        {flowStarting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                        开始配对
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={pairJoinInput}
-                        onChange={(e) => setPairJoinInput(formatCodeOrUriInput(e.target.value))}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && isReadySyncInput(pairJoinInput)) {
-                            void handleStartPairJoin();
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={
+                            isPushing ||
+                            isRevoking ||
+                            (snapshot.outputs.length === 0 && snapshot.nodes.length === 0)
                           }
-                        }}
-                        placeholder="XXXX-XXXX 或 synctool://pair?..."
-                        className="cb-input flex-1 px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#0B192E]"
-                      />
-                      <button
-                        type="button"
-                        disabled={flowStarting || !isReadySyncInput(pairJoinInput)}
-                        onClick={() => void handleStartPairJoin()}
-                        className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold"
-                      >
-                        连接
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {pairedDevices.length === 0 ? (
-                <div className="py-8 text-center text-[13px] text-[#334B68]">暂无已配对设备</div>
-              ) : (
-                <div className="space-y-2">
-                  {pairedDevices.map((dev) => {
-                    const isMobile = ['android', 'ios'].includes(
-                      (dev.platform || '').toLowerCase(),
-                    );
-                    const isPushing = pushingDeviceId === dev.deviceId;
-                    const isRevoking = revokingDeviceId === dev.deviceId;
-                    return (
-                      <div
-                        key={dev.deviceId}
-                        className="rounded-xl bg-white/70 border border-white/90 px-4 py-3 flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-9 h-9 rounded-xl bg-[#007AFF]/12 border border-[#007AFF]/25 flex items-center justify-center text-[#0062CC] shrink-0">
-                            {isMobile ? (
-                              <Smartphone className="w-4 h-4" />
-                            ) : (
-                              <Laptop className="w-4 h-4" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[14px] font-semibold text-[#0B192E] truncate">
-                              {dev.label}
-                            </div>
-                            <div className="text-[12px] text-[#334B68]">
-                              {dev.platform || '设备'}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            disabled={isPushing || isRevoking || snapshot.profiles.length === 0}
-                            onClick={() => void handlePushToDevice(dev, 'auto')}
-                            className="cb-btn-primary px-3.5 py-1.5 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1.5"
-                          >
-                            {isPushing ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Send className="w-3.5 h-3.5" />
-                            )}
-                            推送
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isPushing || isRevoking}
-                            onClick={() => void handleRevokeDevice(dev)}
-                            className="cb-btn-glass p-1.5 rounded-xl text-[#D70015]"
-                            title="移除"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
+                          onClick={() => void handlePushToDevice(dev, 'auto')}
+                          className="cb-btn-primary px-3.5 py-1.5 rounded-xl text-[12px] font-semibold inline-flex items-center gap-1.5"
+                        >
+                          {isPushing ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Send className="w-3.5 h-3.5" />
+                          )}
+                          推送
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isPushing || isRevoking}
+                          onClick={() => void handleRevokeDevice(dev)}
+                          className="cb-btn-secondary p-1.5 rounded-xl text-[#B83742]"
+                          title="移除"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
+        </div>
+      )}
 
-        {showUnlockModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 cb-glass-overlay">
-            <div className="cb-glass-modal w-full max-w-sm rounded-2xl p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-[15px] font-semibold text-[#0B192E]">验证</span>
-                <button
-                  type="button"
-                  disabled={unlockingRelay}
-                  onClick={() => setShowUnlockModal(false)}
-                  className="cb-btn-glass p-1.5 rounded-lg text-[#334B68]"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <input
-                type="password"
-                autoFocus
-                value={unlockCodeDraft}
-                onChange={(e) => setUnlockCodeDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !unlockingRelay) {
-                    void handleUnlockOfficialRelay();
-                  } else if (e.key === 'Escape' && !unlockingRelay) {
-                    setShowUnlockModal(false);
-                  }
-                }}
-                placeholder="请输入验证码"
-                className="cb-input w-full px-3.5 py-2.5 rounded-xl text-[14px] text-[#0B192E]"
-              />
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={unlockingRelay}
-                  onClick={() => setShowUnlockModal(false)}
-                  className="cb-btn-glass px-4 py-2 rounded-xl text-[13px] font-medium text-[#334B68]"
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  disabled={unlockingRelay || !unlockCodeDraft.trim()}
-                  onClick={() => void handleUnlockOfficialRelay()}
-                  className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5"
-                >
-                  {unlockingRelay && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  确定
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+      {showUnlockModal && (
+        <ModalShell
+          title="验证"
+          onClose={() => {
+            if (!unlockingRelay) setShowUnlockModal(false);
+          }}
+          disabled={unlockingRelay}
+          maxWidthClass="max-w-sm"
+          footer={
+            <>
+              <button
+                type="button"
+                disabled={unlockingRelay}
+                onClick={() => setShowUnlockModal(false)}
+                className="cb-btn-secondary px-4 py-2 rounded-xl text-[13px] font-medium text-[#4C6467]"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={unlockingRelay || !unlockCodeDraft.trim()}
+                onClick={() => void handleUnlockOfficialRelay()}
+                className="cb-btn-primary px-4 py-2 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5"
+              >
+                {unlockingRelay && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                确定
+              </button>
+            </>
+          }
+        >
+          <input
+            type="password"
+            autoFocus
+            value={unlockCodeDraft}
+            onChange={(e) => setUnlockCodeDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !unlockingRelay) {
+                void handleUnlockOfficialRelay();
+              }
+            }}
+            placeholder="请输入验证码"
+            className="cb-input w-full px-3.5 py-2.5 rounded-xl text-[14px] text-[#132628]"
+          />
+        </ModalShell>
+      )}
     </div>
   );
 };

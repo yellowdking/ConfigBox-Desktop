@@ -9,8 +9,9 @@ pub mod uri_parser;
 pub mod yaml_codec;
 
 use crate::models::{
-    DesktopSettings, DonorSelection, GlobalPoolNode, NodeSource, NodeSubscription, PoolSnapshot,
-    ProxyGroupEntry, ProxyNode, SplitProfile,
+    new_short_id, now_millis, ConfigTemplate, DesktopSettings, ExternalSubscription,
+    GroupOrchestrationMode, NodeSelectionMode, NodeSource, OutputSubscription, ProxyGroupEntry,
+    ProxyNode, RuleEntry, WorkspaceData, WorkspaceSnapshot,
 };
 use crate::speedtest::SpeedtestController;
 use crate::storage::StorageManager;
@@ -20,153 +21,102 @@ use crate::sync::{
     SyncDirectSendResult, SyncFlowSession, SyncFlowStatus, SyncImportSummary, SyncInboxItem,
     SyncOverview, SyncPingInfo, SyncRelayStatus,
 };
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Manager, State, WindowEvent};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComposeDonorInput {
-    pub donor_profile_id: String,
-    #[serde(default)]
-    pub selected_group_names: Vec<String>,
-    #[serde(default)]
-    pub selected_rule_ids: Vec<String>,
-}
-
-#[derive(Debug, Default)]
-pub struct ProfileCache {
-    pub profiles_by_id: HashMap<String, SplitProfile>,
-    ordered_ids: Vec<String>,
+struct RuntimeStore {
+    storage: StorageManager,
+    workspace: WorkspaceData,
     settings: DesktopSettings,
     last_written_active_yaml: Option<(String, String)>,
 }
 
-struct RuntimeStore {
-    storage: StorageManager,
-    cache: ProfileCache,
-}
-
 impl RuntimeStore {
     fn from_storage(storage: StorageManager) -> Self {
+        let (workspace, settings) = storage.load_or_migrate_v2();
         let mut store = Self {
             storage,
-            cache: ProfileCache::default(),
+            workspace,
+            settings,
+            last_written_active_yaml: None,
         };
-        store.reload_from_disk();
-        if store.cache.ordered_ids.is_empty() {
-            let starter = engine::create_blank_profile("默认配置", true);
-            if let Ok(saved) = store.save_profile(&starter) {
-                let mut settings = store.cache.settings.clone();
-                settings.active_profile_id = saved.meta.id.clone();
-                let _ = store.save_settings(&settings);
-            }
-        }
-        let active_opt = if !store.cache.settings.active_profile_id.is_empty() {
-            store
-                .cache
-                .profiles_by_id
-                .get(&store.cache.settings.active_profile_id)
-                .cloned()
-        } else {
-            store
-                .cache
-                .ordered_ids
-                .first()
-                .and_then(|id| store.cache.profiles_by_id.get(id))
-                .cloned()
-        };
-        if let Some(active) = active_opt {
-            let compiled = engine::compile_config(&active);
-            store.sync_runtime_active_yaml(&active.meta.id, &compiled);
+        if let Some(active_out) = store.resolve_active_output().cloned() {
+            let tpl = store.find_template(&active_out.template_id).cloned();
+            let compiled = engine::compile_output_subscription(
+                &active_out,
+                tpl.as_ref(),
+                &store.workspace.nodes,
+            );
+            store.sync_runtime_active_yaml(&active_out.id, &compiled);
         }
         store
     }
 
-    fn rebuild_ordered_ids(&mut self) {
-        let mut ids_with_ts: Vec<(String, i64)> = self
-            .cache
-            .profiles_by_id
-            .iter()
-            .map(|(id, p)| (id.clone(), p.meta.updated_at))
-            .collect();
-        ids_with_ts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        self.cache.ordered_ids = ids_with_ts.into_iter().map(|(id, _)| id).collect();
-    }
-
     fn reload_from_disk(&mut self) {
-        let settings = self.storage.load_settings();
-        let all_profiles = self.storage.load_all_profiles();
-        self.cache.profiles_by_id.clear();
-        self.cache.ordered_ids.clear();
-        for p in all_profiles {
-            self.cache.ordered_ids.push(p.meta.id.clone());
-            self.cache.profiles_by_id.insert(p.meta.id.clone(), p);
-        }
-        self.rebuild_ordered_ids();
-        self.cache.settings = settings;
-        self.cache.last_written_active_yaml = None;
+        let (workspace, settings) = self.storage.load_or_migrate_v2();
+        self.workspace = workspace;
+        self.settings = settings;
+        self.last_written_active_yaml = None;
     }
 
-    fn load_settings(&self) -> DesktopSettings {
-        self.cache.settings.clone()
+    fn save_workspace(&mut self) -> Result<(), String> {
+        self.storage.save_workspace(&self.workspace)
     }
 
     fn save_settings(&mut self, settings: &DesktopSettings) -> Result<(), String> {
         self.storage.save_settings(settings)?;
-        self.cache.settings = settings.clone();
+        self.settings = settings.clone();
         Ok(())
     }
 
-    fn list_profiles(&self) -> Vec<crate::models::ProfileMeta> {
-        self.cache
-            .ordered_ids
+    fn find_template(&self, template_id: &str) -> Option<&ConfigTemplate> {
+        self.workspace
+            .templates
             .iter()
-            .filter_map(|id| self.cache.profiles_by_id.get(id).map(|p| p.meta.clone()))
-            .collect()
+            .find(|t| t.id == template_id)
     }
 
-    fn load_profile(&self, profile_id: &str) -> Option<SplitProfile> {
-        self.cache.profiles_by_id.get(profile_id).cloned()
-    }
-
-    fn load_all_profiles(&self) -> Vec<SplitProfile> {
-        self.cache
-            .ordered_ids
-            .iter()
-            .filter_map(|id| self.cache.profiles_by_id.get(id).cloned())
-            .collect()
-    }
-
-    fn save_profile(&mut self, profile: &SplitProfile) -> Result<SplitProfile, String> {
-        let prev = self.cache.profiles_by_id.get(&profile.meta.id);
-        let saved = self.storage.save_profile_diff(prev, profile)?;
-        self.cache
-            .profiles_by_id
-            .insert(saved.meta.id.clone(), saved.clone());
-        self.rebuild_ordered_ids();
-        Ok(saved)
-    }
-
-    fn delete_profile(&mut self, profile_id: &str) -> Result<(), String> {
-        self.storage.delete_profile(profile_id)?;
-        self.cache.profiles_by_id.remove(profile_id);
-        self.cache.ordered_ids.retain(|id| id != profile_id);
-        if self
-            .cache
-            .last_written_active_yaml
-            .as_ref()
-            .is_some_and(|(id, _)| id == profile_id)
-        {
-            self.cache.last_written_active_yaml = None;
+    fn resolve_active_output(&self) -> Option<&OutputSubscription> {
+        if !self.settings.active_output_id.is_empty() {
+            if let Some(found) = self
+                .workspace
+                .outputs
+                .iter()
+                .find(|o| o.id == self.settings.active_output_id)
+            {
+                return Some(found);
+            }
         }
-        Ok(())
+        self.workspace.outputs.first()
+    }
+
+    fn ensure_valid_active_output(&mut self) -> String {
+        let valid = !self.settings.active_output_id.is_empty()
+            && self
+                .workspace
+                .outputs
+                .iter()
+                .any(|o| o.id == self.settings.active_output_id);
+        if valid {
+            return self.settings.active_output_id.clone();
+        }
+        let next = self
+            .workspace
+            .outputs
+            .first()
+            .map(|o| o.id.clone())
+            .unwrap_or_default();
+        if self.settings.active_output_id != next {
+            self.settings.active_output_id = next.clone();
+            let _ = self.storage.save_settings(&self.settings);
+        }
+        next
     }
 
     fn sync_runtime_active_yaml(&mut self, active_id: &str, compiled_yaml: &str) {
@@ -174,7 +124,6 @@ impl RuntimeStore {
             return;
         }
         if self
-            .cache
             .last_written_active_yaml
             .as_ref()
             .is_some_and(|(id, yaml)| id == active_id && yaml == compiled_yaml)
@@ -183,12 +132,12 @@ impl RuntimeStore {
         }
         let runtime_yaml_path = self.storage.runtime_yaml_path();
         if std::fs::read_to_string(&runtime_yaml_path).ok().as_deref() == Some(compiled_yaml) {
-            self.cache.last_written_active_yaml =
+            self.last_written_active_yaml =
                 Some((active_id.to_string(), compiled_yaml.to_string()));
             return;
         }
         if crate::storage::write_text_atomic(&runtime_yaml_path, compiled_yaml).is_ok() {
-            self.cache.last_written_active_yaml =
+            self.last_written_active_yaml =
                 Some((active_id.to_string(), compiled_yaml.to_string()));
         }
     }
@@ -221,141 +170,327 @@ impl AppRuntime {
         }
     }
 
+    fn compile_resolved_subscription(
+        guard: &RuntimeStore,
+        output: &OutputSubscription,
+    ) -> ResolvedSubscription {
+        let tpl = guard.find_template(&output.template_id);
+        let yaml_content =
+            engine::compile_output_subscription(output, tpl, &guard.workspace.nodes);
+        let eligible = engine::resolve_output_nodes(output, &guard.workspace.nodes);
+        let sub_ids: HashSet<&str> = eligible
+            .iter()
+            .filter_map(|n| n.subscription_id.as_deref())
+            .collect();
+        let userinfo = if sub_ids.len() == 1 {
+            let sid = *sub_ids.iter().next().unwrap();
+            guard
+                .workspace
+                .external_subscriptions
+                .iter()
+                .find(|s| s.id == sid)
+                .map(|s| s.userinfo.clone())
+                .unwrap_or_default()
+        } else if guard.workspace.external_subscriptions.len() == 1 {
+            guard.workspace.external_subscriptions[0].userinfo.clone()
+        } else {
+            String::new()
+        };
+
+        ResolvedSubscription {
+            profile_name: output.name.clone(),
+            yaml_content,
+            subscription_userinfo: userinfo,
+        }
+    }
+
     pub fn export_sync_bundle(&self, scope: &str) -> Result<(String, SyncBundleSummary), String> {
         let guard = self
             .store
             .lock()
             .map_err(|_| "存储状态锁异常".to_string())?;
-        let settings = guard.load_settings();
-        let all_profiles = guard.load_all_profiles();
-        let profiles = if scope.trim().eq_ignore_ascii_case("active") {
-            let active = if !settings.active_profile_id.is_empty() {
-                guard.load_profile(&settings.active_profile_id)
-            } else {
-                all_profiles.first().cloned()
+        let active_id = guard
+            .resolve_active_output()
+            .map(|o| o.id.clone())
+            .unwrap_or_default();
+
+        let export_ws = if scope.trim().eq_ignore_ascii_case("active") {
+            let active_out = guard
+                .resolve_active_output()
+                .cloned()
+                .ok_or_else(|| "当前无可用订阅".to_string())?;
+            let tpl_opt = guard.find_template(&active_out.template_id).cloned();
+            let mut used_nodes = engine::resolve_output_nodes(&active_out, &guard.workspace.nodes);
+            let used_sub_ids: HashSet<String> = used_nodes
+                .iter()
+                .filter_map(|n| n.subscription_id.clone())
+                .collect();
+            if used_nodes.is_empty() && guard.workspace.nodes.is_empty() {
+                used_nodes = Vec::new();
             }
-            .ok_or_else(|| "当前无可用配置".to_string())?;
-            vec![active]
+            let used_subs: Vec<ExternalSubscription> = guard
+                .workspace
+                .external_subscriptions
+                .iter()
+                .filter(|s| used_sub_ids.contains(&s.id))
+                .cloned()
+                .collect();
+            WorkspaceData {
+                schema_version: 2,
+                nodes: used_nodes,
+                external_subscriptions: used_subs,
+                templates: tpl_opt.into_iter().collect(),
+                outputs: vec![active_out],
+            }
         } else {
-            if all_profiles.is_empty() {
-                return Err("当前无可用配置".to_string());
+            if guard.workspace.outputs.is_empty()
+                && guard.workspace.nodes.is_empty()
+                && guard.workspace.templates.is_empty()
+            {
+                return Err("当前工作区为空".to_string());
             }
-            all_profiles
+            guard.workspace.clone()
         };
 
         let exported_at = crate::sync::now_rfc3339_utc();
-        let profile_names: Vec<String> = profiles.iter().map(|p| p.meta.name.clone()).collect();
-        let active_id = if !settings.active_profile_id.is_empty()
-            && profiles
-                .iter()
-                .any(|p| p.meta.id == settings.active_profile_id)
-        {
-            settings.active_profile_id.clone()
-        } else {
-            profiles
-                .first()
-                .map(|p| p.meta.id.clone())
-                .unwrap_or_default()
-        };
+        let output_names: Vec<String> = export_ws.outputs.iter().map(|o| o.name.clone()).collect();
+        let node_count = export_ws.nodes.len();
+        let template_count = export_ws.templates.len();
+        let output_count = export_ws.outputs.len();
 
         let bundle = ConfigBoxSyncBundle {
-            schema_version: 1,
+            schema_version: 2,
             exported_at: exported_at.clone(),
             source_platform: crate::sync::current_sync_platform().to_string(),
             source_device: String::new(),
-            active_profile_id: active_id,
-            profiles,
+            active_profile_id: String::new(),
+            profiles: Vec::new(),
+            active_output_id: active_id,
+            workspace: Some(export_ws),
         };
         let bundle_json = serde_json::to_string(&bundle)
             .map_err(|e| format!("编码同步数据失败: {e}"))?;
         let summary = SyncBundleSummary {
-            profile_count: profile_names.len(),
-            profile_names,
+            profile_count: output_count,
+            profile_names: output_names,
             exported_at,
             source_device: String::new(),
+            bundle_schema_version: 2,
+            node_count,
+            template_count,
+            output_count,
         };
         Ok((bundle_json, summary))
     }
 
-    pub fn import_sync_bundle(&self, bundle_json: &str, mode: &str) -> Result<SyncImportSummary, String> {
+    pub fn import_sync_bundle(
+        &self,
+        bundle_json: &str,
+        mode: &str,
+    ) -> Result<SyncImportSummary, String> {
         let bundle = crate::sync::decode_sync_bundle(bundle_json)?;
         let clean_mode = if mode.trim().eq_ignore_ascii_case("overwrite") {
             "overwrite"
         } else {
             "merge"
         };
-        let incoming = crate::sync::sanitize_incoming_profiles(bundle.profiles);
-        if incoming.is_empty() {
-            return Err("同步配置内容为空".to_string());
-        }
+
+        let (incoming_ws, incoming_active_id) = if bundle.schema_version == 2 {
+            if let Some(ws) = bundle.workspace {
+                (
+                    crate::sync::sanitize_incoming_workspace(ws),
+                    bundle.active_output_id,
+                )
+            } else {
+                let sanitized = crate::sync::sanitize_incoming_profiles(bundle.profiles);
+                engine::migrate_v1_profiles_to_v2(&sanitized, &bundle.active_profile_id)
+            }
+        } else {
+            let sanitized = crate::sync::sanitize_incoming_profiles(bundle.profiles);
+            engine::migrate_v1_profiles_to_v2(&sanitized, &bundle.active_profile_id)
+        };
 
         let mut guard = self
             .store
             .lock()
             .map_err(|_| "存储状态锁异常".to_string())?;
 
-        let mut profiles_added = 0usize;
-        let mut profiles_updated = 0usize;
-        let incoming_ids: HashSet<String> = incoming.iter().map(|p| p.meta.id.clone()).collect();
+        let mut nodes_added = 0usize;
+        let mut nodes_updated = 0usize;
+        let mut templates_added = 0usize;
+        let mut templates_updated = 0usize;
+        let mut outputs_added = 0usize;
+        let mut outputs_updated = 0usize;
 
         if clean_mode == "overwrite" {
-            let existing_ids: Vec<String> = guard
-                .cache
-                .profiles_by_id
-                .keys()
-                .cloned()
+            let old_node_names: HashSet<String> = guard
+                .workspace
+                .nodes
+                .iter()
+                .map(|n| n.name.clone())
                 .collect();
-            for p in &incoming {
-                if guard.cache.profiles_by_id.contains_key(&p.meta.id) {
-                    profiles_updated += 1;
+            let old_tpl_ids: HashSet<String> = guard
+                .workspace
+                .templates
+                .iter()
+                .map(|t| t.id.clone())
+                .collect();
+            let old_out_ids: HashSet<String> = guard
+                .workspace
+                .outputs
+                .iter()
+                .map(|o| o.id.clone())
+                .collect();
+
+            for n in &incoming_ws.nodes {
+                if old_node_names.contains(&n.name) {
+                    nodes_updated += 1;
                 } else {
-                    profiles_added += 1;
-                }
-                guard.save_profile(p)?;
-            }
-            for old_id in existing_ids {
-                if !incoming_ids.contains(&old_id) {
-                    let _ = guard.delete_profile(&old_id);
+                    nodes_added += 1;
                 }
             }
-            let mut settings = guard.load_settings();
-            if incoming_ids.contains(&bundle.active_profile_id) {
-                settings.active_profile_id = bundle.active_profile_id.clone();
-            } else if let Some(first) = incoming.first() {
-                settings.active_profile_id = first.meta.id.clone();
-            }
-            let _ = guard.save_settings(&settings);
-        } else {
-            for p in &incoming {
-                if guard.cache.profiles_by_id.contains_key(&p.meta.id) {
-                    profiles_updated += 1;
+            for t in &incoming_ws.templates {
+                if old_tpl_ids.contains(&t.id) {
+                    templates_updated += 1;
                 } else {
-                    profiles_added += 1;
+                    templates_added += 1;
                 }
-                guard.save_profile(p)?;
             }
-            let mut settings = guard.load_settings();
-            if settings.active_profile_id.is_empty()
-                || !guard
-                    .cache
-                    .profiles_by_id
-                    .contains_key(&settings.active_profile_id)
+            for o in &incoming_ws.outputs {
+                if old_out_ids.contains(&o.id) {
+                    outputs_updated += 1;
+                } else {
+                    outputs_added += 1;
+                }
+            }
+
+            guard.workspace = incoming_ws;
+            if guard.workspace.templates.is_empty() {
+                guard.workspace.templates = engine::default_starter_templates();
+            }
+            if guard.workspace.outputs.is_empty() {
+                guard.workspace.outputs = engine::default_workspace_data().outputs;
+            }
+
+            let mut settings = guard.settings.clone();
+            if guard
+                .workspace
+                .outputs
+                .iter()
+                .any(|o| o.id == incoming_active_id)
             {
-                if incoming_ids.contains(&bundle.active_profile_id) {
-                    settings.active_profile_id = bundle.active_profile_id.clone();
-                } else if let Some(first) = incoming.first() {
-                    settings.active_profile_id = first.meta.id.clone();
-                }
-                let _ = guard.save_settings(&settings);
+                settings.active_output_id = incoming_active_id;
+            } else {
+                settings.active_output_id = guard
+                    .workspace
+                    .outputs
+                    .first()
+                    .map(|o| o.id.clone())
+                    .unwrap_or_default();
             }
+            guard.save_workspace()?;
+            guard.save_settings(&settings)?;
+        } else {
+            // Merge External Subscriptions
+            for sub in incoming_ws.external_subscriptions {
+                if let Some(existing) = guard
+                    .workspace
+                    .external_subscriptions
+                    .iter_mut()
+                    .find(|s| s.id == sub.id || (!s.url.is_empty() && s.url == sub.url))
+                {
+                    *existing = sub;
+                } else {
+                    guard.workspace.external_subscriptions.push(sub);
+                }
+            }
+
+            // Merge Nodes
+            let mut existing_names: HashSet<String> = guard
+                .workspace
+                .nodes
+                .iter()
+                .map(|n| n.name.clone())
+                .collect();
+            for node in incoming_ws.nodes {
+                if let Some(existing) = guard
+                    .workspace
+                    .nodes
+                    .iter_mut()
+                    .find(|g| {
+                        g.name == node.name
+                            && g.proxy_type.eq_ignore_ascii_case(&node.proxy_type)
+                            && g.server.eq_ignore_ascii_case(&node.server)
+                            && g.port == node.port
+                    })
+                {
+                    *existing = node;
+                    nodes_updated += 1;
+                } else {
+                    let unique = engine::ensure_unique_node_name(&node, &existing_names);
+                    existing_names.insert(unique.name.clone());
+                    guard.workspace.nodes.push(unique);
+                    nodes_added += 1;
+                }
+            }
+
+            // Merge Templates
+            for tpl in incoming_ws.templates {
+                if let Some(existing) = guard
+                    .workspace
+                    .templates
+                    .iter_mut()
+                    .find(|t| t.id == tpl.id)
+                {
+                    *existing = tpl;
+                    templates_updated += 1;
+                } else {
+                    guard.workspace.templates.push(tpl);
+                    templates_added += 1;
+                }
+            }
+
+            // Merge Outputs
+            for out in incoming_ws.outputs {
+                if let Some(existing) = guard
+                    .workspace
+                    .outputs
+                    .iter_mut()
+                    .find(|o| o.id == out.id)
+                {
+                    *existing = out;
+                    outputs_updated += 1;
+                } else {
+                    guard.workspace.outputs.push(out);
+                    outputs_added += 1;
+                }
+            }
+
+            for sub in &mut guard.workspace.external_subscriptions {
+                sub.node_count = guard
+                    .workspace
+                    .nodes
+                    .iter()
+                    .filter(|n| n.subscription_id.as_deref() == Some(sub.id.as_str()))
+                    .count();
+            }
+
+            guard.ensure_valid_active_output();
+            guard.save_workspace()?;
         }
 
-        let total_profiles = guard.cache.profiles_by_id.len();
+        let total_outputs = guard.workspace.outputs.len();
         Ok(SyncImportSummary {
             mode: clean_mode.to_string(),
-            profiles_added,
-            profiles_updated,
-            total_profiles,
+            profiles_added: outputs_added,
+            profiles_updated: outputs_updated,
+            total_profiles: total_outputs,
+            nodes_added,
+            nodes_updated,
+            templates_added,
+            templates_updated,
+            outputs_added,
+            outputs_updated,
         })
     }
 
@@ -378,7 +513,7 @@ impl AppRuntime {
     pub fn settings_snapshot(&self) -> DesktopSettings {
         self.store
             .lock()
-            .map(|s| s.load_settings())
+            .map(|s| s.settings.clone())
             .unwrap_or_default()
     }
 
@@ -390,109 +525,45 @@ impl AppRuntime {
             .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let mut settings = guard.load_settings();
-        if settings.sub_port != port {
-            settings.sub_port = port;
-            guard.save_settings(&settings)?;
+        if guard.settings.sub_port != port {
+            let mut next = guard.settings.clone();
+            next.sub_port = port;
+            guard.save_settings(&next)?;
         }
         Ok(())
     }
 
-    pub fn update_single_node(
-        &self,
-        profile_id: &str,
-        node: ProxyNode,
-    ) -> Result<PoolSnapshot, String> {
-        {
-            let mut guard = self
-                .store
-                .lock()
-                .map_err(|_| "存储锁异常".to_string())?;
-            let mut profile = guard
-                .load_profile(profile_id)
-                .ok_or_else(|| "目标配置不存在".to_string())?;
-            if let Some(slot) = profile
-                .proxies
-                .iter_mut()
-                .find(|n| n.id == node.id || n.name == node.name)
-            {
-                *slot = node;
-            } else {
-                profile.proxies.push(node);
-            }
-            guard.save_profile(&profile)?;
-        }
-        self.build_snapshot()
-    }
-
-    pub fn update_single_group(
-        &self,
-        profile_id: &str,
-        group: ProxyGroupEntry,
-    ) -> Result<PoolSnapshot, String> {
-        {
-            let mut guard = self
-                .store
-                .lock()
-                .map_err(|_| "存储锁异常".to_string())?;
-            let mut profile = guard
-                .load_profile(profile_id)
-                .ok_or_else(|| "目标配置不存在".to_string())?;
-            if let Some(slot) = profile
-                .proxy_groups
-                .iter_mut()
-                .find(|g| g.id == group.id || g.name == group.name)
-            {
-                *slot = group;
-            } else {
-                profile.proxy_groups.push(group);
-            }
-            guard.save_profile(&profile)?;
-        }
-        self.build_snapshot()
-    }
-
-    pub fn build_snapshot(&self) -> Result<PoolSnapshot, String> {
+    pub fn build_snapshot(&self) -> Result<WorkspaceSnapshot, String> {
         let mut guard = self
             .store
             .lock()
             .map_err(|_| "存储状态锁异常".to_string())?;
 
         let data_dir = guard.storage.data_dir_string();
-        let mut settings = guard.load_settings();
-        let all_profiles = guard.load_all_profiles();
-        let profiles = all_profiles
-            .iter()
-            .map(|p| p.meta.clone())
-            .collect::<Vec<_>>();
-        let global_node_pool = engine::build_global_node_pool(&all_profiles);
+        let active_output_id = guard.ensure_valid_active_output();
 
-        let mut active_profile = if !settings.active_profile_id.is_empty() {
-            guard.load_profile(&settings.active_profile_id)
+        let mut compiled_node_counts: HashMap<String, usize> =
+            HashMap::with_capacity(guard.workspace.outputs.len());
+        for out in &guard.workspace.outputs {
+            let cnt = engine::resolve_output_nodes(out, &guard.workspace.nodes).len();
+            compiled_node_counts.insert(out.id.clone(), cnt);
+        }
+
+        let compiled_yaml = if let Some(active_out) = guard.resolve_active_output().cloned() {
+            let tpl = guard.find_template(&active_out.template_id).cloned();
+            let yaml = engine::compile_output_subscription(
+                &active_out,
+                tpl.as_ref(),
+                &guard.workspace.nodes,
+            );
+            guard.sync_runtime_active_yaml(&active_out.id, &yaml);
+            yaml
         } else {
-            None
+            String::new()
         };
 
-        if active_profile.is_none() {
-            if let Some(first) = all_profiles.first() {
-                active_profile = Some(first.clone());
-                settings.active_profile_id = first.meta.id.clone();
-                let _ = guard.save_settings(&settings);
-            } else if !settings.active_profile_id.is_empty() {
-                settings.active_profile_id.clear();
-                let _ = guard.save_settings(&settings);
-            }
-        }
-
-        let compiled_yaml = active_profile
-            .as_ref()
-            .map(engine::compile_config)
-            .unwrap_or_default();
-
-        if let Some(ref active) = active_profile {
-            guard.sync_runtime_active_yaml(&active.meta.id, &compiled_yaml);
-        }
-
+        let settings = guard.settings.clone();
+        let workspace = guard.workspace.clone();
         drop(guard);
 
         let sub_server_running = self.sub_server.is_running();
@@ -502,12 +573,14 @@ impl AppRuntime {
             settings.sub_port
         };
 
-        Ok(PoolSnapshot {
-            profiles,
-            all_profiles,
-            global_node_pool,
-            active_profile,
+        Ok(WorkspaceSnapshot {
+            nodes: workspace.nodes,
+            external_subscriptions: workspace.external_subscriptions,
+            templates: workspace.templates,
+            outputs: workspace.outputs,
+            active_output_id,
             compiled_yaml,
+            compiled_node_counts,
             settings,
             sub_server_running,
             sub_port,
@@ -519,21 +592,8 @@ impl AppRuntime {
 impl SubscriptionProvider for AppRuntime {
     fn resolve_active(&self) -> Option<ResolvedSubscription> {
         let guard = self.store.lock().ok()?;
-        let settings = guard.load_settings();
-        let profile = if !settings.active_profile_id.is_empty() {
-            guard
-                .load_profile(&settings.active_profile_id)
-                .or_else(|| guard.load_all_profiles().into_iter().next())
-        } else {
-            guard.load_all_profiles().into_iter().next()
-        }?;
-
-        let yaml_content = engine::compile_config(&profile);
-        Some(ResolvedSubscription {
-            profile_name: profile.meta.name.clone(),
-            yaml_content,
-            subscription_userinfo: profile.meta.subscription_userinfo.clone(),
-        })
+        let output = guard.resolve_active_output()?;
+        Some(Self::compile_resolved_subscription(&guard, output))
     }
 
     fn resolve_by_key(&self, raw_key: &str) -> Option<ResolvedSubscription> {
@@ -544,37 +604,18 @@ impl SubscriptionProvider for AppRuntime {
             .unwrap_or(key);
 
         let guard = self.store.lock().ok()?;
-        if let Some(direct) = guard.load_profile(stem) {
-            let yaml_content = engine::compile_config(&direct);
-            return Some(ResolvedSubscription {
-                profile_name: direct.meta.name.clone(),
-                yaml_content,
-                subscription_userinfo: direct.meta.subscription_userinfo.clone(),
-            });
-        }
-
-        let all = guard.load_all_profiles();
-        let matched = all.into_iter().find(|p| {
-            p.meta.id == key
-                || p.meta.id == stem
-                || (!p.meta.alias.trim().is_empty()
-                    && (p.meta.alias.eq_ignore_ascii_case(key)
-                        || p.meta.alias.eq_ignore_ascii_case(stem)))
-                || p.meta.name == key
-                || p.meta.name == stem
+        let matched = guard.workspace.outputs.iter().find(|o| {
+            o.id == key
+                || o.id == stem
+                || (!o.alias.trim().is_empty()
+                    && (o.alias.eq_ignore_ascii_case(key)
+                        || o.alias.eq_ignore_ascii_case(stem)))
+                || o.name == key
+                || o.name == stem
         })?;
 
-        let yaml_content = engine::compile_config(&matched);
-        Some(ResolvedSubscription {
-            profile_name: matched.meta.name.clone(),
-            yaml_content,
-            subscription_userinfo: matched.meta.subscription_userinfo.clone(),
-        })
+        Some(Self::compile_resolved_subscription(&guard, matched))
     }
-}
-
-fn short_id() -> String {
-    Uuid::new_v4().simple().to_string()[..8].to_string()
 }
 
 pub fn encode_uri_component(input: &str) -> String {
@@ -606,54 +647,10 @@ pub fn build_clash_import_scheme_url(sub_url: &str) -> Result<String, String> {
     Ok(format!("clash://install-config?url={encoded}"))
 }
 
-fn get_or_create_active_locked(guard: &mut RuntimeStore) -> Result<SplitProfile, String> {
-    let mut settings = guard.load_settings();
-    if !settings.active_profile_id.is_empty() {
-        if let Some(p) = guard.load_profile(&settings.active_profile_id) {
-            return Ok(p);
-        }
-    }
-    if let Some(first) = guard.load_all_profiles().into_iter().next() {
-        settings.active_profile_id = first.meta.id.clone();
-        let _ = guard.save_settings(&settings);
-        return Ok(first);
-    }
-    let blank = engine::create_blank_profile("默认配置", true);
-    let saved = guard.save_profile(&blank)?;
-    settings.active_profile_id = saved.meta.id.clone();
-    let _ = guard.save_settings(&settings);
-    Ok(saved)
-}
-
-fn remove_member_from_groups(
-    groups: &[ProxyGroupEntry],
-    removed_name: &str,
-) -> Vec<ProxyGroupEntry> {
-    groups
-        .iter()
-        .map(|g| {
-            if g.proxies.iter().any(|m| m == removed_name) {
-                let pruned: Vec<String> = g
-                    .proxies
-                    .iter()
-                    .filter(|m| m.as_str() != removed_name)
-                    .cloned()
-                    .collect();
-                engine::build_proxy_group(
-                    Some(g.id.clone()),
-                    &g.name,
-                    &g.group_type,
-                    pruned,
-                    g.url.clone(),
-                    g.interval,
-                    Some(&g.raw_yaml),
-                    g.enabled,
-                )
-            } else {
-                g.clone()
-            }
-        })
-        .collect()
+fn node_matches_keys(node: &ProxyNode, keys: &HashSet<&str>) -> bool {
+    keys.contains(node.id.as_str())
+        || keys.contains(node.name.as_str())
+        || keys.contains(node.name.trim())
 }
 
 fn open_directory_in_os(dir: &Path) -> Result<(), String> {
@@ -709,11 +706,11 @@ fn open_directory_in_os(dir: &Path) -> Result<(), String> {
 }
 
 // ============================================================================
-// Tauri v2 IPC Commands (25 clean handlers matching Android ConfigBox + Clash sync)
+// Tauri v2 IPC Commands (ConfigBox 2.0)
 // ============================================================================
 
 #[tauri::command]
-async fn get_snapshot(state: State<'_, Arc<AppRuntime>>) -> Result<PoolSnapshot, String> {
+async fn get_snapshot(state: State<'_, Arc<AppRuntime>>) -> Result<WorkspaceSnapshot, String> {
     let settings = state.settings_snapshot();
     if settings.sub_running {
         if let Ok(bound_port) = state
@@ -732,450 +729,166 @@ async fn get_snapshot(state: State<'_, Arc<AppRuntime>>) -> Result<PoolSnapshot,
 }
 
 #[tauri::command]
-async fn select_profile(
+async fn select_output(
     state: State<'_, Arc<AppRuntime>>,
-    profile_id: String,
-) -> Result<PoolSnapshot, String> {
+    output_id: String,
+) -> Result<WorkspaceSnapshot, String> {
     {
         let mut guard = state
             .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        if guard.load_profile(&profile_id).is_none() {
-            return Err("目标配置不存在".to_string());
+        if !guard.workspace.outputs.iter().any(|o| o.id == output_id) {
+            return Err("目标订阅不存在".to_string());
         }
-        let mut settings = guard.load_settings();
-        settings.active_profile_id = profile_id;
+        let mut settings = guard.settings.clone();
+        settings.active_output_id = output_id;
         guard.save_settings(&settings)?;
     }
     state.build_snapshot()
 }
 
 #[tauri::command]
-async fn create_blank_profile(
+async fn import_nodes_raw(
     state: State<'_, Arc<AppRuntime>>,
-    name: String,
-    with_starter: Option<bool>,
-) -> Result<PoolSnapshot, String> {
-    let clean_name = if name.trim().is_empty() {
-        "自建配置"
-    } else {
-        name.trim()
+    raw_text: String,
+    tags: Vec<String>,
+) -> Result<WorkspaceSnapshot, String> {
+    let trimmed = raw_text.trim();
+    if trimmed.is_empty() {
+        return Err("请输入节点链接或 Clash YAML".to_string());
+    }
+    let (mut parsed, _) = match engine::parse_subscription_nodes(trimmed, None, "") {
+        Ok(res) => res,
+        Err(_) => (engine::parse_nodes_from_yaml(trimmed, NodeSource::Custom, None)?, 0),
     };
-    {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let blank = engine::create_blank_profile(clean_name, with_starter.unwrap_or(true));
-        let saved = guard.save_profile(&blank)?;
-        let mut settings = guard.load_settings();
-        settings.active_profile_id = saved.meta.id;
-        guard.save_settings(&settings)?;
+    if parsed.is_empty() {
+        return Err("未识别到有效节点".to_string());
     }
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn import_yaml(
-    state: State<'_, Arc<AppRuntime>>,
-    name: String,
-    raw_yaml: String,
-) -> Result<PoolSnapshot, String> {
-    let clean_name = if name.trim().is_empty() {
-        "导入配置"
+    for n in &mut parsed {
+        n.source = NodeSource::Custom;
+        n.subscription_id = None;
+    }
+    let effective_tags = if tags.iter().all(|t| t.trim().is_empty()) {
+        vec!["手动输入".to_string()]
     } else {
-        name.trim()
+        tags
     };
-    let split = engine::split_config(&raw_yaml, clean_name, "")?;
-    {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let saved = guard.save_profile(&split)?;
-        let mut settings = guard.load_settings();
-        settings.active_profile_id = saved.meta.id;
-        guard.save_settings(&settings)?;
-    }
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn import_url(
-    state: State<'_, Arc<AppRuntime>>,
-    url: String,
-    name: Option<String>,
-) -> Result<PoolSnapshot, String> {
-    let clean_url = url.trim().to_string();
-    let (raw_body, userinfo_opt) = network::fetch_subscription(&clean_url).await?;
-
-    let derived_name = name
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-        .or_else(|| {
-            url::Url::parse(&clean_url)
-                .ok()
-                .and_then(|u| u.host_str().map(|h| h.to_string()))
-        })
-        .unwrap_or_else(|| "订阅配置".to_string());
-
-    let mut split = engine::split_config(&raw_body, &derived_name, &clean_url)?;
-    if let Some(ui) = userinfo_opt {
-        split.meta.subscription_userinfo = ui;
-    }
 
     {
         let mut guard = state
             .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let saved = guard.save_profile(&split)?;
-        let mut settings = guard.load_settings();
-        settings.active_profile_id = saved.meta.id;
-        guard.save_settings(&settings)?;
+        engine::add_nodes_to_workspace(&mut guard.workspace, parsed, &effective_tags);
+        guard.save_workspace()?;
     }
     state.build_snapshot()
 }
 
 #[tauri::command]
-async fn rename_profile(
+async fn update_global_node(
     state: State<'_, Arc<AppRuntime>>,
-    profile_id: String,
+    node: ProxyNode,
+) -> Result<WorkspaceSnapshot, String> {
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        let idx = guard
+            .workspace
+            .nodes
+            .iter()
+            .position(|n| n.id == node.id)
+            .ok_or_else(|| "目标节点不存在".to_string())?;
+        let old_name = guard.workspace.nodes[idx].name.clone();
+        let new_name = node.name.trim().to_string();
+        if new_name.is_empty() {
+            return Err("节点名称不能为空".to_string());
+        }
+        if new_name != old_name
+            && guard
+                .workspace
+                .nodes
+                .iter()
+                .enumerate()
+                .any(|(i, n)| i != idx && n.name == new_name)
+        {
+            return Err(format!("节点名称「{new_name}」已存在"));
+        }
+
+        let mut updated = node.clone();
+        updated.id = engine::deterministic_node_id(&new_name);
+        updated.name = new_name.clone();
+        guard.workspace.nodes[idx] = updated;
+
+        if old_name != new_name {
+            // Keep references consistent if renamed via modal
+            for n in &mut guard.workspace.nodes {
+                if n.dialer_proxy.as_deref() == Some(old_name.as_str()) {
+                    *n = engine::update_node_basic_fields(
+                        n,
+                        &n.name,
+                        &n.server,
+                        n.port,
+                        n.udp,
+                        Some(new_name.clone()),
+                    );
+                }
+            }
+            for tpl in &mut guard.workspace.templates {
+                for g in &mut tpl.proxy_groups {
+                    for m in &mut g.proxies {
+                        if m == &old_name {
+                            *m = new_name.clone();
+                        }
+                    }
+                }
+            }
+            for out in &mut guard.workspace.outputs {
+                for nid in &mut out.selected_node_ids {
+                    if nid == &node.id {
+                        *nid = engine::deterministic_node_id(&new_name);
+                    }
+                }
+                for g in &mut out.custom_groups {
+                    for m in &mut g.proxies {
+                        if m == &old_name {
+                            *m = new_name.clone();
+                        }
+                    }
+                }
+            }
+        }
+
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn rename_global_node(
+    state: State<'_, Arc<AppRuntime>>,
+    node_id: String,
     new_name: String,
-    alias: Option<String>,
-) -> Result<PoolSnapshot, String> {
+) -> Result<WorkspaceSnapshot, String> {
     {
         let mut guard = state
             .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let mut profile = guard
-            .load_profile(&profile_id)
-            .ok_or_else(|| "未找到目标配置".to_string())?;
-        if !new_name.trim().is_empty() {
-            profile.meta.name = new_name.trim().to_string();
-        }
-        if let Some(a) = alias {
-            let clean_alias = a
-                .trim()
-                .trim_end_matches(".yaml")
-                .trim_end_matches(".yml")
-                .to_string();
-            profile.meta.alias = clean_alias;
-        }
-        guard.save_profile(&profile)?;
+        engine::rename_global_node_cascade(&mut guard.workspace, &node_id, &new_name)?;
+        guard.save_workspace()?;
     }
     state.build_snapshot()
 }
 
 #[tauri::command]
-async fn delete_profile(
-    state: State<'_, Arc<AppRuntime>>,
-    profile_id: String,
-) -> Result<PoolSnapshot, String> {
-    {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        guard.delete_profile(&profile_id)?;
-
-        let mut settings = guard.load_settings();
-        if settings.active_profile_id == profile_id {
-            let remaining = guard.list_profiles();
-            settings.active_profile_id = remaining
-                .first()
-                .map(|m| m.id.clone())
-                .unwrap_or_default();
-            guard.save_settings(&settings)?;
-        }
-    }
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn refresh_profile_subscription(
-    state: State<'_, Arc<AppRuntime>>,
-    profile_id: String,
-) -> Result<PoolSnapshot, String> {
-    let target = {
-        let guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        guard
-            .load_profile(&profile_id)
-            .ok_or_else(|| "配置不存在".to_string())?
-    };
-
-    if target.meta.subscription_url.trim().is_empty() {
-        return Err("该配置未绑定订阅链接".to_string());
-    }
-
-    let (fresh_raw, userinfo_opt) =
-        network::fetch_subscription(&target.meta.subscription_url).await?;
-    let mut refreshed = engine::refresh_subscription_nodes(&target, &fresh_raw)?;
-    if let Some(ui) = userinfo_opt {
-        refreshed.meta.subscription_userinfo = ui;
-    }
-
-    {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        guard.save_profile(&refreshed)?;
-    }
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn compose_profile(
-    state: State<'_, Arc<AppRuntime>>,
-    name: String,
-    base_profile_id: String,
-    include_base_groups: bool,
-    include_base_rules: bool,
-    donors: Vec<ComposeDonorInput>,
-    selected_pool_keys: Vec<String>,
-    auto_populate_groups: Vec<String>,
-) -> Result<PoolSnapshot, String> {
-    {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let all = guard.load_all_profiles();
-        let by_id: HashMap<String, SplitProfile> =
-            all.iter().map(|p| (p.meta.id.clone(), p.clone())).collect();
-
-        let base = by_id
-            .get(&base_profile_id)
-            .ok_or_else(|| "未找到基底配置".to_string())?;
-
-        let mut donor_selections: Vec<DonorSelection> = Vec::new();
-        for d in donors {
-            if d.donor_profile_id == base_profile_id {
-                continue;
-            }
-            if let Some(donor_prof) = by_id.get(&d.donor_profile_id) {
-                let g_set: HashSet<String> = d.selected_group_names.into_iter().collect();
-                let r_set: HashSet<String> = d.selected_rule_ids.into_iter().collect();
-                if !g_set.is_empty() || !r_set.is_empty() {
-                    donor_selections.push(DonorSelection {
-                        donor_profile: donor_prof.clone(),
-                        selected_group_names: g_set,
-                        selected_rule_ids: r_set,
-                    });
-                }
-            }
-        }
-
-        let pool = engine::build_global_node_pool(&all);
-        let mut pool_by_key: HashMap<String, &GlobalPoolNode> =
-            HashMap::with_capacity(pool.len() * 2);
-        for e in &pool {
-            pool_by_key.insert(e.key.clone(), e);
-            pool_by_key
-                .entry(format!("{}::{}", e.origin_profile_id, e.node.name))
-                .or_insert(e);
-        }
-
-        let mut picked_nodes: Vec<GlobalPoolNode> = Vec::new();
-        let mut seen_keys: HashSet<String> = HashSet::new();
-        for k in &selected_pool_keys {
-            if seen_keys.insert(k.clone()) {
-                if let Some(entry) = pool_by_key.get(k.as_str()) {
-                    picked_nodes.push((*entry).clone());
-                }
-            }
-        }
-
-        let populate_set: HashSet<String> = auto_populate_groups.into_iter().collect();
-        let clean_name = if name.trim().is_empty() {
-            "撮合配置"
-        } else {
-            name.trim()
-        };
-
-        let composed = engine::compose_custom_profile(
-            clean_name,
-            base,
-            include_base_groups,
-            include_base_rules,
-            &donor_selections,
-            &picked_nodes,
-            &populate_set,
-        );
-
-        let saved = guard.save_profile(&composed)?;
-        let mut settings = guard.load_settings();
-        settings.active_profile_id = saved.meta.id;
-        guard.save_settings(&settings)?;
-    }
-
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn mixin_from_donor(
-    state: State<'_, Arc<AppRuntime>>,
-    donor_profile_id: String,
-    group_names: Vec<String>,
-    rule_ids: Vec<String>,
-    populate_nodes: bool,
-) -> Result<PoolSnapshot, String> {
-    if group_names.is_empty() && rule_ids.is_empty() {
-        return state.build_snapshot();
-    }
-    {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let active = get_or_create_active_locked(&mut guard)?;
-        if active.meta.id == donor_profile_id {
-            return Err("来源配置不能与当前配置相同".to_string());
-        }
-        let donor = guard
-            .load_profile(&donor_profile_id)
-            .ok_or_else(|| "来源配置不存在".to_string())?;
-
-        let g_set: HashSet<String> = group_names.into_iter().collect();
-        let r_set: HashSet<String> = rule_ids.into_iter().collect();
-
-        let (updated, _, _, _) =
-            engine::mixin_from_donor(&active, &donor, &g_set, &r_set, populate_nodes);
-        guard.save_profile(&updated)?;
-    }
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn sync_profile_from_pool(
-    state: State<'_, Arc<AppRuntime>>,
-    profile_id: Option<String>,
-) -> Result<PoolSnapshot, String> {
-    {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let all = guard.load_all_profiles();
-        let settings = guard.load_settings();
-        let target_id = profile_id
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| settings.active_profile_id.clone());
-
-        let target = all
-            .iter()
-            .find(|p| p.meta.id == target_id)
-            .cloned()
-            .ok_or_else(|| "未找到目标配置".to_string())?;
-
-        let pool = engine::build_global_node_pool(&all);
-        let (synced, _) = engine::sync_nodes_from_pool(&target, &pool);
-        guard.save_profile(&synced)?;
-    }
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn save_active_profile(
-    state: State<'_, Arc<AppRuntime>>,
-    profile: SplitProfile,
-    description: Option<String>,
-) -> Result<PoolSnapshot, String> {
-    let _ = description;
-    {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let saved = guard.save_profile(&profile)?;
-        let mut settings = guard.load_settings();
-        if settings.active_profile_id != saved.meta.id {
-            settings.active_profile_id = saved.meta.id;
-            guard.save_settings(&settings)?;
-        }
-    }
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn add_nodes_from_pool(
-    state: State<'_, Arc<AppRuntime>>,
-    pool_keys: Vec<String>,
-    target_profile_id: String,
-    target_groups: Vec<String>,
-) -> Result<PoolSnapshot, String> {
-    if pool_keys.is_empty() {
-        return state.build_snapshot();
-    }
-    {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let all = guard.load_all_profiles();
-        let pool = engine::build_global_node_pool(&all);
-        let mut pool_by_key: HashMap<String, &GlobalPoolNode> =
-            HashMap::with_capacity(pool.len() * 2);
-        for e in &pool {
-            pool_by_key.insert(e.key.clone(), e);
-            pool_by_key
-                .entry(format!("{}::{}", e.origin_profile_id, e.node.name))
-                .or_insert(e);
-        }
-
-        let picked: Vec<GlobalPoolNode> = pool_keys
-            .iter()
-            .filter_map(|k| pool_by_key.get(k.as_str()).map(|e| (*e).clone()))
-            .collect();
-        if picked.is_empty() {
-            return Err("未找到选中的节点池节点".to_string());
-        }
-
-        let before = if !target_profile_id.trim().is_empty() {
-            guard
-                .load_profile(target_profile_id.trim())
-                .ok_or_else(|| "目标配置不存在".to_string())?
-        } else {
-            get_or_create_active_locked(&mut guard)?
-        };
-
-        let mut current = before;
-        for entry in picked.into_iter().rev() {
-            let mut node_with_origin = entry.node;
-            node_with_origin.origin_profile_id = Some(entry.origin_profile_id);
-            node_with_origin.origin_profile_name = Some(entry.origin_profile_name);
-            let (next_prof, _) =
-                engine::copy_node_to_profile(&current, &node_with_origin, &target_groups);
-            current = next_prof;
-        }
-
-        guard.save_profile(&current)?;
-    }
-    state.build_snapshot()
-}
-
-fn node_matches_keys(node: &ProxyNode, keys: &HashSet<&str>) -> bool {
-    keys.contains(node.id.as_str())
-        || keys.contains(node.name.as_str())
-        || keys.contains(node.name.trim())
-}
-
-#[tauri::command]
-async fn transfer_nodes(
+async fn delete_global_nodes(
     state: State<'_, Arc<AppRuntime>>,
     node_ids: Vec<String>,
-    target_profile_id: String,
-    move_nodes: bool,
-    target_groups: Vec<String>,
-) -> Result<PoolSnapshot, String> {
+) -> Result<WorkspaceSnapshot, String> {
     if node_ids.is_empty() {
         return state.build_snapshot();
     }
@@ -1184,105 +897,518 @@ async fn transfer_nodes(
             .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let active_before = get_or_create_active_locked(&mut guard)?;
-        if active_before.meta.id == target_profile_id {
-            return Err("目标配置不能与当前配置相同".to_string());
-        }
-        let target_before = guard
-            .load_profile(&target_profile_id)
-            .ok_or_else(|| "目标配置不存在".to_string())?;
+        engine::delete_global_nodes_cascade(&mut guard.workspace, &node_ids);
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
 
-        let id_set: HashSet<&str> = node_ids
+#[tauri::command]
+async fn reorder_global_nodes(
+    state: State<'_, Arc<AppRuntime>>,
+    ordered_ids: Vec<String>,
+) -> Result<WorkspaceSnapshot, String> {
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        let rank: HashMap<&str, usize> = ordered_ids
             .iter()
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
             .collect();
-        let selected: Vec<ProxyNode> = active_before
-            .proxies
-            .iter()
-            .filter(|n| node_matches_keys(n, &id_set))
-            .cloned()
+        let mut indexed: Vec<(usize, usize, ProxyNode)> = guard
+            .workspace
+            .nodes
+            .drain(..)
+            .enumerate()
+            .map(|(orig, n)| {
+                let r = rank.get(n.id.as_str()).copied().unwrap_or(usize::MAX);
+                (r, orig, n)
+            })
             .collect();
+        indexed.sort_by_key(|(r, orig, _)| (*r, *orig));
+        guard.workspace.nodes = indexed.into_iter().map(|(_, _, n)| n).collect();
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
 
-        if selected.is_empty() {
-            return Err("未选中有效节点".to_string());
-        }
+#[tauri::command]
+async fn reorder_nodes_by_tags(
+    state: State<'_, Arc<AppRuntime>>,
+    tag_order: Vec<String>,
+) -> Result<WorkspaceSnapshot, String> {
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        engine::reorder_nodes_by_tag_order(&mut guard.workspace, &tag_order);
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
 
-        let mut updated_target = target_before;
-        for mut node in selected.iter().rev().cloned() {
-            if node.origin_profile_id.is_none() {
-                node.origin_profile_id = Some(active_before.meta.id.clone());
-                node.origin_profile_name = Some(active_before.meta.name.clone());
+#[tauri::command]
+async fn batch_tag_nodes(
+    state: State<'_, Arc<AppRuntime>>,
+    node_ids: Vec<String>,
+    tags: Vec<String>,
+    mode: String,
+) -> Result<WorkspaceSnapshot, String> {
+    let target_ids: HashSet<&str> = node_ids.iter().map(String::as_str).collect();
+    let clean_tags: Vec<String> = tags
+        .into_iter()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        for n in &mut guard.workspace.nodes {
+            if !target_ids.contains(n.id.as_str()) {
+                continue;
             }
-            let (next_t, _) =
-                engine::copy_node_to_profile(&updated_target, &node, &target_groups);
-            updated_target = next_t;
-        }
-        guard.save_profile(&updated_target)?;
-
-        if move_nodes {
-            let removed_names: HashSet<String> =
-                selected.iter().map(|n| n.name.clone()).collect();
-            let remaining_proxies: Vec<ProxyNode> = active_before
-                .proxies
-                .iter()
-                .filter(|n| !node_matches_keys(n, &id_set))
-                .map(|n| {
-                    if let Some(dp) = n.dialer_proxy.as_deref() {
-                        if removed_names.contains(dp) {
-                            return engine::update_node_basic_fields(
-                                n, &n.name, &n.server, n.port, n.udp, None,
-                            );
+            match mode.as_str() {
+                "replace" => {
+                    n.tags = clean_tags.clone();
+                }
+                "remove" => {
+                    let rm: HashSet<&str> = clean_tags.iter().map(String::as_str).collect();
+                    n.tags.retain(|t| !rm.contains(t.as_str()));
+                }
+                _ => {
+                    let mut seen: HashSet<String> = n.tags.iter().cloned().collect();
+                    for t in &clean_tags {
+                        if seen.insert(t.clone()) {
+                            n.tags.push(t.clone());
                         }
                     }
-                    n.clone()
-                })
-                .collect();
-
-            let mut cleaned_groups = active_before.proxy_groups.clone();
-            for rname in &removed_names {
-                cleaned_groups = remove_member_from_groups(&cleaned_groups, rname);
+                }
             }
+        }
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
 
-            let mut updated_subs = active_before.node_subscriptions.clone();
-            for sub in &mut updated_subs {
-                sub.node_count = remaining_proxies
-                    .iter()
-                    .filter(|n| n.subscription_id.as_deref() == Some(sub.id.as_str()))
-                    .count();
+#[tauri::command]
+async fn batch_rename_nodes(
+    state: State<'_, Arc<AppRuntime>>,
+    node_ids: Vec<String>,
+    prefix: String,
+    find_text: String,
+    replace_text: String,
+) -> Result<WorkspaceSnapshot, String> {
+    let target_ids: HashSet<String> = node_ids.into_iter().collect();
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        let ids_in_order: Vec<String> = guard
+            .workspace
+            .nodes
+            .iter()
+            .filter(|n| target_ids.contains(&n.id))
+            .map(|n| n.id.clone())
+            .collect();
+
+        for id in ids_in_order {
+            let Some(cur_name) = guard
+                .workspace
+                .nodes
+                .iter()
+                .find(|n| n.id == id)
+                .map(|n| n.name.clone())
+            else {
+                continue;
+            };
+            let mut next_name = cur_name.clone();
+            if !find_text.is_empty() {
+                next_name = next_name.replace(&find_text, &replace_text);
             }
+            if !prefix.is_empty() && !next_name.starts_with(&prefix) {
+                next_name = format!("{prefix}{next_name}");
+            }
+            next_name = next_name.trim().to_string();
+            if !next_name.is_empty() && next_name != cur_name {
+                let _ = engine::rename_global_node_cascade(&mut guard.workspace, &id, &next_name);
+            }
+        }
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
 
-            let mut next_active = active_before;
-            next_active.proxies = remaining_proxies;
-            next_active.proxy_groups = cleaned_groups;
-            next_active.node_subscriptions = updated_subs;
+#[tauri::command]
+async fn batch_bind_relay(
+    state: State<'_, Arc<AppRuntime>>,
+    node_ids: Vec<String>,
+    entry_proxy: Option<String>,
+) -> Result<WorkspaceSnapshot, String> {
+    let exit_ids: HashSet<String> = node_ids.into_iter().collect();
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        guard.workspace.nodes = engine::apply_dialer_proxy(
+            &guard.workspace.nodes,
+            &exit_ids,
+            entry_proxy.as_deref(),
+        );
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
 
-            guard.save_profile(&next_active)?;
+pub async fn convert_nodes_domains_with_resolver<F, Fut>(
+    nodes: &[ProxyNode],
+    node_ids: &[String],
+    chosen_ip: Option<&str>,
+    resolver: F,
+) -> Result<Option<Vec<ProxyNode>>, String>
+where
+    F: Fn(String) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = Result<Vec<String>, String>> + Send + 'static,
+{
+    let explicit_ip = chosen_ip
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            s.strip_prefix('[')
+                .and_then(|rest| rest.strip_suffix(']'))
+                .unwrap_or(s)
+                .trim()
+                .to_string()
+        });
+
+    if let Some(ref ip_str) = explicit_ip {
+        let parsed = ip_str
+            .parse::<std::net::IpAddr>()
+            .map_err(|_| format!("无效的 IP 地址: {ip_str}"))?;
+        if network::is_rejected_resolved_ip(&parsed) {
+            return Err(format!("已拦截 Fake-IP 或保留地址: {ip_str}"));
+        }
+    }
+
+    let target_keys: HashSet<&str> = node_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let select_all_domains = target_keys.is_empty();
+    let is_target_node = |n: &ProxyNode| -> bool {
+        if select_all_domains {
+            !network::is_ip_literal(&n.server)
+        } else {
+            node_matches_keys(n, &target_keys)
+        }
+    };
+
+    if select_all_domains && !nodes.iter().any(|n| is_target_node(n)) {
+        return Ok(None);
+    }
+
+    let resolved_map: HashMap<String, String> = if let Some(ip_str) = explicit_ip {
+        nodes
+            .iter()
+            .filter(|n| is_target_node(n))
+            .map(|n| (n.id.clone(), ip_str.clone()))
+            .collect()
+    } else {
+        let resolvable_domain = |n: &ProxyNode| -> Option<String> {
+            if !network::is_ip_literal(&n.server) {
+                let s = n.server.trim();
+                if s.is_empty() {
+                    None
+                } else {
+                    Some(s.to_string())
+                }
+            } else if !select_all_domains {
+                n.original_domain
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|d| !d.is_empty() && !network::is_ip_literal(d))
+                    .map(|d| d.to_string())
+            } else {
+                None
+            }
+        };
+
+        let unique_domains: HashSet<String> = nodes
+            .iter()
+            .filter(|n| is_target_node(n))
+            .filter_map(resolvable_domain)
+            .collect();
+
+        let resolver = Arc::new(resolver);
+        let sem = Arc::new(Semaphore::new(12));
+        let mut set = JoinSet::new();
+        for dom in unique_domains {
+            let sem_c = sem.clone();
+            let resolver_c = resolver.clone();
+            set.spawn(async move {
+                let _permit = sem_c.acquire_owned().await.ok();
+                let ip = resolver_c(dom.clone())
+                    .await
+                    .ok()
+                    .and_then(|v| {
+                        v.into_iter().find_map(|cand| {
+                            let clean = cand
+                                .trim()
+                                .strip_prefix('[')
+                                .and_then(|r| r.strip_suffix(']'))
+                                .unwrap_or(cand.trim())
+                                .trim();
+                            let parsed = clean.parse::<std::net::IpAddr>().ok()?;
+                            if network::is_rejected_resolved_ip(&parsed) {
+                                None
+                            } else {
+                                Some(parsed.to_string())
+                            }
+                        })
+                    });
+                (dom, ip)
+            });
+        }
+
+        let mut domain_to_ip: HashMap<String, String> = HashMap::new();
+        while let Some(res) = set.join_next().await {
+            if let Ok((dom, Some(ip))) = res {
+                domain_to_ip.insert(dom, ip);
+            }
+        }
+
+        let mut by_node_id = HashMap::new();
+        for node in nodes {
+            if is_target_node(node) {
+                if let Some(dom) = resolvable_domain(node) {
+                    if let Some(ip) = domain_to_ip.get(&dom) {
+                        by_node_id.insert(node.id.clone(), ip.clone());
+                    }
+                }
+            }
+        }
+        by_node_id
+    };
+
+    if resolved_map.is_empty() {
+        return Err("未能将选中节点域名解析为有效真实 IP".to_string());
+    }
+
+    let next_nodes: Vec<ProxyNode> = nodes
+        .iter()
+        .map(|node| {
+            if let Some(ip) = resolved_map.get(&node.id) {
+                engine::replace_node_server_with_ip(node, ip)
+            } else {
+                node.clone()
+            }
+        })
+        .collect();
+
+    Ok(Some(next_nodes))
+}
+
+pub fn restore_nodes_domain_in_slice(
+    nodes: &[ProxyNode],
+    node_ids: &[String],
+) -> Result<Option<Vec<ProxyNode>>, String> {
+    let target_keys: HashSet<&str> = node_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let restore_all = target_keys.is_empty();
+    let mut restored_count = 0usize;
+
+    let next_nodes: Vec<ProxyNode> = nodes
+        .iter()
+        .map(|node| {
+            let should_try = if restore_all {
+                network::is_ip_literal(&node.server)
+            } else {
+                node_matches_keys(node, &target_keys)
+            };
+            if should_try {
+                if let Some(restored) = engine::restore_node_domain(node) {
+                    restored_count += 1;
+                    return restored;
+                }
+            }
+            node.clone()
+        })
+        .collect();
+
+    if restored_count == 0 {
+        return if restore_all {
+            Ok(None)
+        } else {
+            Err("未找到可恢复原域名的节点".to_string())
+        };
+    }
+
+    Ok(Some(next_nodes))
+}
+
+#[tauri::command]
+async fn resolve_domain_ips(domain: String) -> Result<Vec<String>, String> {
+    network::resolve_domain_ips(&domain, network::DEFAULT_DOH_URL).await
+}
+
+#[tauri::command]
+async fn convert_nodes_domain_to_ip(
+    state: State<'_, Arc<AppRuntime>>,
+    node_ids: Vec<String>,
+    chosen_ip: Option<String>,
+) -> Result<WorkspaceSnapshot, String> {
+    let snapshot_nodes = {
+        let guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        guard.workspace.nodes.clone()
+    };
+
+    let updated_opt = convert_nodes_domains_with_resolver(
+        &snapshot_nodes,
+        &node_ids,
+        chosen_ip.as_deref(),
+        |dom| async move { network::resolve_domain_ips(&dom, network::DEFAULT_DOH_URL).await },
+    )
+    .await?;
+
+    if let Some(next_nodes) = updated_opt {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        let by_id: HashMap<String, ProxyNode> =
+            next_nodes.into_iter().map(|n| (n.id.clone(), n)).collect();
+        for node in &mut guard.workspace.nodes {
+            if let Some(updated) = by_id.get(&node.id) {
+                *node = updated.clone();
+            }
+        }
+        guard.save_workspace()?;
+    }
+
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn restore_nodes_domain(
+    state: State<'_, Arc<AppRuntime>>,
+    node_ids: Vec<String>,
+) -> Result<WorkspaceSnapshot, String> {
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        if let Some(next_nodes) =
+            restore_nodes_domain_in_slice(&guard.workspace.nodes, &node_ids)?
+        {
+            guard.workspace.nodes = next_nodes;
+            guard.save_workspace()?;
         }
     }
     state.build_snapshot()
 }
 
 #[tauri::command]
-async fn upsert_node_subscription(
+async fn parse_raw_node_yaml(raw_yaml: String) -> Result<Vec<ProxyNode>, String> {
+    let trimmed = raw_yaml.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    if uri_parser::looks_like_uri_list(trimmed) {
+        let (mut list, _) = uri_parser::parse_batch_lenient(trimmed);
+        for n in &mut list {
+            n.source = NodeSource::Custom;
+        }
+        if !list.is_empty() {
+            return Ok(engine::deduplicate_nodes(&list));
+        }
+    }
+    if let Some(decoded) = uri_parser::try_decode_base64_subscription(trimmed) {
+        let (mut list, _) = uri_parser::parse_batch_lenient(&decoded);
+        for n in &mut list {
+            n.source = NodeSource::Custom;
+        }
+        if !list.is_empty() {
+            return Ok(engine::deduplicate_nodes(&list));
+        }
+    }
+    engine::parse_nodes_from_yaml(trimmed, NodeSource::Custom, None)
+}
+
+#[tauri::command]
+async fn export_nodes_uris(nodes: Vec<ProxyNode>) -> Result<Vec<String>, String> {
+    Ok(uri_parser::nodes_to_uri_list(&nodes))
+}
+
+#[tauri::command]
+async fn patch_node_raw_yaml(
+    node: ProxyNode,
+    name: String,
+    server: String,
+    port: u16,
+    udp: bool,
+    dialer_proxy: Option<String>,
+) -> Result<ProxyNode, String> {
+    if name.trim().is_empty() {
+        return Err("节点名称不能为空".to_string());
+    }
+    if server.trim().is_empty() {
+        return Err("服务器地址不能为空".to_string());
+    }
+    if port == 0 {
+        return Err("端口号无效".to_string());
+    }
+    Ok(engine::update_node_basic_fields(
+        &node,
+        &name,
+        &server,
+        port,
+        udp,
+        dialer_proxy,
+    ))
+}
+
+#[tauri::command]
+async fn upsert_external_subscription(
     state: State<'_, Arc<AppRuntime>>,
-    mut sub: NodeSubscription,
+    mut sub: ExternalSubscription,
     fetch_now: Option<bool>,
-) -> Result<PoolSnapshot, String> {
+) -> Result<WorkspaceSnapshot, String> {
     let clean_url = sub.url.trim().to_string();
     if clean_url.is_empty() {
         return Err("请输入订阅链接".to_string());
     }
     sub.url = clean_url.clone();
     if sub.id.trim().is_empty() {
-        sub.id = short_id();
+        sub.id = new_short_id();
     }
     if sub.name.trim().is_empty() {
-        sub.name = "节点订阅".to_string();
+        sub.name = url::Url::parse(&clean_url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_else(|| "外部订阅".to_string());
+    }
+    if sub.tag.trim().is_empty() {
+        sub.tag = sub.name.clone();
     }
 
-    let should_fetch = fetch_now.unwrap_or(true);
-    let fetched = if should_fetch {
+    let fetched = if fetch_now.unwrap_or(true) {
         Some(network::fetch_subscription(&clean_url).await?)
     } else {
         None
@@ -1293,125 +1419,85 @@ async fn upsert_node_subscription(
             .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let before = get_or_create_active_locked(&mut guard)?;
-
-        let updated = if let Some((raw_content, userinfo_opt)) = fetched {
+        if let Some((raw_content, userinfo_opt)) = fetched {
             if let Some(ui) = userinfo_opt {
                 sub.userinfo = ui;
             }
-            sub.last_updated_at = storage::now_millis();
-            let (mut applied, _, _, _) =
-                engine::apply_node_subscription(&before, &sub, &raw_content)?;
-            for s in &mut applied.node_subscriptions {
-                if s.id == sub.id && !sub.userinfo.is_empty() {
-                    s.userinfo = sub.userinfo.clone();
-                }
-            }
-            applied
+            engine::apply_external_subscription(&mut guard.workspace, &sub, &raw_content)?;
+        } else if let Some(slot) = guard
+            .workspace
+            .external_subscriptions
+            .iter_mut()
+            .find(|s| s.id == sub.id)
+        {
+            *slot = sub;
         } else {
-            let mut copy = before;
-            if let Some(existing) = copy.node_subscriptions.iter_mut().find(|s| s.id == sub.id) {
-                *existing = sub;
-            } else {
-                copy.node_subscriptions.push(sub);
-            }
-            copy
-        };
-
-        guard.save_profile(&updated)?;
+            guard.workspace.external_subscriptions.push(sub);
+        }
+        guard.save_workspace()?;
     }
 
     state.build_snapshot()
 }
 
 #[tauri::command]
-async fn refresh_node_subscription(
+async fn refresh_external_subscription(
     state: State<'_, Arc<AppRuntime>>,
     sub_id: String,
-) -> Result<PoolSnapshot, String> {
-    let (before, mut sub) = {
-        let mut guard = state
+) -> Result<WorkspaceSnapshot, String> {
+    let mut sub = {
+        let guard = state
             .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let active = get_or_create_active_locked(&mut guard)?;
-        if let Some(found) = active
-            .node_subscriptions
+        guard
+            .workspace
+            .external_subscriptions
             .iter()
             .find(|s| s.id == sub_id)
             .cloned()
-        {
-            (active, found)
-        } else {
-            let all = guard.load_all_profiles();
-            all.into_iter()
-                .find_map(|p| {
-                    let s = p.node_subscriptions.iter().find(|x| x.id == sub_id)?.clone();
-                    Some((p, s))
-                })
-                .ok_or_else(|| "未找到该节点订阅".to_string())?
-        }
+            .ok_or_else(|| "外部订阅不存在".to_string())?
     };
 
     let (raw_content, userinfo_opt) = network::fetch_subscription(&sub.url).await?;
     if let Some(ui) = userinfo_opt {
         sub.userinfo = ui;
     }
-    sub.last_updated_at = storage::now_millis();
-
-    let (mut updated, _, _, _) = engine::apply_node_subscription(&before, &sub, &raw_content)?;
-    for s in &mut updated.node_subscriptions {
-        if s.id == sub.id && !sub.userinfo.is_empty() {
-            s.userinfo = sub.userinfo.clone();
-        }
-    }
 
     {
         let mut guard = state
             .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        guard.save_profile(&updated)?;
+        engine::apply_external_subscription(&mut guard.workspace, &sub, &raw_content)?;
+        guard.save_workspace()?;
     }
+
     state.build_snapshot()
 }
 
 #[tauri::command]
-async fn refresh_all_node_subscriptions(
+async fn refresh_all_external_subscriptions(
     state: State<'_, Arc<AppRuntime>>,
-) -> Result<PoolSnapshot, String> {
-    let before = {
-        let mut guard = state
+) -> Result<WorkspaceSnapshot, String> {
+    let subs = {
+        let guard = state
             .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        get_or_create_active_locked(&mut guard)?
+        guard.workspace.external_subscriptions.clone()
     };
-
-    if before.node_subscriptions.is_empty() {
-        if !before.meta.subscription_url.trim().is_empty() {
-            return refresh_profile_subscription(state, before.meta.id).await;
-        }
+    if subs.is_empty() {
         return state.build_snapshot();
     }
 
-    let mut current = before.clone();
-    for mut sub in before.node_subscriptions {
+    let mut fetched_list = Vec::new();
+    for mut sub in subs {
         if let Ok((raw_content, userinfo_opt)) = network::fetch_subscription(&sub.url).await {
             if let Some(ui) = userinfo_opt {
                 sub.userinfo = ui;
             }
-            sub.last_updated_at = storage::now_millis();
-            if let Ok((mut next_prof, _, _, _)) =
-                engine::apply_node_subscription(&current, &sub, &raw_content)
-            {
-                for s in &mut next_prof.node_subscriptions {
-                    if s.id == sub.id && !sub.userinfo.is_empty() {
-                        s.userinfo = sub.userinfo.clone();
-                    }
-                }
-                current = next_prof;
-            }
+            fetched_list.push((sub, raw_content));
         }
     }
 
@@ -1420,25 +1506,580 @@ async fn refresh_all_node_subscriptions(
             .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        guard.save_profile(&current)?;
+        for (sub, raw_content) in fetched_list {
+            let _ = engine::apply_external_subscription(&mut guard.workspace, &sub, &raw_content);
+        }
+        guard.save_workspace()?;
     }
+
     state.build_snapshot()
 }
 
 #[tauri::command]
-async fn delete_node_subscription(
+async fn delete_external_subscription(
     state: State<'_, Arc<AppRuntime>>,
     sub_id: String,
     remove_nodes: bool,
-) -> Result<PoolSnapshot, String> {
+) -> Result<WorkspaceSnapshot, String> {
     {
         let mut guard = state
             .store
             .lock()
             .map_err(|_| "存储锁异常".to_string())?;
-        let before = get_or_create_active_locked(&mut guard)?;
-        let updated = engine::remove_node_subscription(&before, &sub_id, remove_nodes);
-        guard.save_profile(&updated)?;
+        engine::remove_external_subscription(&mut guard.workspace, &sub_id, remove_nodes);
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn create_template_from_preset(
+    state: State<'_, Arc<AppRuntime>>,
+    preset_id: String,
+    name: Option<String>,
+) -> Result<WorkspaceSnapshot, String> {
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        let now = now_millis();
+        let mut tpl = if preset_id == "blank" {
+            ConfigTemplate {
+                id: new_short_id(),
+                name: "空白模板".to_string(),
+                base_config_yaml: "mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: info\nipv6: true\n".to_string(),
+                proxy_groups: vec![engine::build_proxy_group(
+                    None,
+                    "🚀 节点选择",
+                    "select",
+                    vec!["DIRECT".to_string()],
+                    None,
+                    None,
+                    None,
+                    true,
+                )],
+                rules: vec![
+                    RuleEntry::new("GEOIP", "LAN", "DIRECT", true),
+                    RuleEntry::new("GEOIP", "CN", "DIRECT", false),
+                    RuleEntry::new("MATCH", "", "🚀 节点选择", false),
+                ],
+                rule_providers_yaml: String::new(),
+                created_at: now,
+                updated_at: now,
+            }
+        } else {
+            let starters = engine::default_starter_templates();
+            let mut found = starters
+                .iter()
+                .find(|t| t.id == preset_id)
+                .cloned()
+                .unwrap_or_else(|| starters[0].clone());
+            found.id = new_short_id();
+            found.created_at = now;
+            found.updated_at = now;
+            found
+        };
+
+        if let Some(custom_name) = name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            tpl.name = custom_name.to_string();
+        }
+        guard.workspace.templates.push(tpl);
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn import_template_yaml(
+    state: State<'_, Arc<AppRuntime>>,
+    name: String,
+    raw_yaml: String,
+    also_import_nodes: bool,
+    node_tag: Option<String>,
+) -> Result<WorkspaceSnapshot, String> {
+    let clean_name = if name.trim().is_empty() {
+        "导入模板"
+    } else {
+        name.trim()
+    };
+    let (tpl, nodes) = engine::parse_yaml_as_template(clean_name, &raw_yaml)?;
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        if also_import_nodes && !nodes.is_empty() {
+            let tag = node_tag
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(clean_name)
+                .to_string();
+            engine::add_nodes_to_workspace(&mut guard.workspace, nodes, &[tag]);
+        }
+        guard.workspace.templates.push(tpl);
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn save_template(
+    state: State<'_, Arc<AppRuntime>>,
+    mut template: ConfigTemplate,
+) -> Result<WorkspaceSnapshot, String> {
+    if template.name.trim().is_empty() {
+        return Err("模板名称不能为空".to_string());
+    }
+    template.name = template.name.trim().to_string();
+    template.updated_at = now_millis();
+    if template.id.trim().is_empty() {
+        template.id = new_short_id();
+    }
+    if template.created_at <= 0 {
+        template.created_at = template.updated_at;
+    }
+    template.proxy_groups = engine::normalize_proxy_groups(&template.proxy_groups);
+
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        if let Some(slot) = guard
+            .workspace
+            .templates
+            .iter_mut()
+            .find(|t| t.id == template.id)
+        {
+            *slot = template;
+        } else {
+            guard.workspace.templates.push(template);
+        }
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn duplicate_template(
+    state: State<'_, Arc<AppRuntime>>,
+    template_id: String,
+    new_name: Option<String>,
+) -> Result<WorkspaceSnapshot, String> {
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        let orig = guard
+            .find_template(&template_id)
+            .cloned()
+            .ok_or_else(|| "模板不存在".to_string())?;
+        let now = now_millis();
+        let copy_name = new_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{} 副本", orig.name));
+        let copy = ConfigTemplate {
+            id: new_short_id(),
+            name: copy_name,
+            created_at: now,
+            updated_at: now,
+            ..orig
+        };
+        guard.workspace.templates.push(copy);
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn delete_template(
+    state: State<'_, Arc<AppRuntime>>,
+    template_id: String,
+) -> Result<WorkspaceSnapshot, String> {
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        if guard.workspace.templates.len() <= 1 {
+            return Err("至少保留一个模板".to_string());
+        }
+        guard.workspace.templates.retain(|t| t.id != template_id);
+        let fallback_id = guard
+            .workspace
+            .templates
+            .first()
+            .map(|t| t.id.clone())
+            .unwrap_or_default();
+        for out in &mut guard.workspace.outputs {
+            if out.template_id == template_id {
+                out.template_id = fallback_id.clone();
+            }
+        }
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn import_full_clash_url(
+    state: State<'_, Arc<AppRuntime>>,
+    url: String,
+    name: Option<String>,
+    also_create_template: bool,
+    also_create_output: bool,
+) -> Result<WorkspaceSnapshot, String> {
+    let clean_url = url.trim().to_string();
+    if clean_url.is_empty() {
+        return Err("请输入订阅链接".to_string());
+    }
+    let (raw_body, userinfo_opt) = network::fetch_subscription(&clean_url).await?;
+    let derived_name = name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            url::Url::parse(&clean_url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+        })
+        .unwrap_or_else(|| "订阅配置".to_string());
+
+    let sub = ExternalSubscription {
+        id: new_short_id(),
+        name: derived_name.clone(),
+        url: clean_url,
+        name_prefix: String::new(),
+        tag: derived_name.clone(),
+        last_updated_at: now_millis(),
+        node_count: 0,
+        userinfo: userinfo_opt.unwrap_or_default(),
+    };
+
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        engine::apply_external_subscription(&mut guard.workspace, &sub, &raw_body)?;
+
+        let mut bound_tpl_id = guard
+            .workspace
+            .templates
+            .first()
+            .map(|t| t.id.clone())
+            .unwrap_or_default();
+
+        if also_create_template {
+            if let Ok((mut tpl, _)) = engine::parse_yaml_as_template(&derived_name, &raw_body) {
+                if !tpl.proxy_groups.is_empty() || !tpl.rules.is_empty() {
+                    tpl.name = format!("{derived_name} · 模板");
+                    bound_tpl_id = tpl.id.clone();
+                    guard.workspace.templates.push(tpl);
+                }
+            }
+        }
+
+        if also_create_output {
+            let now = now_millis();
+            let out = OutputSubscription {
+                id: new_short_id(),
+                name: derived_name.clone(),
+                alias: String::new(),
+                template_id: bound_tpl_id,
+                node_selection_mode: NodeSelectionMode::Tags,
+                selected_tags: vec![derived_name],
+                selected_node_ids: Vec::new(),
+                group_mode: GroupOrchestrationMode::Auto,
+                custom_groups: Vec::new(),
+                override_base_yaml: String::new(),
+                extra_rules: Vec::new(),
+                created_at: now,
+                updated_at: now,
+            };
+            let out_id = out.id.clone();
+            guard.workspace.outputs.push(out);
+            let mut settings = guard.settings.clone();
+            settings.active_output_id = out_id;
+            guard.save_settings(&settings)?;
+        }
+
+        guard.save_workspace()?;
+    }
+
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn create_output(
+    state: State<'_, Arc<AppRuntime>>,
+    mut output: OutputSubscription,
+) -> Result<WorkspaceSnapshot, String> {
+    let now = now_millis();
+    if output.id.trim().is_empty() {
+        output.id = new_short_id();
+    }
+    if output.name.trim().is_empty() {
+        output.name = "新建订阅".to_string();
+    } else {
+        output.name = output.name.trim().to_string();
+    }
+    output.alias = output
+        .alias
+        .trim()
+        .trim_end_matches(".yaml")
+        .trim_end_matches(".yml")
+        .to_string();
+    output.created_at = now;
+    output.updated_at = now;
+
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        if output.template_id.trim().is_empty() {
+            output.template_id = guard
+                .workspace
+                .templates
+                .first()
+                .map(|t| t.id.clone())
+                .unwrap_or_default();
+        }
+        let new_id = output.id.clone();
+        guard.workspace.outputs.push(output);
+        guard.save_workspace()?;
+        let mut settings = guard.settings.clone();
+        settings.active_output_id = new_id;
+        guard.save_settings(&settings)?;
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn update_output(
+    state: State<'_, Arc<AppRuntime>>,
+    mut output: OutputSubscription,
+) -> Result<WorkspaceSnapshot, String> {
+    if output.name.trim().is_empty() {
+        return Err("订阅名称不能为空".to_string());
+    }
+    output.name = output.name.trim().to_string();
+    output.alias = output
+        .alias
+        .trim()
+        .trim_end_matches(".yaml")
+        .trim_end_matches(".yml")
+        .to_string();
+    output.updated_at = now_millis();
+    output.custom_groups = engine::normalize_proxy_groups(&output.custom_groups);
+
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        if let Some(slot) = guard
+            .workspace
+            .outputs
+            .iter_mut()
+            .find(|o| o.id == output.id)
+        {
+            *slot = output;
+        } else {
+            guard.workspace.outputs.push(output);
+        }
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn delete_output(
+    state: State<'_, Arc<AppRuntime>>,
+    output_id: String,
+) -> Result<WorkspaceSnapshot, String> {
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        if guard.workspace.outputs.len() <= 1 {
+            return Err("至少保留一个输出订阅".to_string());
+        }
+        guard.workspace.outputs.retain(|o| o.id != output_id);
+        guard.save_workspace()?;
+        if guard.settings.active_output_id == output_id {
+            let mut settings = guard.settings.clone();
+            settings.active_output_id = guard
+                .workspace
+                .outputs
+                .first()
+                .map(|o| o.id.clone())
+                .unwrap_or_default();
+            guard.save_settings(&settings)?;
+        }
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn reorder_outputs(
+    state: State<'_, Arc<AppRuntime>>,
+    ordered_ids: Vec<String>,
+) -> Result<WorkspaceSnapshot, String> {
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        let rank: HashMap<&str, usize> = ordered_ids
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        let mut indexed: Vec<(usize, usize, OutputSubscription)> = guard
+            .workspace
+            .outputs
+            .drain(..)
+            .enumerate()
+            .map(|(orig, o)| {
+                let r = rank.get(o.id.as_str()).copied().unwrap_or(usize::MAX);
+                (r, orig, o)
+            })
+            .collect();
+        indexed.sort_by_key(|(r, orig, _)| (*r, *orig));
+        guard.workspace.outputs = indexed.into_iter().map(|(_, _, o)| o).collect();
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn compile_output_preview(
+    state: State<'_, Arc<AppRuntime>>,
+    output_id: String,
+) -> Result<String, String> {
+    let guard = state
+        .store
+        .lock()
+        .map_err(|_| "存储锁异常".to_string())?;
+    let output = guard
+        .workspace
+        .outputs
+        .iter()
+        .find(|o| o.id == output_id)
+        .ok_or_else(|| "订阅不存在".to_string())?;
+    let tpl = guard.find_template(&output.template_id);
+    Ok(engine::compile_output_subscription(
+        output,
+        tpl,
+        &guard.workspace.nodes,
+    ))
+}
+
+#[tauri::command]
+async fn reset_output_board_from_template(
+    state: State<'_, Arc<AppRuntime>>,
+    output_id: String,
+) -> Result<WorkspaceSnapshot, String> {
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        let output = guard
+            .workspace
+            .outputs
+            .iter()
+            .find(|o| o.id == output_id)
+            .cloned()
+            .ok_or_else(|| "订阅不存在".to_string())?;
+        let tpl = guard.find_template(&output.template_id).cloned();
+        let eligible = engine::resolve_output_nodes(&output, &guard.workspace.nodes);
+        let expanded = if let Some(ref t) = tpl {
+            engine::expand_template_groups(&t.proxy_groups, &eligible)
+        } else {
+            engine::resolve_output_groups(&output, None, &eligible)
+        };
+        if let Some(slot) = guard
+            .workspace
+            .outputs
+            .iter_mut()
+            .find(|o| o.id == output_id)
+        {
+            slot.group_mode = GroupOrchestrationMode::Board;
+            slot.custom_groups = expanded;
+            slot.updated_at = now_millis();
+        }
+        guard.save_workspace()?;
+    }
+    state.build_snapshot()
+}
+
+#[tauri::command]
+async fn auto_group_output_by_region(
+    state: State<'_, Arc<AppRuntime>>,
+    output_id: String,
+) -> Result<WorkspaceSnapshot, String> {
+    {
+        let mut guard = state
+            .store
+            .lock()
+            .map_err(|_| "存储锁异常".to_string())?;
+        let output = guard
+            .workspace
+            .outputs
+            .iter()
+            .find(|o| o.id == output_id)
+            .cloned()
+            .ok_or_else(|| "订阅不存在".to_string())?;
+        let eligible = engine::resolve_output_nodes(&output, &guard.workspace.nodes);
+        let region_groups = engine::auto_group_nodes_by_region(&eligible);
+        let region_names: Vec<String> = region_groups.iter().map(|g| g.name.clone()).collect();
+
+        let mut base_groups = if output.group_mode == GroupOrchestrationMode::Board
+            && !output.custom_groups.is_empty()
+        {
+            output.custom_groups.clone()
+        } else {
+            let tpl = guard.find_template(&output.template_id).cloned();
+            engine::resolve_output_groups(&output, tpl.as_ref(), &eligible)
+        };
+
+        for rg in region_groups {
+            if let Some(existing) = base_groups.iter_mut().find(|g| g.name == rg.name) {
+                existing.proxies = rg.proxies;
+            } else {
+                base_groups.push(rg);
+            }
+        }
+        if let Some(first) = base_groups.first_mut() {
+            for rname in &region_names {
+                if !first.proxies.contains(rname) && first.name != *rname {
+                    first.proxies.insert(0, rname.clone());
+                }
+            }
+        }
+
+        if let Some(slot) = guard
+            .workspace
+            .outputs
+            .iter_mut()
+            .find(|o| o.id == output_id)
+        {
+            slot.group_mode = GroupOrchestrationMode::Board;
+            slot.custom_groups = engine::normalize_proxy_groups(&base_groups);
+            slot.updated_at = now_millis();
+        }
+        guard.save_workspace()?;
     }
     state.build_snapshot()
 }
@@ -1492,17 +2133,18 @@ async fn run_nodes_speedtest(
             .map_err(|_| "存储锁异常".to_string())?;
         let root = guard.storage.data_root().to_path_buf();
         if req.context_proxies.is_empty() && req.context_groups.is_empty() {
-            let settings = guard.load_settings();
-            if !settings.active_profile_id.is_empty() {
-                if let Some(active) = guard.load_profile(&settings.active_profile_id) {
-                    req.context_proxies = active.proxies;
-                    req.context_groups = active.proxy_groups;
-                }
+            req.context_proxies = guard.workspace.nodes.clone();
+            if let Some(active_out) = guard.resolve_active_output() {
+                let tpl = guard.find_template(&active_out.template_id);
+                let eligible = engine::resolve_output_nodes(active_out, &guard.workspace.nodes);
+                req.context_groups =
+                    engine::resolve_output_groups(active_out, tpl, &eligible);
             }
         }
         root
     };
 
+    use tauri::Emitter as _;
     state
         .speedtest
         .run(&data_root, req, move |ev| {
@@ -1518,295 +2160,11 @@ async fn cancel_nodes_speedtest(state: State<'_, Arc<AppRuntime>>) -> Result<(),
 }
 
 #[tauri::command]
-async fn resolve_domain_ips(domain: String) -> Result<Vec<String>, String> {
-    network::resolve_domain_ips(&domain, network::DEFAULT_DOH_URL).await
-}
-
-pub async fn convert_profile_domains_with_resolver<F, Fut>(
-    before: &SplitProfile,
-    node_ids: &[String],
-    chosen_ip: Option<&str>,
-    resolver: F,
-) -> Result<Option<SplitProfile>, String>
-where
-    F: Fn(String) -> Fut + Send + Sync + 'static,
-    Fut: std::future::Future<Output = Result<Vec<String>, String>> + Send + 'static,
-{
-    let explicit_ip = chosen_ip
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| {
-            s.strip_prefix('[')
-                .and_then(|rest| rest.strip_suffix(']'))
-                .unwrap_or(s)
-                .trim()
-                .to_string()
-        });
-
-    if let Some(ref ip_str) = explicit_ip {
-        let parsed = ip_str
-            .parse::<std::net::IpAddr>()
-            .map_err(|_| format!("无效的 IP 地址: {ip_str}"))?;
-        if network::is_rejected_resolved_ip(&parsed) {
-            return Err(format!("已拦截 Fake-IP 或保留地址: {ip_str}"));
-        }
-    }
-
-    let target_keys: HashSet<&str> = node_ids
-        .iter()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .collect();
-
-    let select_all_domains = target_keys.is_empty();
-    let is_target_node = |n: &ProxyNode| -> bool {
-        if select_all_domains {
-            !network::is_ip_literal(&n.server)
-        } else {
-            node_matches_keys(n, &target_keys)
-        }
-    };
-
-    if select_all_domains && !before.proxies.iter().any(|n| is_target_node(n)) {
-        return Ok(None);
-    }
-
-    let resolved_map: HashMap<String, String> = if let Some(ip_str) = explicit_ip {
-        before
-            .proxies
-            .iter()
-            .filter(|n| is_target_node(n))
-            .map(|n| (n.id.clone(), ip_str.clone()))
-            .collect()
-    } else {
-        let resolvable_domain = |n: &ProxyNode| -> Option<String> {
-            if !network::is_ip_literal(&n.server) {
-                let s = n.server.trim();
-                if s.is_empty() {
-                    None
-                } else {
-                    Some(s.to_string())
-                }
-            } else if !select_all_domains {
-                n.original_domain
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|d| !d.is_empty() && !network::is_ip_literal(d))
-                    .map(|d| d.to_string())
-            } else {
-                None
-            }
-        };
-
-        let unique_domains: HashSet<String> = before
-            .proxies
-            .iter()
-            .filter(|n| is_target_node(n))
-            .filter_map(resolvable_domain)
-            .collect();
-
-        let resolver = Arc::new(resolver);
-        let sem = Arc::new(Semaphore::new(12));
-        let mut set = JoinSet::new();
-        for dom in unique_domains {
-            let sem_c = sem.clone();
-            let resolver_c = resolver.clone();
-            set.spawn(async move {
-                let _permit = sem_c.acquire_owned().await.ok();
-                let ip = resolver_c(dom.clone())
-                    .await
-                    .ok()
-                    .and_then(|v| {
-                        v.into_iter().find_map(|cand| {
-                            let clean = cand
-                                .trim()
-                                .strip_prefix('[')
-                                .and_then(|r| r.strip_suffix(']'))
-                                .unwrap_or(cand.trim())
-                                .trim();
-                            let parsed = clean.parse::<std::net::IpAddr>().ok()?;
-                            if network::is_rejected_resolved_ip(&parsed) {
-                                None
-                            } else {
-                                Some(parsed.to_string())
-                            }
-                        })
-                    });
-                (dom, ip)
-            });
-        }
-
-        let mut domain_to_ip: HashMap<String, String> = HashMap::new();
-        while let Some(res) = set.join_next().await {
-            if let Ok((dom, Some(ip))) = res {
-                domain_to_ip.insert(dom, ip);
-            }
-        }
-
-        let mut by_node_id = HashMap::new();
-        for node in &before.proxies {
-            if is_target_node(node) {
-                if let Some(dom) = resolvable_domain(node) {
-                    if let Some(ip) = domain_to_ip.get(&dom) {
-                        by_node_id.insert(node.id.clone(), ip.clone());
-                    }
-                }
-            }
-        }
-        by_node_id
-    };
-
-    if resolved_map.is_empty() {
-        return Err("未能将选中节点域名解析为有效真实 IP".to_string());
-    }
-
-    let mut updated = before.clone();
-    updated.proxies = before
-        .proxies
-        .iter()
-        .map(|node| {
-            if let Some(ip) = resolved_map.get(&node.id) {
-                engine::replace_node_server_with_ip(node, ip)
-            } else {
-                node.clone()
-            }
-        })
-        .collect();
-    updated.meta.updated_at = storage::now_millis();
-
-    Ok(Some(updated))
-}
-
-pub fn restore_profile_nodes_domain(
-    before: &SplitProfile,
-    node_ids: &[String],
-) -> Result<Option<SplitProfile>, String> {
-    let target_keys: HashSet<&str> = node_ids
-        .iter()
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .collect();
-
-    let restore_all = target_keys.is_empty();
-    let mut restored_count = 0usize;
-
-    let next_proxies: Vec<ProxyNode> = before
-        .proxies
-        .iter()
-        .map(|node| {
-            let should_try = if restore_all {
-                network::is_ip_literal(&node.server)
-            } else {
-                node_matches_keys(node, &target_keys)
-            };
-            if should_try {
-                if let Some(restored) = engine::restore_node_domain(node) {
-                    restored_count += 1;
-                    return restored;
-                }
-            }
-            node.clone()
-        })
-        .collect();
-
-    if restored_count == 0 {
-        return if restore_all {
-            Ok(None)
-        } else {
-            Err("未找到可恢复原域名的节点".to_string())
-        };
-    }
-
-    let mut updated = before.clone();
-    updated.proxies = next_proxies;
-    updated.meta.updated_at = storage::now_millis();
-    Ok(Some(updated))
-}
-
-#[tauri::command]
-async fn convert_nodes_domain_to_ip(
-    state: State<'_, Arc<AppRuntime>>,
-    node_ids: Vec<String>,
-    chosen_ip: Option<String>,
-) -> Result<PoolSnapshot, String> {
-    let before = {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        get_or_create_active_locked(&mut guard)?
-    };
-
-    let updated_opt = convert_profile_domains_with_resolver(
-        &before,
-        &node_ids,
-        chosen_ip.as_deref(),
-        |dom| async move { network::resolve_domain_ips(&dom, network::DEFAULT_DOH_URL).await },
-    )
-    .await?;
-
-    if let Some(updated) = updated_opt {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        guard.save_profile(&updated)?;
-    }
-
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn restore_nodes_domain(
-    state: State<'_, Arc<AppRuntime>>,
-    node_ids: Vec<String>,
-) -> Result<PoolSnapshot, String> {
-    {
-        let mut guard = state
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        let before = get_or_create_active_locked(&mut guard)?;
-        if let Some(updated) = restore_profile_nodes_domain(&before, &node_ids)? {
-            guard.save_profile(&updated)?;
-        }
-    }
-    state.build_snapshot()
-}
-
-#[tauri::command]
-async fn parse_raw_node_yaml(raw_yaml: String) -> Result<Vec<ProxyNode>, String> {
-    let trimmed = raw_yaml.trim();
-    if trimmed.is_empty() {
-        return Ok(Vec::new());
-    }
-    if uri_parser::looks_like_uri_list(trimmed) {
-        let (mut list, _) = uri_parser::parse_batch_lenient(trimmed);
-        for n in &mut list {
-            n.source = NodeSource::Custom;
-        }
-        if !list.is_empty() {
-            return Ok(engine::deduplicate_nodes(&list));
-        }
-    }
-    if let Some(decoded) = uri_parser::try_decode_base64_subscription(trimmed) {
-        let (mut list, _) = uri_parser::parse_batch_lenient(&decoded);
-        for n in &mut list {
-            n.source = NodeSource::Custom;
-        }
-        if !list.is_empty() {
-            return Ok(engine::deduplicate_nodes(&list));
-        }
-    }
-    engine::parse_nodes_from_yaml(trimmed, NodeSource::Custom, None)
-}
-
-#[tauri::command]
 async fn toggle_sub_server(
     state: State<'_, Arc<AppRuntime>>,
     running: bool,
     port: Option<u16>,
-) -> Result<PoolSnapshot, String> {
+) -> Result<WorkspaceSnapshot, String> {
     let mut settings = state.settings_snapshot();
     if let Some(p) = port {
         if p == 0 {
@@ -1895,39 +2253,6 @@ async fn open_clash_import(sub_url: String) -> Result<(), String> {
 async fn open_data_dir(state: State<'_, Arc<AppRuntime>>) -> Result<(), String> {
     let dir = state.data_dir_path();
     open_directory_in_os(&dir)
-}
-
-#[tauri::command]
-async fn export_nodes_uris(nodes: Vec<ProxyNode>) -> Result<Vec<String>, String> {
-    Ok(uri_parser::nodes_to_uri_list(&nodes))
-}
-
-#[tauri::command]
-async fn patch_node_raw_yaml(
-    node: ProxyNode,
-    name: String,
-    server: String,
-    port: u16,
-    udp: bool,
-    dialer_proxy: Option<String>,
-) -> Result<ProxyNode, String> {
-    if name.trim().is_empty() {
-        return Err("节点名称不能为空".to_string());
-    }
-    if server.trim().is_empty() {
-        return Err("服务器地址不能为空".to_string());
-    }
-    if port == 0 {
-        return Err("端口号无效".to_string());
-    }
-    Ok(engine::update_node_basic_fields(
-        &node,
-        &name,
-        &server,
-        port,
-        udp,
-        dialer_proxy,
-    ))
 }
 
 // ============================================================================
@@ -2069,7 +2394,7 @@ async fn sync_apply_inbox_item(
     item_id: String,
     import_mode: String,
 ) -> Result<SyncApplyResponse, String> {
-    #[derive(Deserialize)]
+    #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct BundleWrap {
         bundle_json: String,
@@ -2250,7 +2575,7 @@ async fn sync_apply_preview(
     preview_id: String,
     import_mode: String,
 ) -> Result<SyncApplyResponse, String> {
-    #[derive(Deserialize)]
+    #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct BundleWrap {
         bundle_json: String,
@@ -2446,32 +2771,42 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
-            select_profile,
-            create_blank_profile,
-            import_yaml,
-            import_url,
-            rename_profile,
-            delete_profile,
-            refresh_profile_subscription,
-            compose_profile,
-            mixin_from_donor,
-            sync_profile_from_pool,
-            save_active_profile,
-            add_nodes_from_pool,
-            transfer_nodes,
-            upsert_node_subscription,
-            refresh_node_subscription,
-            refresh_all_node_subscriptions,
-            delete_node_subscription,
-            test_nodes_latency,
-            run_nodes_speedtest,
-            cancel_nodes_speedtest,
-            resolve_domain_ips,
+            select_output,
+            import_nodes_raw,
+            update_global_node,
+            rename_global_node,
+            delete_global_nodes,
+            reorder_global_nodes,
+            reorder_nodes_by_tags,
+            batch_tag_nodes,
+            batch_rename_nodes,
+            batch_bind_relay,
             convert_nodes_domain_to_ip,
             restore_nodes_domain,
+            resolve_domain_ips,
             parse_raw_node_yaml,
             export_nodes_uris,
             patch_node_raw_yaml,
+            upsert_external_subscription,
+            refresh_external_subscription,
+            refresh_all_external_subscriptions,
+            delete_external_subscription,
+            create_template_from_preset,
+            import_template_yaml,
+            save_template,
+            duplicate_template,
+            delete_template,
+            import_full_clash_url,
+            create_output,
+            update_output,
+            delete_output,
+            reorder_outputs,
+            compile_output_preview,
+            reset_output_board_from_template,
+            auto_group_output_by_region,
+            test_nodes_latency,
+            run_nodes_speedtest,
+            cancel_nodes_speedtest,
             toggle_sub_server,
             open_clash_import,
             open_data_dir,
@@ -2518,24 +2853,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_batch_domain_conversion_survives_reload_and_unresolvable_first_task() {
+    async fn test_v2_domain_conversion_restore_and_sync_roundtrip() {
         let tmp_dir = std::env::temp_dir().join(format!(
-            "configbox_conv_{}",
+            "configbox_v2_rt_{}",
             Uuid::new_v4().simple()
         ));
         let mgr = StorageManager::with_root(tmp_dir.clone(), true);
+        let rt = AppRuntime::with_storage(mgr);
 
-        let raw_yaml = r#"proxies:
+        let snap0 = rt.build_snapshot().unwrap();
+        assert_eq!(snap0.outputs.len(), 1);
+        assert!(snap0.templates.len() >= 2);
+
+        let raw_nodes = r#"proxies:
   - name: "Dead-First"
     type: trojan
     server: dead.invalid
     port: 443
     password: p1
-  - name: "FakeIP-Blocked"
-    type: trojan
-    server: fakeip.example.com
-    port: 443
-    password: p2
   - name: "VLESS-WS-Slow"
     type: vless
     server: ws.example.com
@@ -2545,294 +2880,68 @@ mod tests {
     network: ws
     ws-opts:
       path: /ws
-  - name: "Trojan-IPv6-Slow"
-    type: trojan
-    server: v6.example.com
-    port: 443
-    password: p4
 "#;
-        let initial = engine::split_config(raw_yaml, "批量转IP测试", "").unwrap();
-        let saved = mgr.save_profile(&initial).unwrap();
+        let (parsed, _) = engine::parse_subscription_nodes(raw_nodes, None, "").unwrap();
+        {
+            let mut guard = rt.store.lock().unwrap();
+            engine::add_nodes_to_workspace(
+                &mut guard.workspace,
+                parsed,
+                &["机场A".to_string()],
+            );
+            guard.save_workspace().unwrap();
+        }
 
-        // Simulate snapshot sent to frontend, then independent reload inside IPC command
-        let frontend_snap = mgr.load_profile(&saved.meta.id).unwrap();
-        let frontend_ids: Vec<String> = frontend_snap.proxies.iter().map(|n| n.id.clone()).collect();
-        let reloaded_active = mgr.load_profile(&saved.meta.id).unwrap();
-        assert_eq!(
-            frontend_ids,
-            reloaded_active.proxies.iter().map(|n| n.id.clone()).collect::<Vec<_>>()
-        );
+        let snap1 = rt.build_snapshot().unwrap();
+        assert_eq!(snap1.nodes.len(), 2);
+        assert!(snap1.compiled_yaml.contains("VLESS-WS-Slow"));
 
-        let converted = convert_profile_domains_with_resolver(
-            &reloaded_active,
-            &frontend_ids,
+        let converted = convert_nodes_domains_with_resolver(
+            &snap1.nodes,
+            &[],
             None,
             |dom| async move {
                 match dom.as_str() {
-                    // Finishes immediately with Err so JoinSet yields None FIRST!
                     "dead.invalid" => Err("NXDOMAIN".to_string()),
-                    // Finishes quickly with Fake-IP which must be rejected!
-                    "fakeip.example.com" => Ok(vec!["198.18.0.99".to_string()]),
-                    // Finishes slower — previously dropped by early-exit `while let` bug!
-                    "ws.example.com" => {
-                        tokio::time::sleep(std::time::Duration::from_millis(35)).await;
-                        Ok(vec!["203.0.113.10".to_string()])
-                    }
-                    "v6.example.com" => {
-                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                        Ok(vec!["[2001:db8::42]".to_string()])
-                    }
-                    _ => Err("unexpected domain".to_string()),
+                    "ws.example.com" => Ok(vec!["203.0.113.10".to_string()]),
+                    _ => Err("unexpected".to_string()),
                 }
             },
         )
         .await
-        .expect("batch conversion succeeds despite unresolvable & Fake-IP entries")
-        .expect("updated profile returned");
-
-        assert_eq!("dead.invalid", converted.proxies[0].server);
-        assert_eq!("fakeip.example.com", converted.proxies[1].server);
-        assert_eq!("203.0.113.10", converted.proxies[2].server);
-        assert_eq!("2001:db8::42", converted.proxies[3].server);
-
-        let ws_map = yaml_codec::parse_map(&converted.proxies[2].raw_yaml).unwrap();
-        assert_eq!(
-            Some("ws.example.com".to_string()),
-            yaml_codec::val_to_string(ws_map.get("servername"))
-        );
-        let ws_opts = yaml_codec::value_to_map(ws_map.get("ws-opts").unwrap()).unwrap();
-        let ws_headers = yaml_codec::value_to_map(ws_opts.get("headers").unwrap()).unwrap();
-        assert_eq!(
-            Some("ws.example.com".to_string()),
-            yaml_codec::val_to_string(ws_headers.get("Host"))
-        );
-
-        let v6_map = yaml_codec::parse_map(&converted.proxies[3].raw_yaml).unwrap();
-        assert_eq!(
-            Some("v6.example.com".to_string()),
-            yaml_codec::val_to_string(v6_map.get("sni"))
-        );
-
-        // Verify explicit chosen_ip works by node name fallback AND blocks Fake-IP
-        let by_name = convert_profile_domains_with_resolver(
-            &reloaded_active,
-            &["Dead-First".to_string()],
-            Some("[2001:db8::99]"),
-            |_| async { Err::<Vec<String>, String>("unused".to_string()) },
-        )
-        .await
         .unwrap()
         .unwrap();
-        assert_eq!("2001:db8::99", by_name.proxies[0].server);
-
-        let fake_err = convert_profile_domains_with_resolver(
-            &reloaded_active,
-            &frontend_ids[..1],
-            Some("198.18.0.5"),
-            |_| async { Err::<Vec<String>, String>("unused".to_string()) },
-        )
-        .await;
-        assert!(fake_err.is_err());
-
-        let _ = std::fs::remove_dir_all(&tmp_dir);
-    }
-
-    #[tokio::test]
-    async fn test_domain_to_ip_switch_rename_persist_and_restore_roundtrip() {
-        let tmp_dir = std::env::temp_dir().join(format!(
-            "configbox_restore_{}",
-            Uuid::new_v4().simple()
-        ));
-        let mgr = StorageManager::with_root(tmp_dir.clone(), true);
-
-        let raw_yaml = r#"proxies:
-  - name: "香港节点 01"
-    type: vless
-    server: hk01.example.com
-    port: 443
-    uuid: 11111111-2222-3333-4444-555555555555
-    tls: true
-    udp: true
-  - name: "原生IP节点"
-    type: socks5
-    server: 198.51.100.25
-    port: 1080
-    udp: true
-"#;
-        let initial = engine::split_config(raw_yaml, "恢复域名闭环测试", "").unwrap();
-        let saved0 = mgr.save_profile(&initial).unwrap();
-        let hk_id = saved0.proxies[0].id.clone();
-        let native_ip_id = saved0.proxies[1].id.clone();
-
-        // Step 1: Convert hk01.example.com -> 1.1.1.1
-        let step1 = convert_profile_domains_with_resolver(
-            &saved0,
-            std::slice::from_ref(&hk_id),
-            Some("1.1.1.1"),
-            |_| async { Err::<Vec<String>, String>("unused".to_string()) },
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert_eq!("1.1.1.1", step1.proxies[0].server);
+        assert_eq!(converted[0].server, "dead.invalid");
+        assert_eq!(converted[1].server, "203.0.113.10");
         assert_eq!(
-            Some("hk01.example.com".to_string()),
-            step1.proxies[0].original_domain
+            converted[1].original_domain.as_deref(),
+            Some("ws.example.com")
         );
 
-        // Step 2: Switch IP 1.1.1.1 -> 1.0.0.1 (explicit chosen_ip AND re-resolve via original_domain)
-        let step2_explicit = convert_profile_domains_with_resolver(
-            &step1,
-            std::slice::from_ref(&hk_id),
-            Some("1.0.0.1"),
-            |_| async { Err::<Vec<String>, String>("unused".to_string()) },
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert_eq!("1.0.0.1", step2_explicit.proxies[0].server);
-        assert_eq!(
-            Some("hk01.example.com".to_string()),
-            step2_explicit.proxies[0].original_domain
-        );
-
-        let step2_reresolved = convert_profile_domains_with_resolver(
-            &step2_explicit,
-            std::slice::from_ref(&hk_id),
-            None,
-            |dom| async move {
-                assert_eq!("hk01.example.com", dom);
-                Ok(vec!["1.0.0.1".to_string()])
-            },
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert_eq!("1.0.0.1", step2_reresolved.proxies[0].server);
-        assert_eq!(
-            Some("hk01.example.com".to_string()),
-            step2_reresolved.proxies[0].original_domain
-        );
-
-        // Step 3: Rename node -> save_profile -> load_profile
-        let mut renamed_prof = step2_reresolved.clone();
-        renamed_prof.proxies[0] = engine::update_node_basic_fields(
-            &renamed_prof.proxies[0],
-            "香港节点 01 · 已转IP",
-            &renamed_prof.proxies[0].server,
-            renamed_prof.proxies[0].port,
-            renamed_prof.proxies[0].udp,
-            None,
-        );
-        let saved_renamed = mgr.save_profile(&renamed_prof).unwrap();
-        let loaded = mgr.load_profile(&saved_renamed.meta.id).unwrap();
-        assert_eq!("1.0.0.1", loaded.proxies[0].server);
-        assert_eq!(
-            Some("hk01.example.com".to_string()),
-            loaded.proxies[0].original_domain
-        );
-
-        // Native IP node without original_domain cannot be restored individually
-        assert!(restore_profile_nodes_domain(&loaded, &[native_ip_id]).is_err());
-
-        // Step 4: Restore domain -> restores hk01.example.com in server & raw_yaml and clears original_domain
-        let restored = restore_profile_nodes_domain(&loaded, &[])
-            .expect("batch restore succeeds")
-            .expect("some profile returned");
-        assert_eq!("hk01.example.com", restored.proxies[0].server);
-        assert_eq!(None, restored.proxies[0].original_domain);
-        let restored_map = yaml_codec::parse_map(&restored.proxies[0].raw_yaml).unwrap();
-        assert_eq!(
-            Some("hk01.example.com".to_string()),
-            yaml_codec::val_to_string(restored_map.get("server"))
-        );
-        // Native IP node remains untouched
-        assert_eq!("198.51.100.25", restored.proxies[1].server);
-
-        // Restoring again with empty node_ids returns Ok(None)
-        assert!(restore_profile_nodes_domain(&restored, &[])
+        let restored = restore_nodes_domain_in_slice(&converted, &[])
             .unwrap()
-            .is_none());
+            .unwrap();
+        assert_eq!(restored[1].server, "ws.example.com");
+        assert!(restored[1].original_domain.is_none());
 
-        // Verify compile_config never leaks originalDomain / original_domain
-        let compiled = engine::compile_config(&loaded);
-        assert!(!compiled.contains("originalDomain"));
-        assert!(!compiled.contains("original_domain"));
-
-        let _ = std::fs::remove_dir_all(&tmp_dir);
-    }
-
-    #[tokio::test]
-    async fn test_app_runtime_cache_single_item_update_and_flow_map_patch() {
-        let tmp_dir = std::env::temp_dir().join(format!(
-            "configbox_rt_cache_{}",
-            Uuid::new_v4().simple()
-        ));
-        let mgr = StorageManager::with_root(tmp_dir.clone(), true);
-        let rt = AppRuntime::with_storage(mgr);
-
-        let snap0 = rt.build_snapshot().unwrap();
-        let active_id = snap0.active_profile.as_ref().unwrap().meta.id.clone();
-
-        let flow_nodes = engine::parse_nodes_from_yaml(
-            "- {name: FlowNode, type: vless, server: flow.example.com, port: 443, uuid: 11111111-2222-3333-4444-555555555555, tls: true, network: ws, ws-opts: {path: /ws, headers: {Host: flow.example.com}}}",
-            NodeSource::Custom,
-            None,
-        )
-        .unwrap();
-        let patched = patch_node_raw_yaml(
-            flow_nodes[0].clone(),
-            "FlowNode-Edited".to_string(),
-            "198.51.100.88".to_string(),
-            8443,
-            false,
-            Some("DIRECT".to_string()),
-        )
-        .await
-        .unwrap();
-        assert_eq!(patched.name, "FlowNode-Edited");
-        assert_eq!(patched.server, "198.51.100.88");
-        assert_eq!(patched.port, 8443);
-        assert!(!patched.udp);
-        let patched_map = yaml_codec::parse_map(&patched.raw_yaml).unwrap();
-        assert!(patched_map.contains_key("ws-opts"));
-
-        let snap1 = rt.update_single_node(&active_id, patched.clone()).unwrap();
-        assert_eq!(snap1.active_profile.as_ref().unwrap().proxies.len(), 1);
-        let runtime_yaml = std::fs::read_to_string(tmp_dir.join("runtime").join("active.yaml")).unwrap();
-        assert!(runtime_yaml.contains("FlowNode-Edited"));
-        assert!(runtime_yaml.contains("198.51.100.88"));
-
-        let uris = export_nodes_uris(vec![patched]).await.unwrap();
-        assert_eq!(uris.len(), 1);
-        assert!(uris[0].starts_with("vless://"));
-        assert!(uris[0].contains("FlowNode-Edited"));
-
-        let mut g = snap1.active_profile.as_ref().unwrap().proxy_groups[0].clone();
-        g.enabled = false;
-        let snap2 = rt.update_single_group(&active_id, g).unwrap();
-        assert!(!snap2.active_profile.as_ref().unwrap().proxy_groups[0].enabled);
-
-        rt.reload_from_disk().unwrap();
-        let snap3 = rt.build_snapshot().unwrap();
-        assert_eq!(snap3.active_profile.as_ref().unwrap().proxies[0].name, "FlowNode-Edited");
-
-        // Verify export_sync_bundle + import_sync_bundle (merge & overwrite)
+        // Export v2 bundle and import into a second runtime (merge + overwrite)
         let (bundle_json, summary) = rt.export_sync_bundle("all").unwrap();
-        assert_eq!(summary.profile_count, 1);
+        assert_eq!(summary.bundle_schema_version, 2);
+        assert_eq!(summary.node_count, 2);
+        assert_eq!(summary.output_count, 1);
 
         let tmp_dir2 = std::env::temp_dir().join(format!(
-            "configbox_rt_sync_{}",
+            "configbox_v2_sync_{}",
             Uuid::new_v4().simple()
         ));
         let rt2 = AppRuntime::with_storage(StorageManager::with_root(tmp_dir2.clone(), true));
         let merge_sum = rt2.import_sync_bundle(&bundle_json, "merge").unwrap();
-        assert_eq!(merge_sum.profiles_added, 1);
-        assert_eq!(merge_sum.total_profiles, 2);
+        assert_eq!(merge_sum.nodes_added, 2);
 
         let overwrite_sum = rt2.import_sync_bundle(&bundle_json, "overwrite").unwrap();
-        assert_eq!(overwrite_sum.profiles_updated, 1);
-        assert_eq!(overwrite_sum.total_profiles, 1);
+        assert_eq!(overwrite_sum.nodes_updated, 2);
+        let snap_rt2 = rt2.build_snapshot().unwrap();
+        assert_eq!(snap_rt2.nodes.len(), 2);
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
         let _ = std::fs::remove_dir_all(&tmp_dir2);

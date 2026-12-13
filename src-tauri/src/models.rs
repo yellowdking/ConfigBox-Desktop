@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -115,6 +115,8 @@ pub struct ProxyNode {
     pub origin_profile_name: Option<String>,
     #[serde(default)]
     pub original_domain: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub raw_yaml: String,
 }
 
@@ -133,6 +135,7 @@ impl Default for ProxyNode {
             origin_profile_id: None,
             origin_profile_name: None,
             original_domain: None,
+            tags: Vec::new(),
             raw_yaml: String::new(),
         }
     }
@@ -167,6 +170,14 @@ pub struct ProxyGroupEntry {
     pub interval: Option<u32>,
     pub raw_yaml: String,
     pub enabled: bool,
+    #[serde(default)]
+    pub include_all_nodes: bool,
+    #[serde(default)]
+    pub filter_regex: String,
+    #[serde(default)]
+    pub exclude_regex: String,
+    #[serde(default)]
+    pub dialer_proxy_group: Option<String>,
 }
 
 impl Default for ProxyGroupEntry {
@@ -180,6 +191,10 @@ impl Default for ProxyGroupEntry {
             interval: None,
             raw_yaml: String::new(),
             enabled: true,
+            include_all_nodes: false,
+            filter_regex: String::new(),
+            exclude_regex: String::new(),
+            dialer_proxy_group: None,
         }
     }
 }
@@ -258,6 +273,8 @@ pub struct DesktopSettings {
     pub sub_port: u16,
     pub sub_running: bool,
     pub active_profile_id: String,
+    #[serde(default)]
+    pub active_output_id: String,
 }
 
 impl Default for DesktopSettings {
@@ -266,6 +283,7 @@ impl Default for DesktopSettings {
             sub_port: 17890,
             sub_running: true,
             active_profile_id: String::new(),
+            active_output_id: String::new(),
         }
     }
 }
@@ -278,6 +296,171 @@ pub struct PoolSnapshot {
     pub global_node_pool: Vec<GlobalPoolNode>,
     pub active_profile: Option<SplitProfile>,
     pub compiled_yaml: String,
+    pub settings: DesktopSettings,
+    pub sub_server_running: bool,
+    pub sub_port: u16,
+    pub data_dir: String,
+}
+
+// ============================================================================
+// ConfigBox v2 Data Model (Global Node Library × Templates -> Outputs)
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ExternalSubscription {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub name_prefix: String,
+    pub tag: String,
+    pub last_updated_at: i64,
+    pub node_count: usize,
+    pub userinfo: String,
+}
+
+impl Default for ExternalSubscription {
+    fn default() -> Self {
+        Self {
+            id: new_short_id(),
+            name: String::new(),
+            url: String::new(),
+            name_prefix: String::new(),
+            tag: String::new(),
+            last_updated_at: 0,
+            node_count: 0,
+            userinfo: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ConfigTemplate {
+    pub id: String,
+    pub name: String,
+    pub base_config_yaml: String,
+    pub proxy_groups: Vec<ProxyGroupEntry>,
+    pub rules: Vec<RuleEntry>,
+    pub rule_providers_yaml: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl Default for ConfigTemplate {
+    fn default() -> Self {
+        let now = now_millis();
+        Self {
+            id: new_short_id(),
+            name: String::new(),
+            base_config_yaml: String::new(),
+            proxy_groups: Vec::new(),
+            rules: Vec::new(),
+            rule_providers_yaml: String::new(),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NodeSelectionMode {
+    All,
+    Tags,
+    Manual,
+}
+
+impl Default for NodeSelectionMode {
+    fn default() -> Self {
+        Self::All
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GroupOrchestrationMode {
+    Auto,
+    Board,
+}
+
+impl Default for GroupOrchestrationMode {
+    fn default() -> Self {
+        Self::Auto
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct OutputSubscription {
+    pub id: String,
+    pub name: String,
+    pub alias: String,
+    pub template_id: String,
+    pub node_selection_mode: NodeSelectionMode,
+    pub selected_tags: Vec<String>,
+    pub selected_node_ids: Vec<String>,
+    pub group_mode: GroupOrchestrationMode,
+    pub custom_groups: Vec<ProxyGroupEntry>,
+    pub override_base_yaml: String,
+    pub extra_rules: Vec<RuleEntry>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+impl Default for OutputSubscription {
+    fn default() -> Self {
+        let now = now_millis();
+        Self {
+            id: new_short_id(),
+            name: String::new(),
+            alias: String::new(),
+            template_id: String::new(),
+            node_selection_mode: NodeSelectionMode::All,
+            selected_tags: Vec::new(),
+            selected_node_ids: Vec::new(),
+            group_mode: GroupOrchestrationMode::Auto,
+            custom_groups: Vec::new(),
+            override_base_yaml: String::new(),
+            extra_rules: Vec::new(),
+            created_at: now,
+            updated_at: now,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WorkspaceData {
+    pub schema_version: u32,
+    pub nodes: Vec<ProxyNode>,
+    pub external_subscriptions: Vec<ExternalSubscription>,
+    pub templates: Vec<ConfigTemplate>,
+    pub outputs: Vec<OutputSubscription>,
+}
+
+impl Default for WorkspaceData {
+    fn default() -> Self {
+        Self {
+            schema_version: 2,
+            nodes: Vec::new(),
+            external_subscriptions: Vec::new(),
+            templates: Vec::new(),
+            outputs: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WorkspaceSnapshot {
+    pub nodes: Vec<ProxyNode>,
+    pub external_subscriptions: Vec<ExternalSubscription>,
+    pub templates: Vec<ConfigTemplate>,
+    pub outputs: Vec<OutputSubscription>,
+    pub active_output_id: String,
+    pub compiled_yaml: String,
+    pub compiled_node_counts: HashMap<String, usize>,
     pub settings: DesktopSettings,
     pub sub_server_running: bool,
     pub sub_port: u16,

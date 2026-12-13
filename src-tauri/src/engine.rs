@@ -7,8 +7,9 @@ use regex::Regex;
 use serde_yaml_ng::Value;
 
 use crate::models::{
-    new_short_id, now_millis, DonorSelection, GlobalPoolNode, NodeSource, NodeSubscription,
-    ProfileMeta, ProxyGroupEntry, ProxyNode, RuleEntry, SplitProfile,
+    new_short_id, now_millis, ConfigTemplate, DonorSelection, ExternalSubscription, GlobalPoolNode,
+    GroupOrchestrationMode, NodeSelectionMode, NodeSource, NodeSubscription, OutputSubscription,
+    ProfileMeta, ProxyGroupEntry, ProxyNode, RuleEntry, SplitProfile, WorkspaceData,
 };
 use crate::uri_parser;
 use crate::yaml_codec::{
@@ -1136,6 +1137,7 @@ pub fn build_proxy_group(
         interval: effective_interval,
         raw_yaml: dump_map(&map),
         enabled,
+        ..Default::default()
     }
 }
 
@@ -2652,6 +2654,7 @@ pub fn map_to_proxy_node(
         origin_profile_id: None,
         origin_profile_name: None,
         original_domain: None,
+        tags: Vec::new(),
         raw_yaml: dump_map(map),
     })
 }
@@ -2679,6 +2682,13 @@ pub fn map_to_proxy_group(map: &YamlMap) -> Option<ProxyGroupEntry> {
     let url = val_to_string(map.get("url")).filter(|s| !s.trim().is_empty());
     let interval = val_to_u32(map.get("interval"));
 
+    let include_all_nodes = val_to_bool(map.get("include-all-proxies")) == Some(true)
+        || val_to_bool(map.get("include-all")) == Some(true);
+    let filter_regex = val_to_string(map.get("filter")).unwrap_or_default();
+    let exclude_regex = val_to_string(map.get("exclude-filter")).unwrap_or_default();
+    let dialer_proxy_group =
+        val_to_string(map.get("dialer-proxy-group")).filter(|s| !s.trim().is_empty());
+
     Some(ProxyGroupEntry {
         id: deterministic_group_id(&name),
         name,
@@ -2688,6 +2698,10 @@ pub fn map_to_proxy_group(map: &YamlMap) -> Option<ProxyGroupEntry> {
         interval,
         raw_yaml: dump_map(map),
         enabled: true,
+        include_all_nodes,
+        filter_regex,
+        exclude_regex,
+        dialer_proxy_group,
     })
 }
 
@@ -2910,6 +2924,1215 @@ fn count_relay_bound(nodes: &[ProxyNode]) -> usize {
 fn default_base_yaml() -> String {
     "mixed-port: 7890\nallow-lan: false\nmode: rule\nlog-level: info\nipv6: true\ndns:\n  enable: true\n  enhanced-mode: fake-ip\n  nameserver:\n    - 223.5.5.5\n    - 119.29.29.29\n"
         .to_string()
+}
+
+// ============================================================================
+// ConfigBox v2 Engine (Global Node Library × Templates -> Output Subscriptions)
+// ============================================================================
+
+fn normalize_tags(tags: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for raw in tags {
+        let clean = raw.trim().to_string();
+        if !clean.is_empty() && seen.insert(clean.clone()) {
+            out.push(clean);
+        }
+    }
+    out
+}
+
+fn make_template_group(
+    name: &str,
+    group_type: &str,
+    static_proxies: Vec<&str>,
+    include_all_nodes: bool,
+    filter_regex: &str,
+) -> ProxyGroupEntry {
+    let mut g = build_proxy_group(
+        None,
+        name,
+        group_type,
+        static_proxies.into_iter().map(str::to_string).collect(),
+        None,
+        None,
+        None,
+        true,
+    );
+    g.include_all_nodes = include_all_nodes;
+    g.filter_regex = filter_regex.trim().to_string();
+    g
+}
+
+pub fn default_starter_templates() -> Vec<ConfigTemplate> {
+    let now = now_millis();
+
+    let balanced_groups = vec![
+        make_template_group(
+            "🚀 节点选择",
+            "select",
+            vec!["♻️ 自动测速", "🏠 家宽落地", "DIRECT"],
+            true,
+            "",
+        ),
+        make_template_group("♻️ 自动测速", "url-test", vec![], true, ""),
+        make_template_group(
+            "🤖 AI 专用",
+            "select",
+            vec!["🚀 节点选择", "🏠 家宽落地"],
+            true,
+            "",
+        ),
+        make_template_group("📺 流媒体", "select", vec!["🚀 节点选择"], true, ""),
+        make_template_group("🏠 家宽落地", "select", vec!["DIRECT"], true, ""),
+        make_template_group("🎯 全球直连", "select", vec!["DIRECT"], false, ""),
+    ];
+
+    let balanced_rules = vec![
+        RuleEntry::new("DOMAIN-SUFFIX", "openai.com", "🤖 AI 专用", false),
+        RuleEntry::new("DOMAIN-SUFFIX", "chatgpt.com", "🤖 AI 专用", false),
+        RuleEntry::new("DOMAIN-SUFFIX", "claude.ai", "🤖 AI 专用", false),
+        RuleEntry::new("DOMAIN-SUFFIX", "anthropic.com", "🤖 AI 专用", false),
+        RuleEntry::new("DOMAIN-SUFFIX", "gemini.google.com", "🤖 AI 专用", false),
+        RuleEntry::new("DOMAIN-SUFFIX", "youtube.com", "📺 流媒体", false),
+        RuleEntry::new("DOMAIN-SUFFIX", "netflix.com", "📺 流媒体", false),
+        RuleEntry::new("DOMAIN-SUFFIX", "github.com", "🚀 节点选择", false),
+        RuleEntry::new("DOMAIN-SUFFIX", "google.com", "🚀 节点选择", false),
+        RuleEntry::new("GEOIP", "LAN", "🎯 全球直连", true),
+        RuleEntry::new("GEOIP", "CN", "🎯 全球直连", false),
+        RuleEntry::new("MATCH", "", "🚀 节点选择", false),
+    ];
+
+    let balanced = ConfigTemplate {
+        id: "tpl_balanced".to_string(),
+        name: "均衡分流".to_string(),
+        base_config_yaml: default_base_yaml(),
+        proxy_groups: balanced_groups,
+        rules: balanced_rules,
+        rule_providers_yaml: String::new(),
+        created_at: now,
+        updated_at: now,
+    };
+
+    let minimal_groups = vec![
+        make_template_group(
+            "🚀 节点选择",
+            "select",
+            vec!["♻️ 自动测速", "DIRECT"],
+            true,
+            "",
+        ),
+        make_template_group("♻️ 自动测速", "url-test", vec![], true, ""),
+    ];
+    let minimal_rules = vec![
+        RuleEntry::new("GEOIP", "LAN", "DIRECT", true),
+        RuleEntry::new("GEOIP", "CN", "DIRECT", false),
+        RuleEntry::new("MATCH", "", "🚀 节点选择", false),
+    ];
+    let minimal = ConfigTemplate {
+        id: "tpl_minimal".to_string(),
+        name: "极简分流".to_string(),
+        base_config_yaml: default_base_yaml(),
+        proxy_groups: minimal_groups,
+        rules: minimal_rules,
+        rule_providers_yaml: String::new(),
+        created_at: now,
+        updated_at: now,
+    };
+
+    vec![balanced, minimal]
+}
+
+pub fn default_workspace_data() -> WorkspaceData {
+    let now = now_millis();
+    let templates = default_starter_templates();
+    let default_tpl_id = templates
+        .first()
+        .map(|t| t.id.clone())
+        .unwrap_or_default();
+
+    let default_output = OutputSubscription {
+        id: new_short_id(),
+        name: "主力订阅".to_string(),
+        alias: "main".to_string(),
+        template_id: default_tpl_id,
+        node_selection_mode: NodeSelectionMode::All,
+        selected_tags: Vec::new(),
+        selected_node_ids: Vec::new(),
+        group_mode: GroupOrchestrationMode::Auto,
+        custom_groups: Vec::new(),
+        override_base_yaml: String::new(),
+        extra_rules: Vec::new(),
+        created_at: now,
+        updated_at: now,
+    };
+
+    WorkspaceData {
+        schema_version: 2,
+        nodes: Vec::new(),
+        external_subscriptions: Vec::new(),
+        templates,
+        outputs: vec![default_output],
+    }
+}
+
+fn match_regex_or_substr(pattern: &str, text: &str) -> bool {
+    let clean = pattern.trim();
+    if clean.is_empty() {
+        return true;
+    }
+    let ci_pat = format!("(?i){clean}");
+    match Regex::new(&ci_pat) {
+        Ok(re) => re.is_match(text),
+        Err(_) => text.to_lowercase().contains(&clean.to_lowercase()),
+    }
+}
+
+pub fn resolve_output_nodes(
+    output: &OutputSubscription,
+    global_nodes: &[ProxyNode],
+) -> Vec<ProxyNode> {
+    let mut picked: Vec<ProxyNode> = match output.node_selection_mode {
+        NodeSelectionMode::All => global_nodes.to_vec(),
+        NodeSelectionMode::Tags => {
+            if output.selected_tags.is_empty() {
+                Vec::new()
+            } else {
+                let tag_set: HashSet<&str> = output
+                    .selected_tags
+                    .iter()
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                global_nodes
+                    .iter()
+                    .filter(|n| n.tags.iter().any(|t| tag_set.contains(t.trim())))
+                    .cloned()
+                    .collect()
+            }
+        }
+        NodeSelectionMode::Manual => {
+            let id_set: HashSet<&str> = output
+                .selected_node_ids
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect();
+            global_nodes
+                .iter()
+                .filter(|n| id_set.contains(n.id.as_str()) || id_set.contains(n.name.as_str()))
+                .cloned()
+                .collect()
+        }
+    };
+
+    if output.group_mode == GroupOrchestrationMode::Board && !output.custom_groups.is_empty() {
+        let mut present_names: HashSet<String> = picked.iter().map(|n| n.name.clone()).collect();
+        let group_names: HashSet<&str> = output
+            .custom_groups
+            .iter()
+            .map(|g| g.name.as_str())
+            .collect();
+        let by_name: HashMap<&str, &ProxyNode> =
+            global_nodes.iter().map(|n| (n.name.as_str(), n)).collect();
+        for g in &output.custom_groups {
+            for m in &g.proxies {
+                let m_trim = m.trim();
+                if !group_names.contains(m_trim)
+                    && !BUILTIN_POLICIES.contains(&m_trim)
+                    && !present_names.contains(m_trim)
+                {
+                    if let Some(node) = by_name.get(m_trim) {
+                        present_names.insert(node.name.clone());
+                        picked.push((*node).clone());
+                    }
+                }
+            }
+        }
+    }
+
+    picked
+}
+
+fn sanitize_group_raw_yaml_for_compile(raw_yaml: &str) -> String {
+    if raw_yaml.trim().is_empty() {
+        return String::new();
+    }
+    let Ok(mut map) = parse_map(raw_yaml) else {
+        return raw_yaml.to_string();
+    };
+    map.shift_remove("include-all");
+    map.shift_remove("include-all-proxies");
+    map.shift_remove("filter");
+    map.shift_remove("exclude-filter");
+    map.shift_remove("dialer-proxy-group");
+    dump_map(&map)
+}
+
+pub fn expand_template_groups(
+    template_groups: &[ProxyGroupEntry],
+    eligible_nodes: &[ProxyNode],
+) -> Vec<ProxyGroupEntry> {
+    let eligible_names: HashSet<&str> = eligible_nodes.iter().map(|n| n.name.as_str()).collect();
+    let group_names: HashSet<&str> = template_groups.iter().map(|g| g.name.as_str()).collect();
+
+    template_groups
+        .iter()
+        .map(|g| {
+            let mut members: Vec<String> = Vec::new();
+            let mut seen: HashSet<String> = HashSet::new();
+
+            for m in &g.proxies {
+                let clean = m.trim();
+                if clean.is_empty() || clean == g.name {
+                    continue;
+                }
+                let is_valid_static = BUILTIN_POLICIES.contains(&clean)
+                    || group_names.contains(clean)
+                    || eligible_names.contains(clean);
+                if is_valid_static && seen.insert(clean.to_string()) {
+                    members.push(clean.to_string());
+                }
+            }
+
+            let has_filter = !g.filter_regex.trim().is_empty();
+            if g.include_all_nodes || has_filter {
+                for node in eligible_nodes {
+                    if has_filter && !match_regex_or_substr(&g.filter_regex, &node.name) {
+                        continue;
+                    }
+                    if !g.exclude_regex.trim().is_empty()
+                        && match_regex_or_substr(&g.exclude_regex, &node.name)
+                    {
+                        continue;
+                    }
+                    if seen.insert(node.name.clone()) {
+                        members.push(node.name.clone());
+                    }
+                }
+            }
+
+            let clean_raw = sanitize_group_raw_yaml_for_compile(&g.raw_yaml);
+            let mut built = build_proxy_group(
+                Some(g.id.clone()),
+                &g.name,
+                &g.group_type,
+                members,
+                g.url.clone(),
+                g.interval,
+                Some(&clean_raw),
+                g.enabled,
+            );
+            built.include_all_nodes = g.include_all_nodes;
+            built.filter_regex = g.filter_regex.clone();
+            built.exclude_regex = g.exclude_regex.clone();
+            built.dialer_proxy_group = g.dialer_proxy_group.clone();
+            built
+        })
+        .collect()
+}
+
+pub fn resolve_output_groups(
+    output: &OutputSubscription,
+    template: Option<&ConfigTemplate>,
+    eligible_nodes: &[ProxyNode],
+) -> Vec<ProxyGroupEntry> {
+    if output.group_mode == GroupOrchestrationMode::Board {
+        output
+            .custom_groups
+            .iter()
+            .map(|g| {
+                let clean_raw = sanitize_group_raw_yaml_for_compile(&g.raw_yaml);
+                let mut built = build_proxy_group(
+                    Some(g.id.clone()),
+                    &g.name,
+                    &g.group_type,
+                    g.proxies.clone(),
+                    g.url.clone(),
+                    g.interval,
+                    Some(&clean_raw),
+                    g.enabled,
+                );
+                built.include_all_nodes = g.include_all_nodes;
+                built.filter_regex = g.filter_regex.clone();
+                built.exclude_regex = g.exclude_regex.clone();
+                built.dialer_proxy_group = g.dialer_proxy_group.clone();
+                built
+            })
+            .collect()
+    } else if let Some(tpl) = template {
+        expand_template_groups(&tpl.proxy_groups, eligible_nodes)
+    } else {
+        let node_names: Vec<String> = eligible_nodes.iter().map(|n| n.name.clone()).collect();
+        let mut sel = vec!["♻️ 自动测速".to_string()];
+        sel.extend(node_names.clone());
+        sel.push("DIRECT".to_string());
+        vec![
+            build_proxy_group(None, "🚀 节点选择", "select", sel, None, None, None, true),
+            build_proxy_group(
+                None,
+                "♻️ 自动测速",
+                "url-test",
+                node_names,
+                None,
+                None,
+                None,
+                true,
+            ),
+        ]
+    }
+}
+
+pub fn compile_output_subscription(
+    output: &OutputSubscription,
+    template: Option<&ConfigTemplate>,
+    global_nodes: &[ProxyNode],
+) -> String {
+    let mut eligible_nodes = resolve_output_nodes(output, global_nodes);
+    let effective_groups = resolve_output_groups(output, template, &eligible_nodes);
+
+    // Apply group-level chain proxy (`dialer_proxy_group`) at compile time
+    // without mutating the global node entries.
+    let enabled_group_names: HashSet<&str> = effective_groups
+        .iter()
+        .filter(|g| g.enabled)
+        .map(|g| g.name.as_str())
+        .collect();
+    let mut group_relay_for_node: HashMap<String, String> = HashMap::new();
+    for g in &effective_groups {
+        if !g.enabled {
+            continue;
+        }
+        let Some(ref dp) = g.dialer_proxy_group else {
+            continue;
+        };
+        let dp_clean = dp.trim();
+        if dp_clean.is_empty() || dp_clean == g.name {
+            continue;
+        }
+        for member in &g.proxies {
+            let m_clean = member.trim();
+            if !m_clean.is_empty()
+                && m_clean != dp_clean
+                && !enabled_group_names.contains(m_clean)
+                && !BUILTIN_POLICIES.contains(&m_clean)
+            {
+                group_relay_for_node
+                    .entry(m_clean.to_string())
+                    .or_insert_with(|| dp_clean.to_string());
+            }
+        }
+    }
+
+    if !group_relay_for_node.is_empty() {
+        for node in &mut eligible_nodes {
+            if node
+                .dialer_proxy
+                .as_deref()
+                .map(|s| s.trim().is_empty())
+                .unwrap_or(true)
+            {
+                if let Some(dp) = group_relay_for_node.get(&node.name) {
+                    *node = update_node_basic_fields(
+                        node,
+                        &node.name,
+                        &node.server,
+                        node.port,
+                        node.udp,
+                        Some(dp.clone()),
+                    );
+                }
+            }
+        }
+    }
+
+    let base_raw = template
+        .map(|t| t.base_config_yaml.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(default_base_yaml);
+
+    let merged_base_yaml = if output.override_base_yaml.trim().is_empty() {
+        base_raw
+    } else {
+        let mut base_map = parse_map(&base_raw).unwrap_or_default();
+        if let Ok(ov_map) = parse_map(&output.override_base_yaml) {
+            for (k, v) in ov_map {
+                if !SPLIT_KEYS.contains(&k.as_str()) {
+                    base_map.insert(k, v);
+                }
+            }
+        }
+        dump_map(&base_map)
+    };
+
+    let mut combined_rules: Vec<RuleEntry> = Vec::new();
+    if !output.extra_rules.is_empty() {
+        combined_rules.extend(output.extra_rules.iter().cloned());
+    }
+    if let Some(tpl) = template {
+        combined_rules.extend(tpl.rules.iter().cloned());
+    } else if combined_rules.is_empty() {
+        let fallback_target = effective_groups
+            .first()
+            .map(|g| g.name.as_str())
+            .unwrap_or("DIRECT");
+        combined_rules.push(RuleEntry::new("GEOIP", "LAN", "DIRECT", true));
+        combined_rules.push(RuleEntry::new("GEOIP", "CN", "DIRECT", false));
+        combined_rules.push(RuleEntry::new("MATCH", "", fallback_target, false));
+    }
+
+    let rule_providers_yaml = template
+        .map(|t| t.rule_providers_yaml.clone())
+        .unwrap_or_default();
+
+    let temp_profile = SplitProfile {
+        meta: ProfileMeta {
+            id: output.id.clone(),
+            name: output.name.clone(),
+            ..Default::default()
+        },
+        base_config_yaml: merged_base_yaml,
+        proxies: eligible_nodes,
+        proxy_groups: effective_groups,
+        rules: combined_rules,
+        rule_providers_yaml,
+        node_subscriptions: Vec::new(),
+    };
+
+    compile_config(&temp_profile)
+}
+
+pub fn auto_group_nodes_by_region(nodes: &[ProxyNode]) -> Vec<ProxyGroupEntry> {
+    let regions: &[(&str, &[&str])] = &[
+        ("🇭🇰 香港", &["香港", "hk", "hong kong", "hongkong", "hkg"]),
+        ("🇯🇵 日本", &["日本", "jp", "japan", "tokyo", "osaka", "tyo"]),
+        ("🇸🇬 新加坡", &["新加坡", "sg", "singapore", "sgp", "狮城"]),
+        (
+            "🇺🇸 美国",
+            &[
+                "美国",
+                "us",
+                "usa",
+                "united states",
+                "america",
+                "los angeles",
+                "san jose",
+                "seattle",
+                "new york",
+                "chicago",
+            ],
+        ),
+        ("🇹🇼 台湾", &["台湾", "tw", "taiwan", "taipei"]),
+        ("🇰🇷 韩国", &["韩国", "kr", "korea", "seoul"]),
+        (
+            "🇪🇺 欧洲",
+            &[
+                "英国",
+                "uk",
+                "london",
+                "德国",
+                "de",
+                "frankfurt",
+                "法国",
+                "fr",
+                "paris",
+                "荷兰",
+                "nl",
+                "amsterdam",
+                "欧洲",
+                "eu",
+            ],
+        ),
+    ];
+
+    let mut groups: Vec<ProxyGroupEntry> = Vec::new();
+    for (group_name, keywords) in regions {
+        let matched: Vec<String> = nodes
+            .iter()
+            .filter(|n| {
+                let lower = n.name.to_lowercase();
+                keywords.iter().any(|kw| lower.contains(kw))
+            })
+            .map(|n| n.name.clone())
+            .collect();
+        if !matched.is_empty() {
+            groups.push(build_proxy_group(
+                None,
+                group_name,
+                "url-test",
+                matched,
+                None,
+                None,
+                None,
+                true,
+            ));
+        }
+    }
+    groups
+}
+
+pub fn add_nodes_to_workspace(
+    workspace: &mut WorkspaceData,
+    new_nodes: Vec<ProxyNode>,
+    tags: &[String],
+) -> Vec<ProxyNode> {
+    let clean_tags = normalize_tags(tags);
+    let mut existing_names: HashSet<String> =
+        workspace.nodes.iter().map(|n| n.name.clone()).collect();
+    let mut added: Vec<ProxyNode> = Vec::with_capacity(new_nodes.len());
+
+    for candidate in new_nodes {
+        let mut unique = ensure_unique_node_name(&candidate, &existing_names);
+        existing_names.insert(unique.name.clone());
+        let mut combined_tags = unique.tags.clone();
+        combined_tags.extend(clean_tags.iter().cloned());
+        unique.tags = normalize_tags(&combined_tags);
+        workspace.nodes.push(unique.clone());
+        added.push(unique);
+    }
+    added
+}
+
+pub fn rename_global_node_cascade(
+    workspace: &mut WorkspaceData,
+    node_id: &str,
+    new_name: &str,
+) -> Result<ProxyNode, String> {
+    let clean_new = new_name.trim();
+    if clean_new.is_empty() {
+        return Err("节点名称不能为空".to_string());
+    }
+
+    let idx = workspace
+        .nodes
+        .iter()
+        .position(|n| n.id == node_id)
+        .ok_or_else(|| "目标节点不存在".to_string())?;
+    let old_name = workspace.nodes[idx].name.clone();
+    if old_name == clean_new {
+        return Ok(workspace.nodes[idx].clone());
+    }
+
+    let conflict = workspace
+        .nodes
+        .iter()
+        .enumerate()
+        .any(|(i, n)| i != idx && n.name == clean_new);
+    if conflict {
+        return Err(format!("节点名称「{clean_new}」已存在"));
+    }
+
+    let updated_node = update_node_basic_fields(
+        &workspace.nodes[idx],
+        clean_new,
+        &workspace.nodes[idx].server,
+        workspace.nodes[idx].port,
+        workspace.nodes[idx].udp,
+        workspace.nodes[idx].dialer_proxy.clone(),
+    );
+    let new_id = updated_node.id.clone();
+    workspace.nodes[idx] = updated_node.clone();
+
+    for n in &mut workspace.nodes {
+        if n.dialer_proxy.as_deref() == Some(old_name.as_str()) {
+            *n = update_node_basic_fields(
+                n,
+                &n.name,
+                &n.server,
+                n.port,
+                n.udp,
+                Some(clean_new.to_string()),
+            );
+        }
+    }
+
+    for tpl in &mut workspace.templates {
+        for g in &mut tpl.proxy_groups {
+            if g.proxies.iter().any(|m| m == &old_name) {
+                let next_members: Vec<String> = g
+                    .proxies
+                    .iter()
+                    .map(|m| {
+                        if m == &old_name {
+                            clean_new.to_string()
+                        } else {
+                            m.clone()
+                        }
+                    })
+                    .collect();
+                let mut rebuilt = build_proxy_group(
+                    Some(g.id.clone()),
+                    &g.name,
+                    &g.group_type,
+                    next_members,
+                    g.url.clone(),
+                    g.interval,
+                    Some(&g.raw_yaml),
+                    g.enabled,
+                );
+                rebuilt.include_all_nodes = g.include_all_nodes;
+                rebuilt.filter_regex = g.filter_regex.clone();
+                rebuilt.exclude_regex = g.exclude_regex.clone();
+                rebuilt.dialer_proxy_group = g.dialer_proxy_group.clone();
+                *g = rebuilt;
+            }
+        }
+    }
+
+    for out in &mut workspace.outputs {
+        for nid in &mut out.selected_node_ids {
+            if nid == node_id {
+                *nid = new_id.clone();
+            }
+        }
+        for g in &mut out.custom_groups {
+            if g.proxies.iter().any(|m| m == &old_name) {
+                let next_members: Vec<String> = g
+                    .proxies
+                    .iter()
+                    .map(|m| {
+                        if m == &old_name {
+                            clean_new.to_string()
+                        } else {
+                            m.clone()
+                        }
+                    })
+                    .collect();
+                let mut rebuilt = build_proxy_group(
+                    Some(g.id.clone()),
+                    &g.name,
+                    &g.group_type,
+                    next_members,
+                    g.url.clone(),
+                    g.interval,
+                    Some(&g.raw_yaml),
+                    g.enabled,
+                );
+                rebuilt.include_all_nodes = g.include_all_nodes;
+                rebuilt.filter_regex = g.filter_regex.clone();
+                rebuilt.exclude_regex = g.exclude_regex.clone();
+                rebuilt.dialer_proxy_group = g.dialer_proxy_group.clone();
+                *g = rebuilt;
+            }
+        }
+    }
+
+    Ok(updated_node)
+}
+
+pub fn delete_global_nodes_cascade(
+    workspace: &mut WorkspaceData,
+    node_ids: &[String],
+) -> usize {
+    let target_ids: HashSet<&str> = node_ids.iter().map(String::as_str).collect();
+    if target_ids.is_empty() {
+        return 0;
+    }
+
+    let removed_names: HashSet<String> = workspace
+        .nodes
+        .iter()
+        .filter(|n| target_ids.contains(n.id.as_str()) || target_ids.contains(n.name.as_str()))
+        .map(|n| n.name.clone())
+        .collect();
+    if removed_names.is_empty() {
+        return 0;
+    }
+
+    let before_len = workspace.nodes.len();
+    workspace
+        .nodes
+        .retain(|n| !target_ids.contains(n.id.as_str()) && !removed_names.contains(&n.name));
+    let removed_count = before_len.saturating_sub(workspace.nodes.len());
+
+    for n in &mut workspace.nodes {
+        if n.dialer_proxy
+            .as_deref()
+            .is_some_and(|d| removed_names.contains(d))
+        {
+            *n = update_node_basic_fields(n, &n.name, &n.server, n.port, n.udp, None);
+        }
+    }
+
+    for tpl in &mut workspace.templates {
+        for g in &mut tpl.proxy_groups {
+            if g.proxies.iter().any(|m| removed_names.contains(m)) {
+                let filtered: Vec<String> = g
+                    .proxies
+                    .iter()
+                    .filter(|m| !removed_names.contains(*m))
+                    .cloned()
+                    .collect();
+                let mut rebuilt = build_proxy_group(
+                    Some(g.id.clone()),
+                    &g.name,
+                    &g.group_type,
+                    filtered,
+                    g.url.clone(),
+                    g.interval,
+                    Some(&g.raw_yaml),
+                    g.enabled,
+                );
+                rebuilt.include_all_nodes = g.include_all_nodes;
+                rebuilt.filter_regex = g.filter_regex.clone();
+                rebuilt.exclude_regex = g.exclude_regex.clone();
+                rebuilt.dialer_proxy_group = g.dialer_proxy_group.clone();
+                *g = rebuilt;
+            }
+        }
+    }
+
+    for out in &mut workspace.outputs {
+        out.selected_node_ids
+            .retain(|id| !target_ids.contains(id.as_str()));
+        for g in &mut out.custom_groups {
+            if g.proxies.iter().any(|m| removed_names.contains(m)) {
+                let filtered: Vec<String> = g
+                    .proxies
+                    .iter()
+                    .filter(|m| !removed_names.contains(*m))
+                    .cloned()
+                    .collect();
+                let mut rebuilt = build_proxy_group(
+                    Some(g.id.clone()),
+                    &g.name,
+                    &g.group_type,
+                    filtered,
+                    g.url.clone(),
+                    g.interval,
+                    Some(&g.raw_yaml),
+                    g.enabled,
+                );
+                rebuilt.include_all_nodes = g.include_all_nodes;
+                rebuilt.filter_regex = g.filter_regex.clone();
+                rebuilt.exclude_regex = g.exclude_regex.clone();
+                rebuilt.dialer_proxy_group = g.dialer_proxy_group.clone();
+                *g = rebuilt;
+            }
+        }
+    }
+
+    for sub in &mut workspace.external_subscriptions {
+        sub.node_count = workspace
+            .nodes
+            .iter()
+            .filter(|n| n.subscription_id.as_deref() == Some(sub.id.as_str()))
+            .count();
+    }
+
+    removed_count
+}
+
+pub fn reorder_nodes_by_tag_order(workspace: &mut WorkspaceData, tag_order: &[String]) {
+    if tag_order.is_empty() || workspace.nodes.is_empty() {
+        return;
+    }
+    let rank: HashMap<&str, usize> = tag_order
+        .iter()
+        .enumerate()
+        .map(|(idx, tag)| (tag.trim(), idx))
+        .collect();
+
+    let mut keyed: Vec<(usize, usize, ProxyNode)> = workspace
+        .nodes
+        .drain(..)
+        .enumerate()
+        .map(|(orig_idx, node)| {
+            let best_rank = node
+                .tags
+                .iter()
+                .filter_map(|t| rank.get(t.trim()).copied())
+                .min()
+                .unwrap_or(usize::MAX);
+            (best_rank, orig_idx, node)
+        })
+        .collect();
+
+    keyed.sort_by_key(|(r, orig, _)| (*r, *orig));
+    workspace.nodes = keyed.into_iter().map(|(_, _, n)| n).collect();
+}
+
+pub fn apply_external_subscription(
+    workspace: &mut WorkspaceData,
+    sub: &ExternalSubscription,
+    raw_content: &str,
+) -> Result<(usize, usize, usize), String> {
+    let sub_id = if sub.id.trim().is_empty() {
+        new_short_id()
+    } else {
+        sub.id.trim().to_string()
+    };
+    let effective_tag = if !sub.tag.trim().is_empty() {
+        sub.tag.trim().to_string()
+    } else if !sub.name.trim().is_empty() {
+        sub.name.trim().to_string()
+    } else {
+        "外部订阅".to_string()
+    };
+
+    let (parsed_nodes, _) = parse_subscription_nodes(raw_content, Some(&sub_id), &sub.name_prefix)?;
+
+    let old_sub_nodes: Vec<ProxyNode> = workspace
+        .nodes
+        .iter()
+        .filter(|n| n.subscription_id.as_deref() == Some(sub_id.as_str()))
+        .cloned()
+        .collect();
+    let old_names: HashSet<String> = old_sub_nodes.iter().map(|n| n.name.clone()).collect();
+    let saved_dialer_by_name: HashMap<String, String> = old_sub_nodes
+        .iter()
+        .filter_map(|n| {
+            let d = n.dialer_proxy.as_deref()?.trim();
+            if d.is_empty() {
+                None
+            } else {
+                Some((n.name.clone(), d.to_string()))
+            }
+        })
+        .collect();
+
+    let preserved_other: Vec<ProxyNode> = workspace
+        .nodes
+        .iter()
+        .filter(|n| n.subscription_id.as_deref() != Some(sub_id.as_str()))
+        .cloned()
+        .collect();
+    let mut reserved_names: HashSet<String> =
+        preserved_other.iter().map(|n| n.name.clone()).collect();
+
+    let mut fresh_nodes: Vec<ProxyNode> = Vec::with_capacity(parsed_nodes.len());
+    for candidate in &parsed_nodes {
+        let mut unique = ensure_unique_node_name(candidate, &reserved_names);
+        reserved_names.insert(unique.name.clone());
+        unique.subscription_id = Some(sub_id.clone());
+        unique.source = NodeSource::Subscription;
+        unique.tags = vec![effective_tag.clone()];
+        if let Some(dp) = saved_dialer_by_name.get(&unique.name) {
+            if !dp.is_empty() && dp != &unique.name {
+                unique = update_node_basic_fields(
+                    &unique,
+                    &unique.name,
+                    &unique.server,
+                    unique.port,
+                    unique.udp,
+                    Some(dp.clone()),
+                );
+            }
+        }
+        fresh_nodes.push(unique);
+    }
+
+    let fresh_names: HashSet<String> = fresh_nodes.iter().map(|n| n.name.clone()).collect();
+    let added_count = fresh_names.difference(&old_names).count();
+    let removed_ids: Vec<String> = old_sub_nodes
+        .iter()
+        .filter(|n| !fresh_names.contains(&n.name))
+        .map(|n| n.id.clone())
+        .collect();
+    let removed_count = removed_ids.len();
+
+    let existing_order: HashMap<String, usize> = workspace
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(idx, n)| (n.name.clone(), idx))
+        .collect();
+
+    let mut merged: Vec<ProxyNode> = Vec::with_capacity(preserved_other.len() + fresh_nodes.len());
+    merged.extend(preserved_other);
+    merged.extend(fresh_nodes);
+    merged.sort_by_key(|n| existing_order.get(&n.name).copied().unwrap_or(usize::MAX));
+    workspace.nodes = merged;
+
+    if !removed_ids.is_empty() {
+        let removed_name_set: HashSet<String> = old_names.difference(&fresh_names).cloned().collect();
+        for tpl in &mut workspace.templates {
+            for g in &mut tpl.proxy_groups {
+                g.proxies.retain(|m| !removed_name_set.contains(m));
+            }
+        }
+        for out in &mut workspace.outputs {
+            out.selected_node_ids
+                .retain(|id| !removed_ids.contains(id));
+            for g in &mut out.custom_groups {
+                g.proxies.retain(|m| !removed_name_set.contains(m));
+            }
+        }
+    }
+
+    let mut saved_sub = sub.clone();
+    saved_sub.id = sub_id.clone();
+    saved_sub.tag = effective_tag;
+    saved_sub.last_updated_at = now_millis();
+    saved_sub.node_count = fresh_names.len();
+
+    if let Some(slot) = workspace
+        .external_subscriptions
+        .iter_mut()
+        .find(|s| s.id == sub_id)
+    {
+        *slot = saved_sub.clone();
+    } else {
+        workspace.external_subscriptions.push(saved_sub.clone());
+    }
+
+    Ok((saved_sub.node_count, added_count, removed_count))
+}
+
+pub fn remove_external_subscription(
+    workspace: &mut WorkspaceData,
+    sub_id: &str,
+    remove_nodes: bool,
+) {
+    workspace.external_subscriptions.retain(|s| s.id != sub_id);
+    if remove_nodes {
+        let target_ids: Vec<String> = workspace
+            .nodes
+            .iter()
+            .filter(|n| n.subscription_id.as_deref() == Some(sub_id))
+            .map(|n| n.id.clone())
+            .collect();
+        delete_global_nodes_cascade(workspace, &target_ids);
+    } else {
+        for n in &mut workspace.nodes {
+            if n.subscription_id.as_deref() == Some(sub_id) {
+                n.source = NodeSource::Custom;
+                n.subscription_id = None;
+            }
+        }
+    }
+}
+
+pub fn parse_yaml_as_template(
+    name: &str,
+    raw_yaml: &str,
+) -> Result<(ConfigTemplate, Vec<ProxyNode>), String> {
+    let split = split_config(raw_yaml, name, "")?;
+    let now = now_millis();
+    let tpl = ConfigTemplate {
+        id: new_short_id(),
+        name: split.meta.name,
+        base_config_yaml: split.base_config_yaml,
+        proxy_groups: split.proxy_groups,
+        rules: split.rules,
+        rule_providers_yaml: split.rule_providers_yaml,
+        created_at: now,
+        updated_at: now,
+    };
+    Ok((tpl, split.proxies))
+}
+
+pub fn migrate_v1_profiles_to_v2(
+    profiles: &[SplitProfile],
+    active_profile_id: &str,
+) -> (WorkspaceData, String) {
+    if profiles.is_empty() {
+        let ws = default_workspace_data();
+        let active_out = ws
+            .outputs
+            .first()
+            .map(|o| o.id.clone())
+            .unwrap_or_default();
+        return (ws, active_out);
+    }
+
+    let mut workspace = WorkspaceData {
+        schema_version: 2,
+        nodes: Vec::new(),
+        external_subscriptions: Vec::new(),
+        templates: Vec::new(),
+        outputs: Vec::new(),
+    };
+
+    let mut seen_sub_urls: HashMap<String, String> = HashMap::new();
+    let mut seen_node_names: HashSet<String> = HashSet::new();
+    let mut active_output_id = String::new();
+
+    for prof in profiles {
+        let prof_name = if prof.meta.name.trim().is_empty() {
+            "迁移配置".to_string()
+        } else {
+            prof.meta.name.trim().to_string()
+        };
+
+        // Map v1 node_subscriptions into global external_subscriptions
+        let mut local_sub_remap: HashMap<String, (String, String)> = HashMap::new();
+        for nsub in &prof.node_subscriptions {
+            let url_key = nsub.url.trim().to_string();
+            let sub_tag = if nsub.name.trim().is_empty() {
+                prof_name.clone()
+            } else {
+                nsub.name.trim().to_string()
+            };
+            if !url_key.is_empty() {
+                if let Some(existing_id) = seen_sub_urls.get(&url_key) {
+                    local_sub_remap.insert(nsub.id.clone(), (existing_id.clone(), sub_tag));
+                    continue;
+                }
+            }
+            let new_sub_id = if nsub.id.trim().is_empty() {
+                new_short_id()
+            } else {
+                nsub.id.clone()
+            };
+            if !url_key.is_empty() {
+                seen_sub_urls.insert(url_key.clone(), new_sub_id.clone());
+            }
+            workspace.external_subscriptions.push(ExternalSubscription {
+                id: new_sub_id.clone(),
+                name: sub_tag.clone(),
+                url: url_key,
+                name_prefix: nsub.name_prefix.clone(),
+                tag: sub_tag.clone(),
+                last_updated_at: nsub.last_updated_at,
+                node_count: 0,
+                userinfo: nsub.userinfo.clone(),
+            });
+            local_sub_remap.insert(nsub.id.clone(), (new_sub_id, sub_tag));
+        }
+
+        let mut profile_level_sub_id: Option<String> = None;
+        if !prof.meta.subscription_url.trim().is_empty() {
+            let url_key = prof.meta.subscription_url.trim().to_string();
+            if let Some(existing_id) = seen_sub_urls.get(&url_key) {
+                profile_level_sub_id = Some(existing_id.clone());
+            } else {
+                let sid = new_short_id();
+                seen_sub_urls.insert(url_key.clone(), sid.clone());
+                workspace.external_subscriptions.push(ExternalSubscription {
+                    id: sid.clone(),
+                    name: prof_name.clone(),
+                    url: url_key,
+                    name_prefix: String::new(),
+                    tag: prof_name.clone(),
+                    last_updated_at: prof.meta.updated_at,
+                    node_count: 0,
+                    userinfo: prof.meta.subscription_userinfo.clone(),
+                });
+                profile_level_sub_id = Some(sid);
+            }
+        }
+
+        let mut old_name_to_new_name: HashMap<String, String> = HashMap::new();
+        let mut selected_node_ids: Vec<String> = Vec::new();
+
+        for node in &prof.proxies {
+            // Check if an identical endpoint + name node already exists in global library
+            if let Some(existing) = workspace.nodes.iter_mut().find(|g| {
+                g.name == node.name
+                    && g.proxy_type.eq_ignore_ascii_case(&node.proxy_type)
+                    && g.server.eq_ignore_ascii_case(&node.server)
+                    && g.port == node.port
+            }) {
+                let mut next_tags = existing.tags.clone();
+                if let Some(ref sid) = node.subscription_id {
+                    if let Some((_, sub_tag)) = local_sub_remap.get(sid) {
+                        next_tags.push(sub_tag.clone());
+                    }
+                } else if !prof_name.is_empty() {
+                    next_tags.push(prof_name.clone());
+                }
+                existing.tags = normalize_tags(&next_tags);
+                old_name_to_new_name.insert(node.name.clone(), existing.name.clone());
+                selected_node_ids.push(existing.id.clone());
+                continue;
+            }
+
+            let mut candidate = node.clone();
+            let mut node_tags = candidate.tags.clone();
+            if let Some(ref old_sid) = node.subscription_id {
+                if let Some((mapped_sid, sub_tag)) = local_sub_remap.get(old_sid) {
+                    candidate.subscription_id = Some(mapped_sid.clone());
+                    node_tags.push(sub_tag.clone());
+                }
+            } else if candidate.source == NodeSource::Subscription {
+                if let Some(ref psid) = profile_level_sub_id {
+                    candidate.subscription_id = Some(psid.clone());
+                }
+                node_tags.push(prof_name.clone());
+            } else {
+                node_tags.push(if prof_name.is_empty() {
+                    "手动输入".to_string()
+                } else {
+                    prof_name.clone()
+                });
+            }
+
+            let mut unique = ensure_unique_node_name(&candidate, &seen_node_names);
+            seen_node_names.insert(unique.name.clone());
+            unique.tags = normalize_tags(&node_tags);
+            old_name_to_new_name.insert(node.name.clone(), unique.name.clone());
+            selected_node_ids.push(unique.id.clone());
+            workspace.nodes.push(unique);
+        }
+
+        // Remap group members if any node name collided across v1 profiles
+        let remapped_groups: Vec<ProxyGroupEntry> = prof
+            .proxy_groups
+            .iter()
+            .map(|g| {
+                let members: Vec<String> = g
+                    .proxies
+                    .iter()
+                    .map(|m| old_name_to_new_name.get(m).cloned().unwrap_or_else(|| m.clone()))
+                    .collect();
+                build_proxy_group(
+                    Some(g.id.clone()),
+                    &g.name,
+                    &g.group_type,
+                    members,
+                    g.url.clone(),
+                    g.interval,
+                    Some(&g.raw_yaml),
+                    g.enabled,
+                )
+            })
+            .collect();
+
+        let tpl_id = format!("tpl_{}", prof.meta.id);
+        let tpl = ConfigTemplate {
+            id: tpl_id.clone(),
+            name: format!("{prof_name} · 模板"),
+            base_config_yaml: prof.base_config_yaml.clone(),
+            proxy_groups: remapped_groups.clone(),
+            rules: prof.rules.clone(),
+            rule_providers_yaml: prof.rule_providers_yaml.clone(),
+            created_at: prof.meta.created_at,
+            updated_at: prof.meta.updated_at,
+        };
+        workspace.templates.push(tpl);
+
+        let out_id = prof.meta.id.clone();
+        if prof.meta.id == active_profile_id || active_output_id.is_empty() {
+            active_output_id = out_id.clone();
+        }
+        workspace.outputs.push(OutputSubscription {
+            id: out_id,
+            name: prof_name,
+            alias: prof.meta.alias.clone(),
+            template_id: tpl_id,
+            node_selection_mode: NodeSelectionMode::Manual,
+            selected_tags: Vec::new(),
+            selected_node_ids,
+            group_mode: GroupOrchestrationMode::Board,
+            custom_groups: remapped_groups,
+            override_base_yaml: String::new(),
+            extra_rules: Vec::new(),
+            created_at: prof.meta.created_at,
+            updated_at: prof.meta.updated_at,
+        });
+    }
+
+    for sub in &mut workspace.external_subscriptions {
+        sub.node_count = workspace
+            .nodes
+            .iter()
+            .filter(|n| n.subscription_id.as_deref() == Some(sub.id.as_str()))
+            .count();
+    }
+
+    (workspace, active_output_id)
 }
 
 #[cfg(test)]
@@ -3725,5 +4948,86 @@ rules:
         let wg_r_map = parse_map(&wg_restored.raw_yaml).unwrap();
         let r_peer0 = value_to_map(&wg_r_map.get("peers").unwrap().as_sequence().unwrap()[0]).unwrap();
         assert_eq!(Some("wg.example.com".to_string()), val_to_string(r_peer0.get("server")));
+    }
+
+    #[test]
+    fn v2_template_expansion_board_group_relay_and_v1_migration() {
+        let mut ws = default_workspace_data();
+        assert!(ws.templates.len() >= 2);
+        assert_eq!(ws.outputs.len(), 1);
+
+        let raw_nodes = "ss://YWVzLTEyOC1nY206cGFzc3dvcmQ=@198.51.100.10:8388#香港专线01\n\
+                         trojan://secret@203.0.113.20:443#日本家宽02\n\
+                         vless://11111111-2222-3333-4444-555555555555@198.51.100.30:443?security=tls#美国落地03";
+        let (parsed, _) = parse_subscription_nodes(raw_nodes, None, "").unwrap();
+        add_nodes_to_workspace(&mut ws, parsed[..2].to_vec(), &["机场A".to_string()]);
+        add_nodes_to_workspace(&mut ws, parsed[2..].to_vec(), &["家宽".to_string()]);
+        assert_eq!(ws.nodes.len(), 3);
+
+        // 1. Tag filtering & template expansion
+        let mut out = ws.outputs[0].clone();
+        out.node_selection_mode = NodeSelectionMode::Tags;
+        out.selected_tags = vec!["机场A".to_string()];
+        let tpl = ws.templates[0].clone();
+        let compiled_tag = compile_output_subscription(&out, Some(&tpl), &ws.nodes);
+        assert!(compiled_tag.contains("香港专线01"));
+        assert!(compiled_tag.contains("日本家宽02"));
+        assert!(!compiled_tag.contains("美国落地03"));
+
+        // 2. Board mode + group-level dialer_proxy_group compile injection without mutating global node
+        let mut board_group = build_proxy_group(
+            None,
+            "🏠 链式出口",
+            "select",
+            vec!["美国落地03".to_string()],
+            None,
+            None,
+            None,
+            true,
+        );
+        board_group.dialer_proxy_group = Some("🚀 节点选择".to_string());
+        let select_group = build_proxy_group(
+            None,
+            "🚀 节点选择",
+            "select",
+            vec!["香港专线01".to_string(), "🏠 链式出口".to_string()],
+            None,
+            None,
+            None,
+            true,
+        );
+        out.node_selection_mode = NodeSelectionMode::All;
+        out.group_mode = GroupOrchestrationMode::Board;
+        out.custom_groups = vec![select_group, board_group];
+        let compiled_board = compile_output_subscription(&out, Some(&tpl), &ws.nodes);
+        assert!(compiled_board.contains("dialer-proxy: 🚀 节点选择"));
+        assert!(!compiled_board.contains("dialer-proxy-group"));
+        assert!(ws.nodes[2].dialer_proxy.is_none());
+
+        // 3. Auto region grouping
+        let region_groups = auto_group_nodes_by_region(&ws.nodes);
+        assert!(region_groups.iter().any(|g| g.name == "🇭🇰 香港"));
+        assert!(region_groups.iter().any(|g| g.name == "🇯🇵 日本"));
+        assert!(region_groups.iter().any(|g| g.name == "🇺🇸 美国"));
+
+        // 4. Cascade rename & reorder by tag
+        ws.outputs[0] = out;
+        let renamed = rename_global_node_cascade(&mut ws, &ws.nodes[2].id.clone(), "美国住宅落地").unwrap();
+        assert_eq!(renamed.name, "美国住宅落地");
+        assert!(ws.outputs[0].custom_groups[1]
+            .proxies
+            .contains(&"美国住宅落地".to_string()));
+
+        reorder_nodes_by_tag_order(&mut ws, &["家宽".to_string(), "机场A".to_string()]);
+        assert_eq!(ws.nodes[0].name, "美国住宅落地");
+
+        // 5. v1 -> v2 migration preserves nodes, groups, rules, and active selection
+        let p1 = split_config(SAMPLE_CLASH_YAML, "旧配置A", "https://example.com/sub.yaml").unwrap();
+        let (migrated, active_out) = migrate_v1_profiles_to_v2(std::slice::from_ref(&p1), &p1.meta.id);
+        assert_eq!(migrated.nodes.len(), p1.proxies.len());
+        assert_eq!(migrated.templates.len(), 1);
+        assert_eq!(migrated.outputs.len(), 1);
+        assert_eq!(active_out, p1.meta.id);
+        assert_eq!(migrated.external_subscriptions.len(), 1);
     }
 }

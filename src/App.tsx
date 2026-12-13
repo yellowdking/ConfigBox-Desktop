@@ -622,9 +622,9 @@ export function App() {
     snapshot.templates.find((t) => t.id === rulesTemplateId) ??
     snapshot.templates[0];
 
-  const totalGroupsCount = useMemo(
-    () => snapshot.templates.reduce((acc, t) => acc + t.proxyGroups.length, 0),
-    [snapshot.templates],
+  const totalGroupsCount = snapshot.templates.reduce(
+    (acc, t) => acc + t.proxyGroups.length,
+    0,
   );
 
   const navItems: Array<{

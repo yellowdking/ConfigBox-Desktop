@@ -38,14 +38,14 @@ const IceJadeLogo: React.FC = () => (
   >
     <polygon
       points="14,2 25,8.2 14,14.4 3,8.2"
-      fill="#E4F3F0"
+      fill="#D4E8E5"
       stroke="#0F766E"
       strokeWidth="1.2"
       strokeLinejoin="round"
     />
     <polygon
       points="3,8.2 14,14.4 14,26 3,19.8"
-      fill="#B2DCD5"
+      fill="#9AC4BD"
       stroke="#0F766E"
       strokeWidth="1.2"
       strokeLinejoin="round"
@@ -611,7 +611,7 @@ export function App() {
 
   if (loading || !snapshot) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center text-[#4C6467] text-[13.5px] font-medium">
+      <div className="h-screen w-screen flex items-center justify-center text-[#4C6366] text-[13.5px] font-medium">
         加载中...
       </div>
     );
@@ -665,12 +665,12 @@ export function App() {
   ];
 
   return (
-    <div className="h-screen w-screen flex flex-col text-[#132628] overflow-hidden relative">
+    <div className="h-screen w-screen flex flex-col text-[#1B2C2E] overflow-hidden relative">
       {/* TopBar (52px) */}
       <header className="h-[52px] shrink-0 px-4 cb-topbar flex items-center justify-between gap-4 select-none z-20">
         <div className="flex items-center gap-2.5 min-w-0">
           <IceJadeLogo />
-          <span className="text-[16.5px] font-bold text-[#132628] tracking-tight">
+          <span className="text-[16.5px] font-bold text-[#1B2C2E] tracking-tight">
             ConfigBox
           </span>
           {snapshot.outputs.length > 0 && (
@@ -697,12 +697,12 @@ export function App() {
             className={`h-8 px-3 rounded-lg border font-mono text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
               snapshot.subServerRunning
                 ? 'cb-badge-emerald'
-                : 'cb-btn-secondary text-[#4C6467]'
+                : 'cb-btn-secondary text-[#4C6366]'
             }`}
           >
             <span
               className={`w-2 h-2 rounded-full ${
-                snapshot.subServerRunning ? 'bg-[#14724B]' : 'bg-[#7F979A]'
+                snapshot.subServerRunning ? 'bg-[#136643]' : 'bg-[#6F8588]'
               }`}
             />
             <span>SUB :{subPort}</span>
@@ -713,7 +713,7 @@ export function App() {
             onClick={() => {
               api.openDataDir().catch((err) => notify(formatError(err), true));
             }}
-            className="h-8 px-3 cb-btn-secondary text-[#132628] text-[12.5px] font-medium inline-flex items-center gap-1.5"
+            className="h-8 px-3 cb-btn-secondary text-[#1B2C2E] text-[12.5px] font-medium inline-flex items-center gap-1.5"
           >
             <FolderOpen className="w-3.5 h-3.5 text-[#0F766E]" />
             <span>BoxConfig</span>
@@ -736,13 +736,13 @@ export function App() {
                 className={`w-full h-9 px-3 rounded-lg flex items-center justify-between text-[13.5px] transition-colors ${
                   isSelected
                     ? 'cb-nav-active'
-                    : 'text-[#4C6467] hover:text-[#132628] hover:bg-[#EDF4F3]/75 font-medium border border-transparent'
+                    : 'text-[#4C6366] hover:text-[#1B2C2E] hover:bg-[#DCE5E4]/75 font-medium border border-transparent'
                 }`}
               >
                 <span className="inline-flex items-center gap-2">
                   <Icon
                     className={`w-4 h-4 ${
-                      isSelected ? 'text-[#0F766E]' : 'text-[#7F979A]'
+                      isSelected ? 'text-[#0F766E]' : 'text-[#6F8588]'
                     }`}
                   />
                   <span>{item.label}</span>
@@ -750,7 +750,7 @@ export function App() {
                 {typeof item.count === 'number' && (
                   <span
                     className={`font-mono text-[11.5px] font-semibold tabular-nums ${
-                      isSelected ? 'text-[#0D615A]' : 'text-[#7F979A]'
+                      isSelected ? 'text-[#0B5A54]' : 'text-[#6F8588]'
                     }`}
                   >
                     {item.count}
@@ -1024,7 +1024,7 @@ export function App() {
       {/* File Drop Overlay */}
       {fileDragActive && (
         <div className="fixed inset-0 z-40 bg-[#0F766E]/10 backdrop-blur-[2px] border-2 border-dashed border-[#0F766E] m-3 rounded-2xl flex items-center justify-center pointer-events-none">
-          <div className="px-5 py-3 rounded-xl cb-card text-[14px] font-semibold text-[#0D615A]">
+          <div className="px-5 py-3 rounded-xl cb-card text-[14px] font-semibold text-[#0B5A54]">
             松开导入配置或节点
           </div>
         </div>
@@ -1110,8 +1110,8 @@ export function App() {
         <div
           className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl cb-card text-[13px] font-semibold transition-all inline-flex items-center gap-3 shadow-lg ${
             toast.isError
-              ? 'border-[#F3CDCF] bg-[#FDEFEF] text-[#B83742]'
-              : 'border-[#B2DCD5] text-[#132628]'
+              ? 'border-[#E3B9BC] bg-[#F4DFE0] text-[#AA303B]'
+              : 'border-[#9AC4BD] text-[#1B2C2E]'
           }`}
         >
           <span>{toast.text}</span>

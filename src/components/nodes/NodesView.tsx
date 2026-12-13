@@ -102,14 +102,14 @@ function SortableTagChip({
       className={`inline-flex items-center rounded-lg border text-[12px] transition-colors ${
         selected
           ? 'cb-badge-jade font-semibold'
-          : 'bg-white border-[#DCE7E5] text-[#4C6467] hover:text-[#132628] hover:border-[#BCD1CE]'
+          : 'bg-[#F3F6F6] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E] hover:border-[#A6B9B6]'
       }`}
     >
       <span
         {...attributes}
         {...listeners}
         title="拖拽调整该标签节点排序"
-        className="pl-1.5 pr-0.5 py-1 cursor-grab active:cursor-grabbing text-[#7F979A] hover:text-[#132628]"
+        className="pl-1.5 pr-0.5 py-1 cursor-grab active:cursor-grabbing text-[#6F8588] hover:text-[#1B2C2E]"
       >
         <GripVertical className="w-3 h-3" />
       </span>
@@ -495,16 +495,16 @@ export const NodesView: React.FC<NodesViewProps> = ({
         </div>
 
         {importOpen && (
-          <div className="px-4 pb-4 pt-2 border-t border-[#DCE7E5] space-y-3 bg-[#F7FAFA]/60">
+          <div className="px-4 pb-4 pt-2 border-t border-[#C4D2D0] space-y-3 bg-[#E8EEED]/60">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="p-0.5 rounded-lg bg-[#EDF4F3] border border-[#DCE7E5] inline-flex">
+              <div className="p-0.5 rounded-lg bg-[#DCE5E4] border border-[#C4D2D0] inline-flex">
                 <button
                   type="button"
                   onClick={() => setImportTab('paste')}
                   className={`h-7 px-3 rounded-md text-[12px] transition-colors ${
                     importTab === 'paste'
-                      ? 'bg-white text-[#0D615A] font-semibold shadow-sm'
-                      : 'text-[#4C6467] hover:text-[#132628]'
+                      ? 'bg-[#F3F6F6] text-[#0B5A54] font-semibold shadow-sm'
+                      : 'text-[#4C6366] hover:text-[#1B2C2E]'
                   }`}
                 >
                   粘贴节点 / YAML
@@ -514,8 +514,8 @@ export const NodesView: React.FC<NodesViewProps> = ({
                   onClick={() => setImportTab('subs')}
                   className={`h-7 px-3 rounded-md text-[12px] transition-colors ${
                     importTab === 'subs'
-                      ? 'bg-white text-[#0D615A] font-semibold shadow-sm'
-                      : 'text-[#4C6467] hover:text-[#132628]'
+                      ? 'bg-[#F3F6F6] text-[#0B5A54] font-semibold shadow-sm'
+                      : 'text-[#4C6366] hover:text-[#1B2C2E]'
                   }`}
                 >
                   外部订阅源 ({subs.length})
@@ -567,7 +567,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 flex-wrap flex-1 min-w-[200px]">
-                    <span className="text-[12px] text-[#4C6467] shrink-0">标签</span>
+                    <span className="text-[12px] text-[#4C6366] shrink-0">标签</span>
                     <input
                       type="text"
                       value={pasteTag}
@@ -580,7 +580,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                         key={t}
                         type="button"
                         onClick={() => setPasteTag(t)}
-                        className="px-2 py-0.5 rounded-md bg-white border border-[#DCE7E5] text-[11.5px] text-[#4C6467] hover:text-[#0D615A] hover:border-[#B2DCD5]"
+                        className="px-2 py-0.5 rounded-md bg-[#F3F6F6] border border-[#C4D2D0] text-[11.5px] text-[#4C6366] hover:text-[#0B5A54] hover:border-[#9AC4BD]"
                       >
                         {t}
                       </button>
@@ -597,7 +597,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                 </div>
               </div>
             ) : subs.length === 0 ? (
-              <div className="py-5 text-center text-[12.5px] text-[#4C6467]">
+              <div className="py-5 text-center text-[12.5px] text-[#4C6366]">
                 暂无外部订阅源
               </div>
             ) : (
@@ -607,18 +607,18 @@ export const NodesView: React.FC<NodesViewProps> = ({
                   return (
                     <div
                       key={sub.id}
-                      className="bg-white border border-[#DCE7E5] rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3"
+                      className="bg-[#F3F6F6] border border-[#C4D2D0] rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[13px] font-semibold text-[#132628] truncate">
+                          <span className="text-[13px] font-semibold text-[#1B2C2E] truncate">
                             {sub.name}
                           </span>
                           <span className="px-1.5 py-0.5 rounded cb-badge-jade font-mono text-[11px] font-medium">
                             {sub.nodeCount} 节点
                           </span>
                           {sub.tag && (
-                            <span className="px-1.5 py-0.5 rounded bg-[#EDF4F3] border border-[#DCE7E5] text-[#4C6467] text-[11px]">
+                            <span className="px-1.5 py-0.5 rounded bg-[#DCE5E4] border border-[#C4D2D0] text-[#4C6366] text-[11px]">
                               {sub.tag}
                             </span>
                           )}
@@ -627,20 +627,20 @@ export const NodesView: React.FC<NodesViewProps> = ({
                               className={`px-1.5 py-0.5 rounded font-mono text-[11px] ${
                                 quota.expired
                                   ? 'cb-badge-rose'
-                                  : 'bg-[#F7FAFA] border border-[#DCE7E5] text-[#4C6467]'
+                                  : 'bg-[#E8EEED] border border-[#C4D2D0] text-[#4C6366]'
                               }`}
                             >
                               {quota.text}
                             </span>
                           )}
                         </div>
-                        <div className="font-mono text-[11.5px] text-[#7F979A] truncate">
+                        <div className="font-mono text-[11.5px] text-[#6F8588] truncate">
                           {sub.url}
                         </div>
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="font-mono text-[11.5px] text-[#7F979A] hidden sm:inline mr-1">
+                        <span className="font-mono text-[11.5px] text-[#6F8588] hidden sm:inline mr-1">
                           {formatTimestamp(sub.lastUpdatedAt)}
                         </span>
                         <button
@@ -655,7 +655,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                               setSubBusy(false);
                             }
                           }}
-                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#0F766E] hover:bg-[#E4F3F0] transition-colors"
+                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#0F766E] hover:bg-[#D4E8E5] transition-colors"
                         >
                           <RefreshCw
                             className={`w-3.5 h-3.5 ${subBusy ? 'animate-spin' : ''}`}
@@ -665,7 +665,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                           type="button"
                           title="编辑"
                           onClick={() => setSubModalTarget({ open: true, sub })}
-                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#132628] hover:bg-[#EDF4F3]"
+                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#4C6366] hover:text-[#1B2C2E] hover:bg-[#DCE5E4]"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
@@ -676,7 +676,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                             setDeleteSubRemoveNodes(true);
                             setDeletingSub(sub);
                           }}
-                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#7F979A] hover:text-[#B83742] hover:bg-[#FDEFEF]"
+                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#6F8588] hover:text-[#AA303B] hover:bg-[#F4DFE0]"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -694,7 +694,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
       <div className="cb-card p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-3.5 h-3.5 text-[#7F979A] absolute left-3 inset-y-0 my-auto pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-[#6F8588] absolute left-3 inset-y-0 my-auto pointer-events-none" />
             <input
               ref={searchRef}
               type="text"
@@ -710,7 +710,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2 inset-y-0 my-auto text-[#7F979A] hover:text-[#132628]"
+                className="absolute right-2 inset-y-0 my-auto text-[#6F8588] hover:text-[#1B2C2E]"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -783,7 +783,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
               className={`px-2.5 py-1 rounded-lg border text-[12px] transition-colors ${
                 effectiveProto === '全部'
                   ? 'cb-badge-jade font-semibold'
-                  : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467] hover:text-[#132628]'
+                  : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
               }`}
             >
               全部 <span className="font-mono text-[11px]">({nodes.length})</span>
@@ -796,7 +796,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                 className={`px-2.5 py-1 rounded-lg border text-[12px] font-mono transition-colors ${
                   effectiveProto === proto
                     ? 'cb-badge-jade font-semibold'
-                    : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467] hover:text-[#132628]'
+                    : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
                 }`}
               >
                 {proto} <span className="text-[11px]">({cnt})</span>
@@ -816,7 +816,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                       return next;
                     })
                   }
-                  className="h-7 px-2 rounded-md text-[12px] font-medium text-[#0F766E] hover:bg-[#E4F3F0]"
+                  className="h-7 px-2 rounded-md text-[12px] font-medium text-[#0F766E] hover:bg-[#D4E8E5]"
                 >
                   {filteredNodes.every((n) => selectedIds.has(n.id))
                     ? '取消全选'
@@ -828,7 +828,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowCleanTimeout(true)}
-                  className="h-7 px-2 rounded-md text-[12px] font-medium text-[#B83742] hover:bg-[#FDEFEF]"
+                  className="h-7 px-2 rounded-md text-[12px] font-medium text-[#AA303B] hover:bg-[#F4DFE0]"
                 >
                   清理超时 ({failedFilteredNodes.length})
                 </button>
@@ -840,7 +840,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                   onClick={() =>
                     void onConvertDomainToIp(domainNodes.map((n) => n.id))
                   }
-                  className="h-7 px-2.5 rounded-md border border-[#DCE7E5] bg-white hover:bg-[#F7FAFA] text-[12px] font-medium text-[#132628] inline-flex items-center gap-1"
+                  className="h-7 px-2.5 rounded-md border border-[#C4D2D0] bg-[#F3F6F6] hover:bg-[#E8EEED] text-[12px] font-medium text-[#1B2C2E] inline-flex items-center gap-1"
                 >
                   <Globe className="w-3 h-3 text-[#0F766E]" />
                   <span>转IP ({domainNodes.length})</span>
@@ -853,7 +853,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                   onClick={() =>
                     void onRestoreDomain(restorableNodes.map((n) => n.id))
                   }
-                  className="h-7 px-2.5 rounded-md border border-[#DCE7E5] bg-white hover:bg-[#F7FAFA] text-[12px] font-medium text-[#246082] inline-flex items-center gap-1"
+                  className="h-7 px-2.5 rounded-md border border-[#C4D2D0] bg-[#F3F6F6] hover:bg-[#E8EEED] text-[12px] font-medium text-[#215878] inline-flex items-center gap-1"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span>恢复域名 ({restorableNodes.length})</span>
@@ -872,7 +872,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
               className={`px-2.5 py-1 rounded-lg border text-[12px] transition-colors ${
                 effectiveTag === '全部'
                   ? 'cb-badge-jade font-semibold'
-                  : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467] hover:text-[#132628]'
+                  : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
               }`}
             >
               全部标签
@@ -904,7 +904,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
       {/* Node Table */}
       {nodes.length === 0 ? (
         <div className="cb-card p-10 text-center space-y-3">
-          <div className="text-[14px] font-semibold text-[#132628]">
+          <div className="text-[14px] font-semibold text-[#1B2C2E]">
             节点库为空
           </div>
           <div className="flex items-center justify-center gap-2">
@@ -930,7 +930,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
           </div>
         </div>
       ) : filteredNodes.length === 0 ? (
-        <div className="cb-card p-8 text-center text-[13px] text-[#4C6467]">
+        <div className="cb-card p-8 text-center text-[13px] text-[#4C6366]">
           无匹配节点
         </div>
       ) : (
@@ -988,15 +988,15 @@ export const NodesView: React.FC<NodesViewProps> = ({
 
       {/* Sticky Bottom Batch Action Bar */}
       {selectedNodes.length > 0 && (
-        <div className="sticky bottom-3 z-20 bg-white border border-[#0F766E] shadow-lg rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="sticky bottom-3 z-20 bg-[#F3F6F6] border border-[#0F766E] shadow-lg rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
-            <span className="text-[13px] font-semibold text-[#132628] tabular-nums">
+            <span className="text-[13px] font-semibold text-[#1B2C2E] tabular-nums">
               已选 {selectedNodes.length} 个
             </span>
             <button
               type="button"
               onClick={() => setSelectedIds(new Set())}
-              className="text-[12px] text-[#4C6467] hover:text-[#132628]"
+              className="text-[12px] text-[#4C6366] hover:text-[#1B2C2E]"
             >
               清空
             </button>
@@ -1159,7 +1159,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
                   setDeletingSub(null);
                   await onDeleteExternalSub(target.id, deleteSubRemoveNodes);
                 }}
-                className="h-9 px-4 rounded-lg bg-[#B83742] text-white text-[13px] font-medium"
+                className="h-9 px-4 rounded-lg bg-[#AA303B] text-white text-[13px] font-medium"
               >
                 删除
               </button>
@@ -1167,11 +1167,11 @@ export const NodesView: React.FC<NodesViewProps> = ({
           }
         >
           <div className="space-y-3">
-            <div className="text-[13px] text-[#132628]">
+            <div className="text-[13px] text-[#1B2C2E]">
               确定删除订阅「{deletingSub.name}」？
             </div>
             <label className="flex items-center justify-between px-3 py-2 cb-panel cursor-pointer">
-              <span className="text-[12.5px] text-[#132628]">同时删除该订阅节点</span>
+              <span className="text-[12.5px] text-[#1B2C2E]">同时删除该订阅节点</span>
               <input
                 type="checkbox"
                 checked={deleteSubRemoveNodes}
@@ -1204,14 +1204,14 @@ export const NodesView: React.FC<NodesViewProps> = ({
                   setShowCleanTimeout(false);
                   await onDeleteNodes(ids);
                 }}
-                className="h-9 px-4 rounded-lg bg-[#B83742] text-white text-[13px] font-medium"
+                className="h-9 px-4 rounded-lg bg-[#AA303B] text-white text-[13px] font-medium"
               >
                 清理 ({failedFilteredNodes.length})
               </button>
             </>
           }
         >
-          <div className="text-[13px] text-[#132628]">
+          <div className="text-[13px] text-[#1B2C2E]">
             确定从节点库移除 {failedFilteredNodes.length} 个超时节点？
           </div>
         </ModalShell>

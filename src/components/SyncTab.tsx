@@ -744,7 +744,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         <div className="cb-card p-5 space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <div className="text-[14px] font-semibold text-[#132628]">
+              <div className="text-[14px] font-semibold text-[#1B2C2E]">
                 {pv.sourceDevice || '远端设备'} · {formatBundleCounts(pv)}
               </div>
               {pv.profileNames.length > 0 && (
@@ -762,14 +762,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
             </div>
           </div>
 
-          <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+          <div className="inline-flex p-1 rounded-xl bg-[#DCE5E4] border border-[#C4D2D0]">
             <button
               type="button"
               onClick={() => setImportMode('merge')}
               className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
                 importMode === 'merge'
-                  ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                  : 'text-[#4C6467] hover:text-[#132628]'
+                  ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                  : 'text-[#4C6366] hover:text-[#1B2C2E]'
               }`}
             >
               合并
@@ -779,8 +779,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
               onClick={() => setImportMode('overwrite')}
               className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
                 importMode === 'overwrite'
-                  ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#B83742]'
-                  : 'text-[#4C6467] hover:text-[#132628]'
+                  ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#AA303B]'
+                  : 'text-[#4C6366] hover:text-[#1B2C2E]'
               }`}
             >
               覆盖
@@ -801,7 +801,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
               type="button"
               disabled={applyingPreview}
               onClick={() => void resetActiveFlow(true)}
-              className="cb-btn-secondary px-4 py-2 rounded-xl text-[13px] font-medium text-[#4C6467]"
+              className="cb-btn-secondary px-4 py-2 rounded-xl text-[13px] font-medium text-[#4C6366]"
             >
               放弃
             </button>
@@ -813,14 +813,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
     if (st === 'completed') {
       return (
         <div className="cb-card p-5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-[14px] font-semibold text-[#14724B]">
+          <div className="flex items-center gap-2 text-[14px] font-semibold text-[#136643]">
             <Check className="w-4 h-4" />
             <span>{flowStatus.message || '已完成'}</span>
           </div>
           <button
             type="button"
             onClick={() => void resetActiveFlow(false)}
-            className="cb-btn-secondary px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#132628]"
+            className="cb-btn-secondary px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#1B2C2E]"
           >
             完成
           </button>
@@ -830,14 +830,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
     if (st === 'error' || st === 'cancelled') {
       return (
-        <div className="cb-card p-5 flex items-center justify-between gap-3 border-[#F3CDCF]">
-          <span className="text-[13px] font-medium text-[#B83742]">
+        <div className="cb-card p-5 flex items-center justify-between gap-3 border-[#E3B9BC]">
+          <span className="text-[13px] font-medium text-[#AA303B]">
             {flowStatus.message || '已取消'}
           </span>
           <button
             type="button"
             onClick={() => void resetActiveFlow(false)}
-            className="cb-btn-secondary px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#132628]"
+            className="cb-btn-secondary px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#1B2C2E]"
           >
             返回
           </button>
@@ -855,7 +855,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
             <div className="flex-1 space-y-3 text-center sm:text-left">
               {currentRoomCode && (
                 <div className="flex items-center justify-center sm:justify-start gap-2">
-                  <span className="font-mono text-[22px] font-bold tracking-[0.16em] text-[#132628] px-3.5 py-2 rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] select-all">
+                  <span className="font-mono text-[22px] font-bold tracking-[0.16em] text-[#1B2C2E] px-3.5 py-2 rounded-xl bg-[#E8EEED] border border-[#C4D2D0] select-all">
                     {formatRoomCode(currentRoomCode)}
                   </span>
                   <button
@@ -867,11 +867,11 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                         '房间码已复制',
                       )
                     }
-                    className="cb-btn-secondary p-2.5 rounded-xl text-[#132628]"
+                    className="cb-btn-secondary p-2.5 rounded-xl text-[#1B2C2E]"
                     title="复制房间码"
                   >
                     {copiedKey === 'room' ? (
-                      <Check className="w-4 h-4 text-[#14724B]" />
+                      <Check className="w-4 h-4 text-[#136643]" />
                     ) : (
                       <Copy className="w-4 h-4" />
                     )}
@@ -884,10 +884,10 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   <button
                     type="button"
                     onClick={() => void copyText(currentPairUri, 'uri', '链接已复制')}
-                    className="cb-btn-secondary px-3 py-1.5 rounded-xl text-[13px] font-medium text-[#132628] inline-flex items-center gap-1.5"
+                    className="cb-btn-secondary px-3 py-1.5 rounded-xl text-[13px] font-medium text-[#1B2C2E] inline-flex items-center gap-1.5"
                   >
                     {copiedKey === 'uri' ? (
-                      <Check className="w-3.5 h-3.5 text-[#14724B]" />
+                      <Check className="w-3.5 h-3.5 text-[#136643]" />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
@@ -905,8 +905,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         )}
 
         {st === 'awaiting_sas_input' && (
-          <div className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] p-4 space-y-3">
-            <div className="text-[13px] font-semibold text-[#132628]">
+          <div className="rounded-xl bg-[#E8EEED] border border-[#C4D2D0] p-4 space-y-3">
+            <div className="text-[13px] font-semibold text-[#1B2C2E]">
               {flowStatus.message || '输入对端 6 位核验码'}
             </div>
             <div className="flex items-center gap-2">
@@ -920,7 +920,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   if (e.key === 'Enter' && sasDraft.length === 6) void handleSubmitSas();
                 }}
                 placeholder="000000"
-                className="cb-input w-40 px-3.5 py-2 rounded-xl font-mono text-[18px] font-bold tracking-[0.22em] text-center text-[#132628]"
+                className="cb-input w-40 px-3.5 py-2 rounded-xl font-mono text-[18px] font-bold tracking-[0.22em] text-center text-[#1B2C2E]"
               />
               <button
                 type="button"
@@ -935,9 +935,9 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         )}
 
         {st === 'awaiting_sas_confirm' && (
-          <div className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] p-4 space-y-3">
-            <div className="text-[13px] font-medium text-[#4C6467]">核验码</div>
-            <div className="font-mono text-[26px] font-bold tracking-[0.26em] text-[#0D615A]">
+          <div className="rounded-xl bg-[#E8EEED] border border-[#C4D2D0] p-4 space-y-3">
+            <div className="text-[13px] font-medium text-[#4C6366]">核验码</div>
+            <div className="font-mono text-[26px] font-bold tracking-[0.26em] text-[#0B5A54]">
               {flowStatus.sas || '------'}
             </div>
             <div className="flex items-center gap-2">
@@ -953,7 +953,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                 type="button"
                 disabled={submittingSas}
                 onClick={() => void handleConfirmSas(false)}
-                className="cb-btn-secondary px-4 py-2 rounded-xl text-[13px] font-medium text-[#B83742]"
+                className="cb-btn-secondary px-4 py-2 rounded-xl text-[13px] font-medium text-[#AA303B]"
               >
                 拒绝
               </button>
@@ -963,14 +963,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
         {(st === 'waiting_peer' || st === 'transferring') && (
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-[13px] font-medium text-[#4C6467]">
+            <div className="flex items-center gap-2 text-[13px] font-medium text-[#4C6366]">
               <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
               <span>{st === 'transferring' ? '传输中...' : '等待连接...'}</span>
             </div>
             <button
               type="button"
               onClick={() => void resetActiveFlow(true)}
-              className="cb-btn-secondary px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#B83742]"
+              className="cb-btn-secondary px-3.5 py-1.5 rounded-xl text-[13px] font-medium text-[#AA303B]"
             >
               取消
             </button>
@@ -987,15 +987,15 @@ export const SyncTab: React.FC<SyncTabProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           {officialUnlocked ? (
             <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+              <div className="inline-flex p-1 rounded-xl bg-[#DCE5E4] border border-[#C4D2D0]">
                 <button
                   type="button"
                   disabled={savingRelay}
                   onClick={() => void handleSelectRelayTab('default')}
                   className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
                     relayTabMode === 'default'
-                      ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                      : 'text-[#4C6467] hover:text-[#132628]'
+                      ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                      : 'text-[#4C6366] hover:text-[#1B2C2E]'
                   }`}
                 >
                   内置中继
@@ -1006,8 +1006,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   onClick={() => void handleSelectRelayTab('custom')}
                   className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors ${
                     relayTabMode === 'custom'
-                      ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                      : 'text-[#4C6467] hover:text-[#132628]'
+                      ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                      : 'text-[#4C6366] hover:text-[#1B2C2E]'
                   }`}
                 >
                   自定义中继
@@ -1020,13 +1020,13 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                     pingResult === null
                       ? 'bg-[#0F766E]'
                       : pingResult.ok
-                        ? 'bg-[#14724B]'
-                        : 'bg-[#B83742]'
+                        ? 'bg-[#136643]'
+                        : 'bg-[#AA303B]'
                   }`}
                 />
                 <span
                   className={
-                    pingResult && !pingResult.ok ? 'text-[#B83742]' : 'text-[#132628]'
+                    pingResult && !pingResult.ok ? 'text-[#AA303B]' : 'text-[#1B2C2E]'
                   }
                 >
                   {relayStatusLabel}
@@ -1035,7 +1035,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   type="button"
                   disabled={testingRelay || savingRelay}
                   onClick={() => void handleTestRelay()}
-                  className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-semibold text-[#0D615A] inline-flex items-center gap-1"
+                  className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-semibold text-[#0B5A54] inline-flex items-center gap-1"
                 >
                   {testingRelay && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   测试
@@ -1048,22 +1048,22 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                 <span
                   className={`w-2 h-2 rounded-full ${
                     !hasCustom && pingResult === null
-                      ? 'bg-[#7F979A]'
+                      ? 'bg-[#6F8588]'
                       : pingResult === null
                         ? 'bg-[#0F766E]'
                         : pingResult.ok
-                          ? 'bg-[#14724B]'
-                          : 'bg-[#B83742]'
+                          ? 'bg-[#136643]'
+                          : 'bg-[#AA303B]'
                   }`}
                 />
                 <span
                   onClick={handleStealthTap}
                   className={`select-none cursor-default ${
                     pingResult && !pingResult.ok
-                      ? 'text-[#B83742]'
+                      ? 'text-[#AA303B]'
                       : hasCustom
-                        ? 'text-[#132628]'
-                        : 'text-[#4C6467]'
+                        ? 'text-[#1B2C2E]'
+                        : 'text-[#4C6366]'
                   }`}
                 >
                   {relayStatusLabel}
@@ -1075,7 +1075,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   type="button"
                   disabled={testingRelay || savingRelay}
                   onClick={() => void handleTestRelay()}
-                  className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-semibold text-[#0D615A] inline-flex items-center gap-1"
+                  className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-semibold text-[#0B5A54] inline-flex items-center gap-1"
                 >
                   {testingRelay && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   测试
@@ -1085,7 +1085,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCustomForm((prev) => !prev)}
-                className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#132628]"
+                className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#1B2C2E]"
               >
                 {showCustomForm ? '收起' : hasCustom ? '更换中继' : '配置中继'}
               </button>
@@ -1107,7 +1107,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                       setLabelDraft(overview?.localDeviceLabel || '');
                     }
                   }}
-                  className="cb-input px-2.5 py-1 rounded-lg text-[13px] w-36 text-[#132628]"
+                  className="cb-input px-2.5 py-1 rounded-lg text-[13px] w-36 text-[#1B2C2E]"
                 />
                 <button
                   type="button"
@@ -1123,7 +1123,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                     setEditingLabel(false);
                     setLabelDraft(overview?.localDeviceLabel || '');
                   }}
-                  className="cb-btn-secondary p-1 rounded-lg text-[#4C6467]"
+                  className="cb-btn-secondary p-1 rounded-lg text-[#4C6366]"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1135,11 +1135,11 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   setLabelDraft(overview?.localDeviceLabel || '');
                   setEditingLabel(true);
                 }}
-                className="cb-btn-secondary px-3 py-1.5 rounded-xl text-[13px] font-medium text-[#132628] inline-flex items-center gap-1.5"
+                className="cb-btn-secondary px-3 py-1.5 rounded-xl text-[13px] font-medium text-[#1B2C2E] inline-flex items-center gap-1.5"
               >
                 <Laptop className="w-3.5 h-3.5 text-[#0F766E]" />
                 <span>{overview?.localDeviceLabel || '本机'}</span>
-                <Edit3 className="w-3 h-3 text-[#4C6467]" />
+                <Edit3 className="w-3 h-3 text-[#4C6366]" />
               </button>
             )}
           </div>
@@ -1154,7 +1154,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                 value={customUriDraft}
                 onChange={(e) => setCustomUriDraft(e.target.value)}
                 placeholder="synctool://relay?..."
-                className="cb-input flex-1 min-w-[220px] px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#132628]"
+                className="cb-input flex-1 min-w-[220px] px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#1B2C2E]"
               />
               <button
                 type="button"
@@ -1167,14 +1167,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
               <button
                 type="button"
                 onClick={() => setShowSetupGuide((prev) => !prev)}
-                className="cb-btn-secondary px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#0D615A]"
+                className="cb-btn-secondary px-3.5 py-2 rounded-xl text-[13px] font-medium text-[#0B5A54]"
               >
                 {showSetupGuide ? '收起说明' : '搭建说明'}
               </button>
             </div>
 
             {showSetupGuide && (
-              <div className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] p-3.5 space-y-2.5 text-[12px] text-[#132628]">
+              <div className="rounded-xl bg-[#E8EEED] border border-[#C4D2D0] p-3.5 space-y-2.5 text-[12px] text-[#1B2C2E]">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold">
@@ -1183,17 +1183,17 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                     <button
                       type="button"
                       onClick={() => void copyText(RELAY_INIT_CMD, 'cmd-init', '命令已复制')}
-                      className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0D615A] inline-flex items-center gap-1 shrink-0"
+                      className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0B5A54] inline-flex items-center gap-1 shrink-0"
                     >
                       {copiedKey === 'cmd-init' ? (
-                        <Check className="w-3.5 h-3.5 text-[#14724B]" />
+                        <Check className="w-3.5 h-3.5 text-[#136643]" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
                       复制
                     </button>
                   </div>
-                  <pre className="p-2.5 rounded-lg bg-[#EDF4F3] font-mono text-[12px] text-[#132628] overflow-x-auto select-all">
+                  <pre className="p-2.5 rounded-lg bg-[#DCE5E4] font-mono text-[12px] text-[#1B2C2E] overflow-x-auto select-all">
                     {RELAY_INIT_CMD}
                   </pre>
                 </div>
@@ -1206,30 +1206,30 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                     <button
                       type="button"
                       onClick={() => void copyText(RELAY_RUN_CMD, 'cmd-run', '命令已复制')}
-                      className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0D615A] inline-flex items-center gap-1 shrink-0"
+                      className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0B5A54] inline-flex items-center gap-1 shrink-0"
                     >
                       {copiedKey === 'cmd-run' ? (
-                        <Check className="w-3.5 h-3.5 text-[#14724B]" />
+                        <Check className="w-3.5 h-3.5 text-[#136643]" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
                       复制
                     </button>
                   </div>
-                  <pre className="p-2.5 rounded-lg bg-[#EDF4F3] font-mono text-[12px] text-[#132628] overflow-x-auto select-all">
+                  <pre className="p-2.5 rounded-lg bg-[#DCE5E4] font-mono text-[12px] text-[#1B2C2E] overflow-x-auto select-all">
                     {RELAY_RUN_CMD}
                   </pre>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[#4C6467]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[#4C6366]">
                   <span>3. 将步骤 1 输出的 synctool://relay?... 链接粘贴至上方保存。</span>
                   <button
                     type="button"
                     onClick={() => void copyText(RELAY_REPO_URL, 'repo-url', '仓库地址已复制')}
-                    className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0D615A] inline-flex items-center gap-1"
+                    className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#0B5A54] inline-flex items-center gap-1"
                   >
                     {copiedKey === 'repo-url' ? (
-                      <Check className="w-3.5 h-3.5 text-[#14724B]" />
+                      <Check className="w-3.5 h-3.5 text-[#136643]" />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
@@ -1244,14 +1244,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
       {/* Sub-navigation: 发送 / 接收 / 设备 */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+        <div className="inline-flex p-1 rounded-xl bg-[#DCE5E4] border border-[#C4D2D0]">
           <button
             type="button"
             onClick={() => setSubTab('send')}
             className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
               subTab === 'send'
-                ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                : 'text-[#4C6467] hover:text-[#132628]'
+                ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                : 'text-[#4C6366] hover:text-[#1B2C2E]'
             }`}
           >
             <ArrowUpFromLine className="w-4 h-4" />
@@ -1262,8 +1262,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
             onClick={() => setSubTab('receive')}
             className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
               subTab === 'receive'
-                ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                : 'text-[#4C6467] hover:text-[#132628]'
+                ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                : 'text-[#4C6366] hover:text-[#1B2C2E]'
             }`}
           >
             <ArrowDownToLine className="w-4 h-4" />
@@ -1274,18 +1274,18 @@ export const SyncTab: React.FC<SyncTabProps> = ({
             onClick={() => setSubTab('devices')}
             className={`px-4 py-1.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
               subTab === 'devices'
-                ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                : 'text-[#4C6467] hover:text-[#132628]'
+                ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                : 'text-[#4C6366] hover:text-[#1B2C2E]'
             }`}
           >
             <Link2 className="w-4 h-4" />
             设备
             {inboxItems.length > 0 ? (
-              <span className="px-1.5 py-0.5 rounded-full bg-[#14724B] text-white text-[12px] font-bold leading-none">
+              <span className="px-1.5 py-0.5 rounded-full bg-[#136643] text-white text-[12px] font-bold leading-none">
                 {inboxItems.length}
               </span>
             ) : pairedDevices.length > 0 ? (
-              <span className="px-1.5 py-0.5 rounded-full bg-[#E4F3F0] text-[#0D615A] text-[12px] font-semibold leading-none">
+              <span className="px-1.5 py-0.5 rounded-full bg-[#D4E8E5] text-[#0B5A54] text-[12px] font-semibold leading-none">
                 {pairedDevices.length}
               </span>
             ) : null}
@@ -1294,14 +1294,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
         {/* Sync scope selector for Send & Paired Push */}
         {(subTab === 'send' || subTab === 'devices') && (
-          <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+          <div className="inline-flex p-1 rounded-xl bg-[#DCE5E4] border border-[#C4D2D0]">
             <button
               type="button"
               onClick={() => setSyncScope('all')}
               className={`px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors ${
                 syncScope === 'all'
-                  ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                  : 'text-[#4C6467] hover:text-[#132628]'
+                  ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                  : 'text-[#4C6366] hover:text-[#1B2C2E]'
               }`}
             >
               全部 ({snapshot.outputs.length})
@@ -1312,8 +1312,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
               onClick={() => setSyncScope('active')}
               className={`px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors ${
                 syncScope === 'active'
-                  ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                  : 'text-[#4C6467] hover:text-[#132628]'
+                  ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                  : 'text-[#4C6366] hover:text-[#1B2C2E]'
               }`}
             >
               当前订阅
@@ -1325,7 +1325,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
       {/* Last import summary banner */}
       {lastSummary && (
         <div className="cb-card px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-[#14724B]">
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-[#136643]">
             <Check className="w-4 h-4" />
             <span>
               {(lastSummary.nodesAdded ?? 0) +
@@ -1340,7 +1340,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
           <button
             type="button"
             onClick={() => setLastSummary(null)}
-            className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#4C6467]"
+            className="cb-btn-secondary px-2.5 py-1 rounded-lg text-[12px] font-medium text-[#4C6366]"
           >
             关闭
           </button>
@@ -1359,8 +1359,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
               onClick={() => setSendMode(1)}
               className={`p-3.5 rounded-xl border text-left transition-all ${
                 sendMode === 1
-                  ? 'bg-[#E4F3F0] border-[#B2DCD5] text-[#0D615A]'
-                  : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#132628] hover:border-[#BCD1CE]'
+                  ? 'bg-[#D4E8E5] border-[#9AC4BD] text-[#0B5A54]'
+                  : 'bg-[#E8EEED] border-[#C4D2D0] text-[#1B2C2E] hover:border-[#A6B9B6]'
               }`}
             >
               <div className="flex items-center gap-2 text-[14px] font-semibold">
@@ -1373,8 +1373,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
               onClick={() => setSendMode(2)}
               className={`p-3.5 rounded-xl border text-left transition-all ${
                 sendMode === 2
-                  ? 'bg-[#E4F3F0] border-[#B2DCD5] text-[#0D615A]'
-                  : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#132628] hover:border-[#BCD1CE]'
+                  ? 'bg-[#D4E8E5] border-[#9AC4BD] text-[#0B5A54]'
+                  : 'bg-[#E8EEED] border-[#C4D2D0] text-[#1B2C2E] hover:border-[#A6B9B6]'
               }`}
             >
               <div className="flex items-center gap-2 text-[14px] font-semibold">
@@ -1385,8 +1385,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
           </div>
 
           {isCustomActive && sendMode === 1 && (
-            <label className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] cursor-pointer">
-              <span className="text-[13px] font-medium text-[#132628]">携带自定义中继</span>
+            <label className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#E8EEED] border border-[#C4D2D0] cursor-pointer">
+              <span className="text-[13px] font-medium text-[#1B2C2E]">携带自定义中继</span>
               <input
                 type="checkbox"
                 checked={includeRelay}
@@ -1427,7 +1427,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
               }
             }}
             placeholder="XXXX-XXXX 或 synctool://pair?..."
-            className={`cb-input w-full px-4 py-3 rounded-xl font-mono text-[#132628] ${
+            className={`cb-input w-full px-4 py-3 rounded-xl font-mono text-[#1B2C2E] ${
               /^synctool:\/\//i.test(receiveInput)
                 ? 'text-[13px]'
                 : 'text-center text-[18px] font-bold tracking-[0.2em]'
@@ -1456,19 +1456,19 @@ export const SyncTab: React.FC<SyncTabProps> = ({
           {inboxItems.length > 0 && (
             <div className="cb-card p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-[14px] font-semibold text-[#132628]">
+                <div className="flex items-center gap-2 text-[14px] font-semibold text-[#1B2C2E]">
                   <Inbox className="w-4 h-4 text-[#0F766E]" />
                   <span>收件箱 ({inboxItems.length})</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <div className="inline-flex p-0.5 rounded-lg bg-[#EDF4F3] border border-[#DCE7E5]">
+                  <div className="inline-flex p-0.5 rounded-lg bg-[#DCE5E4] border border-[#C4D2D0]">
                     <button
                       type="button"
                       onClick={() => setImportMode('merge')}
                       className={`px-2.5 py-1 rounded-md text-[12px] font-semibold ${
                         importMode === 'merge'
-                          ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                          : 'text-[#4C6467]'
+                          ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                          : 'text-[#4C6366]'
                       }`}
                     >
                       合并
@@ -1478,8 +1478,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                       onClick={() => setImportMode('overwrite')}
                       className={`px-2.5 py-1 rounded-md text-[12px] font-semibold ${
                         importMode === 'overwrite'
-                          ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#B83742]'
-                          : 'text-[#4C6467]'
+                          ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#AA303B]'
+                          : 'text-[#4C6366]'
                       }`}
                     >
                       覆盖
@@ -1489,7 +1489,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                     type="button"
                     disabled={loadingInbox}
                     onClick={() => void refreshInbox()}
-                    className="cb-btn-secondary p-1.5 rounded-lg text-[#4C6467]"
+                    className="cb-btn-secondary p-1.5 rounded-lg text-[#4C6366]"
                     title="刷新"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${loadingInbox ? 'animate-spin' : ''}`} />
@@ -1501,14 +1501,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                 {inboxItems.map((item) => (
                   <div
                     key={item.itemId}
-                    className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] px-4 py-3 flex items-center justify-between gap-3"
+                    className="rounded-xl bg-[#E8EEED] border border-[#C4D2D0] px-4 py-3 flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
-                      <div className="text-[13px] font-semibold text-[#132628] truncate">
+                      <div className="text-[13px] font-semibold text-[#1B2C2E] truncate">
                         {item.senderLabel || '已配对设备'} · {formatBundleCounts(item)}
                       </div>
                       {item.profileNames.length > 0 && (
-                        <div className="text-[12px] text-[#4C6467] truncate mt-0.5">
+                        <div className="text-[12px] text-[#4C6366] truncate mt-0.5">
                           {item.profileNames.join(' · ')}
                         </div>
                       )}
@@ -1535,7 +1535,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                           dismissingInboxId === item.itemId
                         }
                         onClick={() => void handleDismissInbox(item.itemId)}
-                        className="cb-btn-secondary p-1.5 rounded-lg text-[#B83742]"
+                        className="cb-btn-secondary p-1.5 rounded-lg text-[#AA303B]"
                         title="删除"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1550,7 +1550,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
           {/* Paired Devices List */}
           <div className="cb-card p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-[14px] font-semibold text-[#132628]">
+              <div className="text-[14px] font-semibold text-[#1B2C2E]">
                 已配对设备 ({pairedDevices.length})
               </div>
               <div className="flex items-center gap-2">
@@ -1558,7 +1558,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   type="button"
                   disabled={loadingInbox}
                   onClick={() => void refreshInbox()}
-                  className="cb-btn-secondary px-3 py-1.5 rounded-xl text-[12px] font-medium text-[#132628] inline-flex items-center gap-1.5"
+                  className="cb-btn-secondary px-3 py-1.5 rounded-xl text-[12px] font-medium text-[#1B2C2E] inline-flex items-center gap-1.5"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingInbox ? 'animate-spin' : ''}`} />
                   检查收件箱
@@ -1575,15 +1575,15 @@ export const SyncTab: React.FC<SyncTabProps> = ({
             </div>
 
             {showPairPanel && !activeSession && (
-              <div className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] p-4 space-y-3">
-                <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+              <div className="rounded-xl bg-[#E8EEED] border border-[#C4D2D0] p-4 space-y-3">
+                <div className="inline-flex p-1 rounded-xl bg-[#DCE5E4] border border-[#C4D2D0]">
                   <button
                     type="button"
                     onClick={() => setPairPanelRole('create')}
                     className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
                       pairPanelRole === 'create'
-                        ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                        : 'text-[#4C6467]'
+                        ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                        : 'text-[#4C6366]'
                     }`}
                   >
                     生成配对码
@@ -1593,8 +1593,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                     onClick={() => setPairPanelRole('join')}
                     className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
                       pairPanelRole === 'join'
-                        ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                        : 'text-[#4C6467]'
+                        ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                        : 'text-[#4C6366]'
                     }`}
                   >
                     输入配对码
@@ -1603,14 +1603,14 @@ export const SyncTab: React.FC<SyncTabProps> = ({
 
                 {pairPanelRole === 'create' ? (
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+                    <div className="inline-flex p-1 rounded-xl bg-[#DCE5E4] border border-[#C4D2D0]">
                       <button
                         type="button"
                         onClick={() => setPairCreateMode(1)}
                         className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
                           pairCreateMode === 1
-                            ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                            : 'text-[#4C6467]'
+                            ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                            : 'text-[#4C6366]'
                         }`}
                       >
                         二维码
@@ -1620,8 +1620,8 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                         onClick={() => setPairCreateMode(2)}
                         className={`px-3 py-1 rounded-lg text-[12px] font-semibold ${
                           pairCreateMode === 2
-                            ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A]'
-                            : 'text-[#4C6467]'
+                            ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54]'
+                            : 'text-[#4C6366]'
                         }`}
                       >
                         房间码
@@ -1649,7 +1649,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                         }
                       }}
                       placeholder="XXXX-XXXX 或 synctool://pair?..."
-                      className="cb-input flex-1 px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#132628]"
+                      className="cb-input flex-1 px-3.5 py-2 rounded-xl font-mono text-[13px] text-[#1B2C2E]"
                     />
                     <button
                       type="button"
@@ -1665,7 +1665,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
             )}
 
             {pairedDevices.length === 0 ? (
-              <div className="py-8 text-center text-[13px] text-[#4C6467]">暂无已配对设备</div>
+              <div className="py-8 text-center text-[13px] text-[#4C6366]">暂无已配对设备</div>
             ) : (
               <div className="space-y-2">
                 {pairedDevices.map((dev) => {
@@ -1677,10 +1677,10 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                   return (
                     <div
                       key={dev.deviceId}
-                      className="rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] px-4 py-3 flex items-center justify-between gap-3"
+                      className="rounded-xl bg-[#E8EEED] border border-[#C4D2D0] px-4 py-3 flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-[#E4F3F0] border border-[#B2DCD5] flex items-center justify-center text-[#0D615A] shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-[#D4E8E5] border border-[#9AC4BD] flex items-center justify-center text-[#0B5A54] shrink-0">
                           {isMobile ? (
                             <Smartphone className="w-4 h-4" />
                           ) : (
@@ -1688,10 +1688,10 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                           )}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-[14px] font-semibold text-[#132628] truncate">
+                          <div className="text-[14px] font-semibold text-[#1B2C2E] truncate">
                             {dev.label}
                           </div>
-                          <div className="text-[12px] text-[#4C6467]">
+                          <div className="text-[12px] text-[#4C6366]">
                             {dev.platform || '设备'}
                           </div>
                         </div>
@@ -1719,7 +1719,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                           type="button"
                           disabled={isPushing || isRevoking}
                           onClick={() => void handleRevokeDevice(dev)}
-                          className="cb-btn-secondary p-1.5 rounded-xl text-[#B83742]"
+                          className="cb-btn-secondary p-1.5 rounded-xl text-[#AA303B]"
                           title="移除"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -1748,7 +1748,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
                 type="button"
                 disabled={unlockingRelay}
                 onClick={() => setShowUnlockModal(false)}
-                className="cb-btn-secondary px-4 py-2 rounded-xl text-[13px] font-medium text-[#4C6467]"
+                className="cb-btn-secondary px-4 py-2 rounded-xl text-[13px] font-medium text-[#4C6366]"
               >
                 取消
               </button>
@@ -1775,7 +1775,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
               }
             }}
             placeholder="请输入验证码"
-            className="cb-input w-full px-3.5 py-2.5 rounded-xl text-[14px] text-[#132628]"
+            className="cb-input w-full px-3.5 py-2.5 rounded-xl text-[14px] text-[#1B2C2E]"
           />
         </ModalShell>
       )}

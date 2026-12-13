@@ -143,8 +143,8 @@ const SortableRuleRow: React.FC<SortableRuleRowProps> = ({
     <tr
       ref={setNodeRef}
       style={style}
-      className={`border-b border-[#DCE7E5]/80 transition-colors ${
-        selected ? 'bg-[#E4F3F0]/55' : 'hover:bg-[#F7FAFA]'
+      className={`border-b border-[#C4D2D0]/80 transition-colors ${
+        selected ? 'bg-[#D4E8E5]/55' : 'hover:bg-[#E8EEED]'
       }`}
     >
       <td className="py-2 pl-3.5 pr-1.5 w-9">
@@ -165,8 +165,8 @@ const SortableRuleRow: React.FC<SortableRuleRowProps> = ({
           {...(canDrag ? listeners : {})}
           className={`inline-flex items-center justify-center ${
             canDrag
-              ? 'cursor-grab active:cursor-grabbing text-[#7F979A] hover:text-[#132628]'
-              : 'text-[#DCE7E5] cursor-not-allowed'
+              ? 'cursor-grab active:cursor-grabbing text-[#6F8588] hover:text-[#1B2C2E]'
+              : 'text-[#C4D2D0] cursor-not-allowed'
           }`}
           title={canDrag ? '拖拽排序' : '筛选状态下不可排序'}
         >
@@ -181,7 +181,7 @@ const SortableRuleRow: React.FC<SortableRuleRowProps> = ({
           className={`px-2 py-0.5 rounded text-[11px] font-medium border transition-colors ${
             rule.enabled
               ? 'cb-badge-emerald'
-              : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#7F979A]'
+              : 'bg-[#E8EEED] border-[#C4D2D0] text-[#6F8588]'
           }`}
         >
           {rule.enabled ? '启用' : '停用'}
@@ -189,14 +189,14 @@ const SortableRuleRow: React.FC<SortableRuleRowProps> = ({
       </td>
 
       <td className="py-2 px-2 w-36">
-        <span className="px-2 py-0.5 rounded bg-[#EDF4F3] text-[11px] font-mono font-medium text-[#4C6467] inline-block">
+        <span className="px-2 py-0.5 rounded bg-[#DCE5E4] text-[11px] font-mono font-medium text-[#4C6366] inline-block">
           {rule.type}
         </span>
       </td>
 
       <td className="py-2 px-2 min-w-[200px] max-w-[420px]">
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className="font-mono text-[12.5px] text-[#132628] truncate">
+          <span className="font-mono text-[12.5px] text-[#1B2C2E] truncate">
             {rule.type.toUpperCase() === 'MATCH'
               ? '(兜底 MATCH)'
               : rule.payload || '—'}
@@ -214,7 +214,7 @@ const SortableRuleRow: React.FC<SortableRuleRowProps> = ({
           value={rule.target}
           onChange={(e) => onChangeTarget(rule.id, e.target.value)}
           className={`cb-input h-7 px-2 text-[12px] w-full ${
-            isOrphan ? 'border-[#F3CDCF] bg-[#FDEFEF] text-[#B83742]' : ''
+            isOrphan ? 'border-[#E3B9BC] bg-[#F4DFE0] text-[#AA303B]' : ''
           }`}
         >
           {!hasCurrentTarget && (
@@ -234,7 +234,7 @@ const SortableRuleRow: React.FC<SortableRuleRowProps> = ({
             type="button"
             onClick={() => onEdit(rule)}
             title="编辑"
-            className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#0F766E] hover:bg-[#E4F3F0]"
+            className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6366] hover:text-[#0F766E] hover:bg-[#D4E8E5]"
           >
             <Edit3 className="w-3.5 h-3.5" />
           </button>
@@ -242,7 +242,7 @@ const SortableRuleRow: React.FC<SortableRuleRowProps> = ({
             type="button"
             onClick={() => onDelete(rule)}
             title="删除"
-            className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#7F979A] hover:text-[#B83742] hover:bg-[#FDEFEF]"
+            className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#6F8588] hover:text-[#AA303B] hover:bg-[#F4DFE0]"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -339,14 +339,14 @@ const RuleFormModal: React.FC<RuleFormModalProps> = ({
     >
       <form id="rule-form" onSubmit={handleSubmit} className="space-y-3.5">
         {!isEdit && (
-          <div className="inline-flex p-1 rounded-lg bg-[#EDF4F3] border border-[#DCE7E5]">
+          <div className="inline-flex p-1 rounded-lg bg-[#DCE5E4] border border-[#C4D2D0]">
             <button
               type="button"
               onClick={() => setAddMode('single')}
               className={`px-3 py-1 rounded-md text-[12.5px] font-medium transition-colors ${
                 addMode === 'single'
-                  ? 'bg-white text-[#0D615A] shadow-sm'
-                  : 'text-[#4C6467] hover:text-[#132628]'
+                  ? 'bg-[#F3F6F6] text-[#0B5A54] shadow-sm'
+                  : 'text-[#4C6366] hover:text-[#1B2C2E]'
               }`}
             >
               单条规则
@@ -356,8 +356,8 @@ const RuleFormModal: React.FC<RuleFormModalProps> = ({
               onClick={() => setAddMode('batch')}
               className={`px-3 py-1 rounded-md text-[12.5px] font-medium transition-colors ${
                 addMode === 'batch'
-                  ? 'bg-white text-[#0D615A] shadow-sm'
-                  : 'text-[#4C6467] hover:text-[#132628]'
+                  ? 'bg-[#F3F6F6] text-[#0B5A54] shadow-sm'
+                  : 'text-[#4C6366] hover:text-[#1B2C2E]'
               }`}
             >
               批量粘贴
@@ -380,7 +380,7 @@ const RuleFormModal: React.FC<RuleFormModalProps> = ({
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[12px] font-medium text-[#4C6467] mb-1">
+                <label className="block text-[12px] font-medium text-[#4C6366] mb-1">
                   类型
                 </label>
                 <select
@@ -398,7 +398,7 @@ const RuleFormModal: React.FC<RuleFormModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[12px] font-medium text-[#4C6467] mb-1">
+                <label className="block text-[12px] font-medium text-[#4C6366] mb-1">
                   目标策略组
                 </label>
                 {useCustomTarget ? (
@@ -446,7 +446,7 @@ const RuleFormModal: React.FC<RuleFormModalProps> = ({
 
             {!isMatch && (
               <div>
-                <label className="block text-[12px] font-medium text-[#4C6467] mb-1">
+                <label className="block text-[12px] font-medium text-[#4C6366] mb-1">
                   匹配内容
                 </label>
                 <input
@@ -460,7 +460,7 @@ const RuleFormModal: React.FC<RuleFormModalProps> = ({
               </div>
             )}
 
-            <label className="inline-flex items-center gap-2 text-[12.5px] text-[#132628] cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-[12.5px] text-[#1B2C2E] cursor-pointer">
               <input
                 type="checkbox"
                 checked={noResolve}
@@ -605,7 +605,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
 
   if (!template) {
     return (
-      <div className="cb-card p-10 text-center text-[13px] text-[#4C6467]">
+      <div className="cb-card p-10 text-center text-[13px] text-[#4C6366]">
         暂无模板，请先在「模板」中创建
       </div>
     );
@@ -729,7 +729,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
             </select>
 
             <div className="relative flex-1 min-w-[180px] max-w-[300px]">
-              <Search className="w-3.5 h-3.5 text-[#7F979A] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#6F8588] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
@@ -758,7 +758,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
                 className={`h-8 px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1 transition-colors ${
                   onlyOrphan
                     ? 'cb-badge-rose font-semibold'
-                    : 'bg-[#FDEFEF]/60 border-[#F3CDCF] text-[#B83742] hover:bg-[#FDEFEF]'
+                    : 'bg-[#F4DFE0]/60 border-[#E3B9BC] text-[#AA303B] hover:bg-[#F4DFE0]'
                 }`}
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
@@ -786,7 +786,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
               className={`h-6 px-2.5 rounded-md border text-[11.5px] font-medium transition-colors ${
                 targetFilter === '全部'
                   ? 'cb-badge-jade font-semibold'
-                  : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467] hover:text-[#132628]'
+                  : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
               }`}
             >
               全部 ({rules.length})
@@ -800,8 +800,8 @@ export const RulesView: React.FC<RulesViewProps> = ({
                   targetFilter === t
                     ? 'cb-badge-jade font-semibold'
                     : !validTargetSet.has(t)
-                      ? 'bg-[#FDEFEF]/65 border-[#F3CDCF] text-[#B83742]'
-                      : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467] hover:text-[#132628]'
+                      ? 'bg-[#F4DFE0]/65 border-[#E3B9BC] text-[#AA303B]'
+                      : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
                 }`}
               >
                 {t} ({cnt})
@@ -814,7 +814,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
       {/* Rules Table */}
       <div className="cb-card overflow-hidden">
         {visibleRules.length === 0 ? (
-          <div className="py-12 text-center text-[13px] text-[#7F979A]">
+          <div className="py-12 text-center text-[13px] text-[#6F8588]">
             暂无匹配规则
           </div>
         ) : (
@@ -826,7 +826,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
             >
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-[#DCE7E5] bg-[#F7FAFA] text-[12px] font-semibold text-[#4C6467]">
+                  <tr className="border-b border-[#C4D2D0] bg-[#E8EEED] text-[12px] font-semibold text-[#4C6366]">
                     <th className="py-2.5 pl-3.5 pr-1.5 w-9">
                       <input
                         type="checkbox"
@@ -881,7 +881,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
         )}
 
         {filteredRules.length > visibleLimit && (
-          <div className="px-4 py-2.5 border-t border-[#DCE7E5] bg-[#F7FAFA] flex items-center justify-between text-[12.5px] text-[#4C6467]">
+          <div className="px-4 py-2.5 border-t border-[#C4D2D0] bg-[#E8EEED] flex items-center justify-between text-[12.5px] text-[#4C6366]">
             <span>
               已显示 {visibleRules.length} / {filteredRules.length} 条
             </span>
@@ -898,8 +898,8 @@ export const RulesView: React.FC<RulesViewProps> = ({
 
       {/* Sticky Batch Action Bar */}
       {selectedIds.size > 0 && (
-        <div className="sticky bottom-3 z-20 cb-card px-4 py-2.5 border-[#B2DCD5] bg-white/95 backdrop-blur flex flex-wrap items-center justify-between gap-2.5 shadow-lg">
-          <span className="text-[13px] font-semibold text-[#0D615A]">
+        <div className="sticky bottom-3 z-20 cb-card px-4 py-2.5 border-[#9AC4BD] bg-[#F3F6F6]/95 backdrop-blur flex flex-wrap items-center justify-between gap-2.5 shadow-lg">
+          <span className="text-[13px] font-semibold text-[#0B5A54]">
             已选 {selectedIds.size} 条
           </span>
           <div className="flex flex-wrap items-center gap-2">
@@ -940,7 +940,7 @@ export const RulesView: React.FC<RulesViewProps> = ({
             <button
               type="button"
               onClick={() => void handleBatchDelete()}
-              className="h-7 px-2.5 rounded-lg border border-[#F3CDCF] bg-[#FDEFEF] text-[#B83742] text-[12px] font-medium hover:bg-[#FADCDD]"
+              className="h-7 px-2.5 rounded-lg border border-[#E3B9BC] bg-[#F4DFE0] text-[#AA303B] text-[12px] font-medium hover:bg-[#FADCDD]"
             >
               删除
             </button>

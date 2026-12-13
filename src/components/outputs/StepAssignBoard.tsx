@@ -127,31 +127,31 @@ const DraggablePoolNode: React.FC<DraggablePoolNodeProps> = ({
   return (
     <div
       ref={setNodeRef}
-      className={`group relative rounded-lg border px-2 py-1.5 transition-colors bg-white ${
+      className={`group relative rounded-lg border px-2 py-1.5 transition-colors bg-[#F3F6F6] ${
         isDragging
           ? 'opacity-45 border-[#0F766E]'
-          : 'border-[#DCE7E5] hover:border-[#BCD1CE]'
+          : 'border-[#C4D2D0] hover:border-[#A6B9B6]'
       }`}
     >
       <div className="flex items-center gap-1.5 min-w-0">
         <span
           {...attributes}
           {...listeners}
-          className="cursor-grab active:cursor-grabbing text-[#7F979A] hover:text-[#132628] shrink-0"
+          className="cursor-grab active:cursor-grabbing text-[#6F8588] hover:text-[#1B2C2E] shrink-0"
           title="拖拽到右侧策略组"
         >
           <GripVertical className="w-3.5 h-3.5" />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="text-[12.5px] font-medium text-[#132628] truncate">
+          <div className="text-[12.5px] font-medium text-[#1B2C2E] truncate">
             {node.name}
           </div>
           <div className="flex items-center gap-1 mt-0.5">
-            <span className="px-1.5 py-[1px] rounded bg-[#EDF4F3] text-[10px] font-mono font-medium text-[#4C6467] uppercase">
+            <span className="px-1.5 py-[1px] rounded bg-[#DCE5E4] text-[10px] font-mono font-medium text-[#4C6366] uppercase">
               {node.type}
             </span>
             {node.tags[0] && (
-              <span className="px-1.5 py-[1px] rounded bg-[#E4F3F0] text-[10px] font-medium text-[#0D615A] truncate max-w-[100px]">
+              <span className="px-1.5 py-[1px] rounded bg-[#D4E8E5] text-[10px] font-medium text-[#0B5A54] truncate max-w-[100px]">
                 {node.tags[0]}
               </span>
             )}
@@ -167,7 +167,7 @@ const DraggablePoolNode: React.FC<DraggablePoolNodeProps> = ({
             type="button"
             onClick={() => setMenuOpen((v) => !v)}
             title="加入策略组"
-            className="h-6 w-6 rounded-md inline-flex items-center justify-center text-[#7F979A] hover:text-[#0F766E] hover:bg-[#E4F3F0] shrink-0"
+            className="h-6 w-6 rounded-md inline-flex items-center justify-center text-[#6F8588] hover:text-[#0F766E] hover:bg-[#D4E8E5] shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -176,7 +176,7 @@ const DraggablePoolNode: React.FC<DraggablePoolNodeProps> = ({
 
       {menuOpen && groups.length > 0 && (
         <div
-          className="mt-1.5 pt-1.5 border-t border-[#DCE7E5] flex flex-wrap gap-1"
+          className="mt-1.5 pt-1.5 border-t border-[#C4D2D0] flex flex-wrap gap-1"
           onMouseLeave={() => setMenuOpen(false)}
         >
           {groups.map((g) => {
@@ -192,8 +192,8 @@ const DraggablePoolNode: React.FC<DraggablePoolNodeProps> = ({
                 }}
                 className={`px-2 py-0.5 rounded text-[11px] border transition-colors ${
                   exists
-                    ? 'bg-[#E4F3F0] border-[#B2DCD5] text-[#0D615A]'
-                    : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467] hover:border-[#0F766E] hover:text-[#0F766E]'
+                    ? 'bg-[#D4E8E5] border-[#9AC4BD] text-[#0B5A54]'
+                    : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:border-[#0F766E] hover:text-[#0F766E]'
                 }`}
               >
                 {exists ? '✓ ' : '+ '}
@@ -270,26 +270,26 @@ const SortableProxyItem: React.FC<SortableProxyItemProps> = ({
     <div
       ref={setNodeRef}
       style={style}
-      className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#F7FAFA] border border-[#DCE7E5] hover:border-[#BCD1CE] group"
+      className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#E8EEED] border border-[#C4D2D0] hover:border-[#A6B9B6] group"
     >
       <span
         {...attributes}
         {...listeners}
-        className="cursor-grab active:cursor-grabbing text-[#7F979A] hover:text-[#132628] shrink-0"
+        className="cursor-grab active:cursor-grabbing text-[#6F8588] hover:text-[#1B2C2E] shrink-0"
       >
         <GripVertical className="w-3.5 h-3.5" />
       </span>
       <span className={`px-1.5 py-[1px] rounded text-[10px] font-mono shrink-0 ${kindClass}`}>
         {kindLabel}
       </span>
-      <span className="text-[12.5px] font-medium text-[#132628] truncate flex-1">
+      <span className="text-[12.5px] font-medium text-[#1B2C2E] truncate flex-1">
         {proxyName}
       </span>
       <button
         type="button"
         onClick={onRemove}
         title="移出策略组"
-        className="h-5 w-5 rounded inline-flex items-center justify-center text-[#7F979A] hover:text-[#B83742] hover:bg-[#FDEFEF] opacity-70 group-hover:opacity-100 shrink-0 transition-colors"
+        className="h-5 w-5 rounded inline-flex items-center justify-center text-[#6F8588] hover:text-[#AA303B] hover:bg-[#F4DFE0] opacity-70 group-hover:opacity-100 shrink-0 transition-colors"
       >
         <X className="w-3 h-3" />
       </button>
@@ -355,12 +355,12 @@ const SortableGroupColumn: React.FC<SortableGroupColumnProps> = ({
         isOver ? 'border-[#0F766E] ring-2 ring-[#0F766E]/20' : ''
       }`}
     >
-      <div className="px-3 py-2.5 bg-[#F7FAFA] border-b border-[#DCE7E5] flex items-center justify-between gap-2">
+      <div className="px-3 py-2.5 bg-[#E8EEED] border-b border-[#C4D2D0] flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <span
             {...attributes}
             {...listeners}
-            className="cursor-grab active:cursor-grabbing text-[#7F979A] hover:text-[#132628] shrink-0"
+            className="cursor-grab active:cursor-grabbing text-[#6F8588] hover:text-[#1B2C2E] shrink-0"
             title="拖拽调整策略组顺序"
           >
             <GripVertical className="w-4 h-4" />
@@ -368,14 +368,14 @@ const SortableGroupColumn: React.FC<SortableGroupColumnProps> = ({
           <button
             type="button"
             onClick={() => onEditGroup(group)}
-            className="text-[13.5px] font-semibold text-[#132628] hover:text-[#0F766E] truncate text-left"
+            className="text-[13.5px] font-semibold text-[#1B2C2E] hover:text-[#0F766E] truncate text-left"
           >
             {group.name}
           </button>
-          <span className="px-1.5 py-0.5 rounded bg-[#EDF4F3] text-[10.5px] font-mono text-[#4C6467] shrink-0">
+          <span className="px-1.5 py-0.5 rounded bg-[#DCE5E4] text-[10.5px] font-mono text-[#4C6366] shrink-0">
             {group.type}
           </span>
-          <span className="text-[11px] font-mono text-[#7F979A] tabular-nums shrink-0">
+          <span className="text-[11px] font-mono text-[#6F8588] tabular-nums shrink-0">
             {group.proxies.length}
           </span>
         </div>
@@ -387,7 +387,7 @@ const SortableGroupColumn: React.FC<SortableGroupColumnProps> = ({
             className={`px-1.5 py-0.5 rounded text-[11px] font-medium border transition-colors ${
               group.enabled
                 ? 'cb-badge-emerald'
-                : 'bg-white border-[#DCE7E5] text-[#7F979A]'
+                : 'bg-[#F3F6F6] border-[#C4D2D0] text-[#6F8588]'
             }`}
           >
             {group.enabled ? '启用' : '停用'}
@@ -396,7 +396,7 @@ const SortableGroupColumn: React.FC<SortableGroupColumnProps> = ({
             type="button"
             onClick={() => onEditGroup(group)}
             title="编辑策略组"
-            className="h-6 w-6 rounded inline-flex items-center justify-center text-[#4C6467] hover:text-[#0F766E] hover:bg-[#EDF4F3]"
+            className="h-6 w-6 rounded inline-flex items-center justify-center text-[#4C6366] hover:text-[#0F766E] hover:bg-[#DCE5E4]"
           >
             <Edit3 className="w-3.5 h-3.5" />
           </button>
@@ -404,7 +404,7 @@ const SortableGroupColumn: React.FC<SortableGroupColumnProps> = ({
             <button
               type="button"
               onClick={() => onClearGroup(group.id)}
-              className="h-6 px-1.5 rounded text-[11px] text-[#4C6467] hover:text-[#A15609] hover:bg-[#FCF4E6]"
+              className="h-6 px-1.5 rounded text-[11px] text-[#4C6366] hover:text-[#8F4C07] hover:bg-[#F2E7D3]"
             >
               清空
             </button>
@@ -413,7 +413,7 @@ const SortableGroupColumn: React.FC<SortableGroupColumnProps> = ({
             type="button"
             onClick={() => onDeleteGroup(group)}
             title="移除策略组"
-            className="h-6 w-6 rounded inline-flex items-center justify-center text-[#7F979A] hover:text-[#B83742] hover:bg-[#FDEFEF]"
+            className="h-6 w-6 rounded inline-flex items-center justify-center text-[#6F8588] hover:text-[#AA303B] hover:bg-[#F4DFE0]"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -421,7 +421,7 @@ const SortableGroupColumn: React.FC<SortableGroupColumnProps> = ({
       </div>
 
       {group.dialerProxyGroup && (
-        <div className="px-3 py-1 bg-[#E4F3F0]/55 border-b border-[#DCE7E5] text-[11.5px] text-[#0D615A] flex items-center gap-1.5">
+        <div className="px-3 py-1 bg-[#D4E8E5]/55 border-b border-[#C4D2D0] text-[11.5px] text-[#0B5A54] flex items-center gap-1.5">
           <span className="font-medium">前置:</span>
           <span className="font-mono truncate">{group.dialerProxyGroup}</span>
         </div>
@@ -429,17 +429,17 @@ const SortableGroupColumn: React.FC<SortableGroupColumnProps> = ({
 
       <div
         ref={setDropRef}
-        className="p-2 max-h-[360px] min-h-[96px] overflow-y-auto space-y-1 bg-white"
+        className="p-2 max-h-[360px] min-h-[96px] overflow-y-auto space-y-1 bg-[#F3F6F6]"
       >
         <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
           {group.proxies.length === 0 ? (
-            <div className="h-[78px] rounded-lg border border-dashed border-[#BCD1CE] bg-[#F7FAFA] flex items-center justify-center text-[12px] text-[#7F979A]">
+            <div className="h-[78px] rounded-lg border border-dashed border-[#A6B9B6] bg-[#E8EEED] flex items-center justify-center text-[12px] text-[#6F8588]">
               拖拽节点到此
             </div>
           ) : (
             group.proxies.map((proxyName) => {
               let kindLabel = 'node';
-              let kindClass = 'bg-[#EDF4F3] text-[#4C6467]';
+              let kindClass = 'bg-[#DCE5E4] text-[#4C6366]';
               if (BUILTIN_POLICIES.has(proxyName)) {
                 kindLabel = '内置';
                 kindClass = 'cb-badge-ice';
@@ -840,15 +840,15 @@ export const StepAssignBoard: React.FC<StepAssignBoardProps> = ({
         {/* Left Fixed Column: ONLY Selected Nodes */}
         <aside
           ref={setPoolDropRef}
-          className={`w-[290px] shrink-0 bg-white border-r flex flex-col overflow-hidden transition-colors ${
+          className={`w-[290px] shrink-0 bg-[#F3F6F6] border-r flex flex-col overflow-hidden transition-colors ${
             isOverPool
-              ? 'border-[#0F766E] bg-[#E4F3F0]/35'
-              : 'border-[#DCE7E5]'
+              ? 'border-[#0F766E] bg-[#D4E8E5]/35'
+              : 'border-[#C4D2D0]'
           }`}
         >
-          <div className="p-3 border-b border-[#DCE7E5] space-y-2 shrink-0">
+          <div className="p-3 border-b border-[#C4D2D0] space-y-2 shrink-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-semibold text-[#132628]">
+              <span className="text-[12.5px] font-semibold text-[#1B2C2E]">
                 已选节点 ({filteredNodes.length}/{selectedNodes.length})
               </span>
               {filteredNodes.length > 0 && (
@@ -866,7 +866,7 @@ export const StepAssignBoard: React.FC<StepAssignBoardProps> = ({
             </div>
 
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#7F979A] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#6F8588] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
@@ -905,7 +905,7 @@ export const StepAssignBoard: React.FC<StepAssignBoardProps> = ({
                 className={`h-7 px-2 rounded-md border text-[11.5px] font-medium shrink-0 transition-colors ${
                   onlyUnassigned
                     ? 'cb-badge-jade'
-                    : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467] hover:text-[#132628]'
+                    : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
                 }`}
               >
                 未分配
@@ -921,9 +921,9 @@ export const StepAssignBoard: React.FC<StepAssignBoardProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5 bg-[#F7FAFA]">
+          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5 bg-[#E8EEED]">
             {filteredNodes.length === 0 ? (
-              <div className="py-10 text-center text-[12.5px] text-[#7F979A]">
+              <div className="py-10 text-center text-[12.5px] text-[#6F8588]">
                 {selectedNodes.length === 0
                   ? '请先在「2. 选节点」选择节点'
                   : '暂无匹配节点'}
@@ -945,7 +945,7 @@ export const StepAssignBoard: React.FC<StepAssignBoardProps> = ({
         {/* Right Kanban Area: ONLY Selected Groups */}
         <section className="flex-1 min-w-0 overflow-y-auto p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[12.5px] font-medium text-[#4C6467]">
+            <span className="text-[12.5px] font-medium text-[#4C6366]">
               已选 {selectedGroups.length} 个策略组
             </span>
             <div className="flex flex-wrap items-center gap-2">
@@ -985,8 +985,8 @@ export const StepAssignBoard: React.FC<StepAssignBoardProps> = ({
               ref={setAllGroupsDropRef}
               className={`h-11 rounded-xl border-2 border-dashed flex items-center justify-center text-[13px] font-medium transition-colors ${
                 isOverAllGroups
-                  ? 'bg-[#E4F3F0] border-[#0F766E] text-[#0D615A]'
-                  : 'bg-white/80 border-[#B2DCD5] text-[#4C6467]'
+                  ? 'bg-[#D4E8E5] border-[#0F766E] text-[#0B5A54]'
+                  : 'bg-[#F3F6F6]/90 border-[#9AC4BD] text-[#4C6366]'
               }`}
             >
               拖到此处：加入全部启用策略组
@@ -995,7 +995,7 @@ export const StepAssignBoard: React.FC<StepAssignBoardProps> = ({
 
           {selectedGroups.length === 0 ? (
             <div className="cb-card p-10 text-center space-y-3">
-              <div className="text-[13px] text-[#4C6467]">
+              <div className="text-[13px] text-[#4C6366]">
                 请先在「1. 选策略组」挑选策略组
               </div>
               <button
@@ -1048,7 +1048,7 @@ export const StepAssignBoard: React.FC<StepAssignBoardProps> = ({
 
       <DragOverlay dropAnimation={null}>
         {activeDrag ? (
-          <div className="px-3 py-1.5 rounded-lg bg-white border border-[#0F766E] shadow-lg text-[12.5px] font-medium text-[#132628] inline-flex items-center gap-1.5 pointer-events-none">
+          <div className="px-3 py-1.5 rounded-lg bg-[#F3F6F6] border border-[#0F766E] shadow-lg text-[12.5px] font-medium text-[#1B2C2E] inline-flex items-center gap-1.5 pointer-events-none">
             <Check className="w-3.5 h-3.5 text-[#0F766E]" />
             <span className="truncate max-w-[240px]">{activeDrag.label}</span>
           </div>

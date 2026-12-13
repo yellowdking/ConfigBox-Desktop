@@ -43,7 +43,7 @@ function protocolBadgeClass(type: string): string {
   if (t === 'vless' || t === 'vmess') return 'cb-badge-jade';
   if (t === 'trojan' || t === 'hysteria2' || t === 'hysteria') return 'cb-badge-ice';
   if (t === 'tuic' || t === 'anytls' || t === 'mieru') return 'cb-badge-amber';
-  return 'bg-[#EDF4F3] text-[#4C6467] border border-[#DCE7E5]';
+  return 'bg-[#DCE5E4] text-[#4C6366] border border-[#C4D2D0]';
 }
 
 interface SortableNodeRowProps {
@@ -116,8 +116,8 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
       style={style}
       className={`group ${ROW_GRID} px-3 py-2 rounded-xl border transition-colors ${
         isSelected
-          ? 'bg-[#E4F3F0]/65 border-[#0F766E]'
-          : 'bg-white border-[#DCE7E5] hover:border-[#BCD1CE]'
+          ? 'bg-[#D4E8E5]/65 border-[#0F766E]'
+          : 'bg-[#F3F6F6] border-[#C4D2D0] hover:border-[#A6B9B6]'
       }`}
     >
       {/* Drag Handle */}
@@ -127,9 +127,9 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
         {...listeners}
         disabled={!canReorder}
         title={canReorder ? '拖拽排序' : '仅在默认全部视图下可拖拽排序'}
-        className={`w-5 h-6 flex items-center justify-center rounded text-[#7F979A] ${
+        className={`w-5 h-6 flex items-center justify-center rounded text-[#6F8588] ${
           canReorder
-            ? 'cursor-grab active:cursor-grabbing hover:text-[#132628]'
+            ? 'cursor-grab active:cursor-grabbing hover:text-[#1B2C2E]'
             : 'opacity-25 cursor-not-allowed'
         }`}
       >
@@ -144,7 +144,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
         className={`w-4 h-4 rounded flex items-center justify-center border transition-colors ${
           isSelected
             ? 'bg-[#0F766E] border-[#0F766E] text-white'
-            : 'bg-white border-[#BCD1CE] hover:border-[#0F766E]'
+            : 'bg-[#F3F6F6] border-[#A6B9B6] hover:border-[#0F766E]'
         }`}
       >
         {isSelected && <Check className="w-3 h-3 stroke-[2.5]" />}
@@ -184,7 +184,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
             <button
               type="button"
               onClick={onCancelRename}
-              className="w-6 h-6 rounded-md bg-[#EDF4F3] text-[#4C6467] inline-flex items-center justify-center shrink-0"
+              className="w-6 h-6 rounded-md bg-[#DCE5E4] text-[#4C6366] inline-flex items-center justify-center shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -194,7 +194,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
             <button
               type="button"
               onClick={onInspectEdit}
-              className="text-[13.5px] font-medium text-[#132628] hover:text-[#0F766E] truncate text-left min-w-0 flex-1"
+              className="text-[13.5px] font-medium text-[#1B2C2E] hover:text-[#0F766E] truncate text-left min-w-0 flex-1"
               title={node.name}
             >
               {node.name}
@@ -203,7 +203,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
               type="button"
               onClick={onStartRename}
               title="重命名"
-              className="opacity-0 group-hover:opacity-100 w-6 h-6 rounded-md inline-flex items-center justify-center text-[#7F979A] hover:text-[#132628] hover:bg-[#EDF4F3] shrink-0 transition-opacity"
+              className="opacity-0 group-hover:opacity-100 w-6 h-6 rounded-md inline-flex items-center justify-center text-[#6F8588] hover:text-[#1B2C2E] hover:bg-[#DCE5E4] shrink-0 transition-opacity"
             >
               <Pencil className="w-3 h-3" />
             </button>
@@ -217,13 +217,13 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
           <span
             key={tag}
             title={node.tags.join(', ')}
-            className="px-2 py-0.5 rounded-md bg-[#EDF4F3] border border-[#DCE7E5] text-[#4C6467] text-[11.5px] truncate max-w-[78px]"
+            className="px-2 py-0.5 rounded-md bg-[#DCE5E4] border border-[#C4D2D0] text-[#4C6366] text-[11.5px] truncate max-w-[78px]"
           >
             {tag}
           </span>
         ))}
         {node.tags.length > 1 && (
-          <span className="text-[11px] font-mono text-[#7F979A] shrink-0">
+          <span className="text-[11px] font-mono text-[#6F8588] shrink-0">
             +{node.tags.length - 1}
           </span>
         )}
@@ -232,7 +232,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
       {/* Server:Port + Fixed-Slot DNS/IP Toggle */}
       <div className="min-w-0 flex items-center gap-1.5">
         <span
-          className="font-mono text-[12px] text-[#4C6467] truncate flex-1 min-w-0"
+          className="font-mono text-[12px] text-[#4C6366] truncate flex-1 min-w-0"
           title={formatHostPort(node.server, node.port)}
         >
           {formatHostPort(node.server, node.port)}
@@ -243,7 +243,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
               type="button"
               onClick={onConvertToIp}
               title="解析域名为 IP"
-              className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[#4C6467] hover:text-[#0F766E] hover:bg-[#E4F3F0] transition-colors"
+              className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[#4C6366] hover:text-[#0F766E] hover:bg-[#D4E8E5] transition-colors"
             >
               <Globe className="w-3.5 h-3.5" />
             </button>
@@ -252,7 +252,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
               type="button"
               onClick={onRestoreDomain}
               title={`恢复域名: ${node.originalDomain}`}
-              className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[#246082] bg-[#EBF4FA] hover:brightness-95 transition-colors"
+              className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[#215878] bg-[#DCE9F2] hover:brightness-95 transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
@@ -283,8 +283,8 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
           title="链式代理"
           className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition-colors ${
             node.dialerProxy
-              ? 'text-[#A15609] bg-[#FCF4E6]'
-              : 'text-[#4C6467] hover:text-[#132628] hover:bg-[#EDF4F3]'
+              ? 'text-[#8F4C07] bg-[#F2E7D3]'
+              : 'text-[#4C6366] hover:text-[#1B2C2E] hover:bg-[#DCE5E4]'
           }`}
         >
           <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -293,7 +293,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
           type="button"
           onClick={onInspectEdit}
           title="查看 / 编辑"
-          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#132628] hover:bg-[#EDF4F3] transition-colors"
+          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#4C6366] hover:text-[#1B2C2E] hover:bg-[#DCE5E4] transition-colors"
         >
           <Edit3 className="w-3.5 h-3.5" />
         </button>
@@ -301,7 +301,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
           type="button"
           onClick={onCopyUri}
           title="复制 URI"
-          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#132628] hover:bg-[#EDF4F3] transition-colors"
+          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#4C6366] hover:text-[#1B2C2E] hover:bg-[#DCE5E4] transition-colors"
         >
           <Copy className="w-3.5 h-3.5" />
         </button>
@@ -309,7 +309,7 @@ const SortableNodeRow: React.FC<SortableNodeRowProps> = ({
           type="button"
           onClick={onDelete}
           title="删除节点"
-          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#7F979A] hover:text-[#B83742] hover:bg-[#FDEFEF] transition-colors"
+          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#6F8588] hover:text-[#AA303B] hover:bg-[#F4DFE0] transition-colors"
         >
           <Trash2 className="w-3.5 h-3.5" />
         </button>
@@ -392,7 +392,7 @@ export const NodeTable: React.FC<NodeTableProps> = ({
       >
         <div className="space-y-1.5">
           <div
-            className={`${ROW_GRID} px-3 py-2 rounded-xl bg-[#F7FAFA] border border-[#DCE7E5] text-[11.5px] font-semibold text-[#7F979A] select-none`}
+            className={`${ROW_GRID} px-3 py-2 rounded-xl bg-[#E8EEED] border border-[#C4D2D0] text-[11.5px] font-semibold text-[#6F8588] select-none`}
           >
             <span />
             <span />

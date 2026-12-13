@@ -245,7 +245,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
             <div className="relative flex-1 min-w-[180px] max-w-[280px]">
-              <Search className="w-3.5 h-3.5 text-[#7F979A] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[#6F8588] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
@@ -261,7 +261,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
                 onClick={openSourceSettings}
                 className="h-8 px-2.5 cb-btn-secondary text-[12px] font-medium inline-flex items-center gap-1"
               >
-                <Settings2 className="w-3.5 h-3.5 text-[#4C6467]" />
+                <Settings2 className="w-3.5 h-3.5 text-[#4C6366]" />
                 <span>来源设置</span>
               </button>
             )}
@@ -288,7 +288,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
                       setPresetMenuOpen(false);
                       void onCreateFromPreset('tpl_balanced', '均衡分流');
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-[#132628] hover:bg-[#EDF4F3]"
+                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-[#1B2C2E] hover:bg-[#DCE5E4]"
                   >
                     均衡分流
                   </button>
@@ -298,7 +298,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
                       setPresetMenuOpen(false);
                       void onCreateFromPreset('tpl_minimal', '极简分流');
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-[#132628] hover:bg-[#EDF4F3]"
+                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12.5px] text-[#1B2C2E] hover:bg-[#DCE5E4]"
                   >
                     极简分流
                   </button>
@@ -342,7 +342,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
             className={`h-7 px-3 rounded-lg border text-[12px] font-medium transition-colors ${
               sourceFilter === 'ALL'
                 ? 'cb-badge-jade font-semibold'
-                : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467] hover:text-[#132628]'
+                : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
             }`}
           >
             全部 ({totalGroups})
@@ -355,7 +355,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
               className={`h-7 px-3 rounded-lg border text-[12px] font-medium transition-colors ${
                 sourceFilter === tpl.id
                   ? 'cb-badge-jade font-semibold'
-                  : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467] hover:text-[#132628]'
+                  : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
               }`}
             >
               {tpl.name} ({tpl.proxyGroups.length})
@@ -367,7 +367,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
       {/* Strategy Group Pool List */}
       {poolItems.length === 0 ? (
         <div className="cb-card p-10 text-center space-y-3">
-          <div className="text-[13px] text-[#4C6467]">暂无策略组</div>
+          <div className="text-[13px] text-[#4C6366]">暂无策略组</div>
           {activeSourceTemplate && (
             <button
               type="button"
@@ -389,15 +389,15 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
               <div
                 key={key}
                 onClick={() => setEditingEntry({ template, group })}
-                className={`cb-card px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:border-[#BCD1CE] transition-colors ${
+                className={`cb-card px-4 py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:border-[#A6B9B6] transition-colors ${
                   group.enabled ? '' : 'opacity-60'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-                  <span className="text-[14px] font-semibold text-[#132628] truncate max-w-[260px]">
+                  <span className="text-[14px] font-semibold text-[#1B2C2E] truncate max-w-[260px]">
                     {group.name}
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-[#EDF4F3] text-[#4C6467] text-[11.5px] font-mono">
+                  <span className="px-2 py-0.5 rounded-md bg-[#DCE5E4] text-[#4C6366] text-[11.5px] font-mono">
                     {groupTypeLabel(group.type)}
                   </span>
                   {sourceFilter === 'ALL' && (
@@ -428,11 +428,11 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
                     onClick={() => void handleToggleEnabled(template, group.id)}
                     title={group.enabled ? '已启用' : '已停用'}
                     className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors mr-1 ${
-                      group.enabled ? 'bg-[#0F766E]' : 'bg-[#BCD1CE]'
+                      group.enabled ? 'bg-[#0F766E]' : 'bg-[#A6B9B6]'
                     }`}
                   >
                     <span
-                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform mt-0.5 ${
+                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-[#F3F6F6] shadow transition-transform mt-0.5 ${
                         group.enabled ? 'translate-x-4' : 'translate-x-0.5'
                       }`}
                     />
@@ -447,7 +447,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
                           void handleMoveGroup(template, indexInTemplate, -1)
                         }
                         title="上移"
-                        className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#132628] hover:bg-[#EDF4F3] disabled:opacity-30 disabled:pointer-events-none"
+                        className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6366] hover:text-[#1B2C2E] hover:bg-[#DCE5E4] disabled:opacity-30 disabled:pointer-events-none"
                       >
                         <ArrowUp className="w-3.5 h-3.5" />
                       </button>
@@ -460,7 +460,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
                           void handleMoveGroup(template, indexInTemplate, 1)
                         }
                         title="下移"
-                        className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#132628] hover:bg-[#EDF4F3] disabled:opacity-30 disabled:pointer-events-none"
+                        className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6366] hover:text-[#1B2C2E] hover:bg-[#DCE5E4] disabled:opacity-30 disabled:pointer-events-none"
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
                       </button>
@@ -471,7 +471,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
                     type="button"
                     onClick={() => setEditingEntry({ template, group })}
                     title="编辑"
-                    className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#0F766E] hover:bg-[#E4F3F0]"
+                    className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6366] hover:text-[#0F766E] hover:bg-[#D4E8E5]"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                   </button>
@@ -484,7 +484,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
                           setConfirmDeleteKey(null);
                           void handleDeleteGroup(template, group);
                         }}
-                        className="h-7 px-2 rounded-lg bg-[#B83742] text-white text-[11.5px] font-medium"
+                        className="h-7 px-2 rounded-lg bg-[#AA303B] text-white text-[11.5px] font-medium"
                       >
                         确认
                       </button>
@@ -501,7 +501,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
                       type="button"
                       onClick={() => setConfirmDeleteKey(key)}
                       title="删除"
-                      className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#7F979A] hover:text-[#B83742] hover:bg-[#FDEFEF]"
+                      className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#6F8588] hover:text-[#AA303B] hover:bg-[#F4DFE0]"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -568,7 +568,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
                         setSourceFilter('ALL');
                       }
                     }}
-                    className="h-8 px-3 rounded-lg border border-[#F3CDCF] bg-[#FDEFEF] text-[#B83742] text-[12.5px] font-medium"
+                    className="h-8 px-3 rounded-lg border border-[#E3B9BC] bg-[#F4DFE0] text-[#AA303B] text-[12.5px] font-medium"
                   >
                     删除来源
                   </button>
@@ -601,7 +601,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
             className="space-y-3"
           >
             <div>
-              <label className="block text-[12px] font-medium text-[#4C6467] mb-1">
+              <label className="block text-[12px] font-medium text-[#4C6366] mb-1">
                 来源名称
               </label>
               <input
@@ -612,7 +612,7 @@ export const GroupPoolView: React.FC<GroupPoolViewProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[12px] font-medium text-[#4C6467] mb-1">
+              <label className="block text-[12px] font-medium text-[#4C6366] mb-1">
                 基础 YAML
               </label>
               <textarea

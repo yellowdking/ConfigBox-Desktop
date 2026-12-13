@@ -153,30 +153,30 @@ function SortableSelectedGroupItem({
     <div
       ref={setNodeRef}
       style={style}
-      className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-white border border-[#DCE7E5] hover:border-[#BCD1CE] group"
+      className="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-[#F3F6F6] border border-[#C4D2D0] hover:border-[#A6B9B6] group"
     >
       <span
         {...attributes}
         {...listeners}
-        className="cursor-grab active:cursor-grabbing text-[#7F979A] hover:text-[#132628] shrink-0"
+        className="cursor-grab active:cursor-grabbing text-[#6F8588] hover:text-[#1B2C2E] shrink-0"
       >
         <GripVertical className="w-3.5 h-3.5" />
       </span>
       <button
         type="button"
         onClick={onEdit}
-        className="flex-1 min-w-0 text-left text-[13px] font-medium text-[#132628] hover:text-[#0F766E] truncate"
+        className="flex-1 min-w-0 text-left text-[13px] font-medium text-[#1B2C2E] hover:text-[#0F766E] truncate"
       >
         {group.name}
       </button>
-      <span className="px-1.5 py-0.5 rounded bg-[#EDF4F3] text-[10.5px] font-mono text-[#4C6467] shrink-0">
+      <span className="px-1.5 py-0.5 rounded bg-[#DCE5E4] text-[10.5px] font-mono text-[#4C6366] shrink-0">
         {group.type}
       </span>
       <button
         type="button"
         onClick={onEdit}
         title="编辑"
-        className="h-6 w-6 rounded inline-flex items-center justify-center text-[#7F979A] hover:text-[#0F766E] hover:bg-[#E4F3F0] shrink-0"
+        className="h-6 w-6 rounded inline-flex items-center justify-center text-[#6F8588] hover:text-[#0F766E] hover:bg-[#D4E8E5] shrink-0"
       >
         <Edit3 className="w-3 h-3" />
       </button>
@@ -184,7 +184,7 @@ function SortableSelectedGroupItem({
         type="button"
         onClick={onRemove}
         title="移除"
-        className="h-6 w-6 rounded inline-flex items-center justify-center text-[#7F979A] hover:text-[#B83742] hover:bg-[#FDEFEF] shrink-0"
+        className="h-6 w-6 rounded inline-flex items-center justify-center text-[#6F8588] hover:text-[#AA303B] hover:bg-[#F4DFE0] shrink-0"
       >
         <X className="w-3.5 h-3.5" />
       </button>
@@ -705,7 +705,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#132628]/28 backdrop-blur-[2px] flex items-center justify-center p-3"
+      className="fixed inset-0 z-50 bg-[#1B2C2E]/28 backdrop-blur-[2px] flex items-center justify-center p-3"
       onMouseDown={(e) => {
         if (
           e.target === e.currentTarget &&
@@ -717,15 +717,15 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
         }
       }}
     >
-      <div className="w-[96vw] max-w-[1440px] h-[90vh] bg-[#F3F8F7] border border-[#DCE7E5] rounded-2xl shadow-xl flex flex-col overflow-hidden">
+      <div className="w-[96vw] max-w-[1440px] h-[90vh] bg-[#E3EAE9] border border-[#C4D2D0] rounded-2xl shadow-xl flex flex-col overflow-hidden">
         {/* Top Bar with 4 Guided Steps */}
-        <div className="h-[56px] shrink-0 px-4 bg-white border-b border-[#DCE7E5] flex items-center justify-between gap-3">
+        <div className="h-[56px] shrink-0 px-4 bg-[#F3F6F6] border-b border-[#C4D2D0] flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="text-[15px] font-semibold text-[#132628] truncate max-w-[180px]">
+            <span className="text-[15px] font-semibold text-[#1B2C2E] truncate max-w-[180px]">
               {name.trim() || '新建配置'}
             </span>
 
-            <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5] gap-1">
+            <div className="inline-flex p-1 rounded-xl bg-[#DCE5E4] border border-[#C4D2D0] gap-1">
               {(
                 [
                   { idx: 0 as const, label: `1. 选策略组 (${selectedGroups.length})` },
@@ -742,8 +742,8 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                     onClick={() => setStep(item.idx)}
                     className={`px-3 py-1 rounded-lg text-[12.5px] font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A] font-semibold'
-                        : 'text-[#4C6467] hover:text-[#132628]'
+                        ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54] font-semibold'
+                        : 'text-[#4C6366] hover:text-[#1B2C2E]'
                     }`}
                   >
                     {item.label}
@@ -782,7 +782,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
               <div className="cb-card px-3.5 py-2.5 space-y-2 shrink-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="relative flex-1 min-w-[180px] max-w-[280px]">
-                    <Search className="w-3.5 h-3.5 text-[#7F979A] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-3.5 h-3.5 text-[#6F8588] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={groupSearch}
@@ -820,7 +820,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                     className={`h-6 px-2.5 rounded-md border text-[11.5px] font-medium transition-colors ${
                       groupSourceFilter === 'ALL'
                         ? 'cb-badge-jade font-semibold'
-                        : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467]'
+                        : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366]'
                     }`}
                   >
                     全部来源
@@ -833,7 +833,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                       className={`h-6 px-2.5 rounded-md border text-[11.5px] font-medium transition-colors ${
                         groupSourceFilter === t.id
                           ? 'cb-badge-jade font-semibold'
-                          : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467]'
+                          : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366]'
                       }`}
                     >
                       {t.name} ({t.proxyGroups.length})
@@ -852,20 +852,20 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                       onClick={() => togglePoolGroup(tpl, group)}
                       className={`px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors ${
                         picked
-                          ? 'bg-[#E4F3F0]/75 border-[#0F766E]'
-                          : 'bg-white border-[#DCE7E5] hover:border-[#BCD1CE]'
+                          ? 'bg-[#D4E8E5]/75 border-[#0F766E]'
+                          : 'bg-[#F3F6F6] border-[#C4D2D0] hover:border-[#A6B9B6]'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="text-[13.5px] font-semibold text-[#132628] truncate">
+                          <span className="text-[13.5px] font-semibold text-[#1B2C2E] truncate">
                             {group.name}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded bg-[#EDF4F3] text-[10.5px] font-mono text-[#4C6467] shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-[#DCE5E4] text-[10.5px] font-mono text-[#4C6366] shrink-0">
                             {group.type}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2 mt-1 text-[11px] text-[#7F979A]">
+                        <div className="flex items-center gap-2 mt-1 text-[11px] text-[#6F8588]">
                           <span>{tpl.name}</span>
                           {ruleCount > 0 && <span>· {ruleCount} 条规则</span>}
                         </div>
@@ -874,7 +874,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                         className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
                           picked
                             ? 'bg-[#0F766E] border-[#0F766E] text-white'
-                            : 'bg-white border-[#BCD1CE]'
+                            : 'bg-[#F3F6F6] border-[#A6B9B6]'
                         }`}
                       >
                         {picked && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
@@ -886,9 +886,9 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
             </div>
 
             {/* Right: ONLY Selected Groups */}
-            <aside className="w-[340px] shrink-0 bg-white border-l border-[#DCE7E5] flex flex-col overflow-hidden">
-              <div className="px-4 py-3 border-b border-[#DCE7E5] flex items-center justify-between">
-                <span className="text-[13px] font-semibold text-[#132628]">
+            <aside className="w-[340px] shrink-0 bg-[#F3F6F6] border-l border-[#C4D2D0] flex flex-col overflow-hidden">
+              <div className="px-4 py-3 border-b border-[#C4D2D0] flex items-center justify-between">
+                <span className="text-[13px] font-semibold text-[#1B2C2E]">
                   已选策略组 ({selectedGroups.length})
                 </span>
                 {selectedGroups.length > 0 && (
@@ -898,16 +898,16 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                       setSelectedGroups([]);
                       setExtraRules([]);
                     }}
-                    className="text-[12px] text-[#7F979A] hover:text-[#B83742]"
+                    className="text-[12px] text-[#6F8588] hover:text-[#AA303B]"
                   >
                     清空
                   </button>
                 )}
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-1.5 bg-[#F7FAFA]">
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-1.5 bg-[#E8EEED]">
                 {selectedGroups.length === 0 ? (
-                  <div className="py-12 text-center text-[12.5px] text-[#7F979A]">
+                  <div className="py-12 text-center text-[12.5px] text-[#6F8588]">
                     点击左侧选择需要的策略组
                   </div>
                 ) : (
@@ -942,7 +942,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
         {step === 1 && (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-4 gap-3">
             <div className="cb-card px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
-              <div className="inline-flex p-1 rounded-xl bg-[#EDF4F3] border border-[#DCE7E5]">
+              <div className="inline-flex p-1 rounded-xl bg-[#DCE5E4] border border-[#C4D2D0]">
                 {(
                   [
                     { key: 'all', label: `全部节点 (${snapshot.nodes.length})` },
@@ -956,8 +956,8 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                     onClick={() => setNodeSelectionMode(item.key)}
                     className={`px-3.5 py-1 rounded-lg text-[12.5px] font-medium transition-colors ${
                       nodeSelectionMode === item.key
-                        ? 'bg-white shadow-sm border border-[#DCE7E5] text-[#0D615A] font-semibold'
-                        : 'text-[#4C6467] hover:text-[#132628]'
+                        ? 'bg-[#F3F6F6] shadow-sm border border-[#C4D2D0] text-[#0B5A54] font-semibold'
+                        : 'text-[#4C6366] hover:text-[#1B2C2E]'
                     }`}
                   >
                     {item.label}
@@ -965,13 +965,13 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                 ))}
               </div>
 
-              <span className="text-[13px] font-semibold text-[#0D615A]">
+              <span className="text-[13px] font-semibold text-[#0B5A54]">
                 已选 {eligibleNodes.length} 个节点
               </span>
             </div>
 
             {nodeSelectionMode === 'all' && (
-              <div className="cb-card p-6 text-center text-[13.5px] text-[#4C6467]">
+              <div className="cb-card p-6 text-center text-[13.5px] text-[#4C6366]">
                 当前已包含节点库全部 {snapshot.nodes.length} 个节点，进入下一步即可为已选策略组分配节点。
               </div>
             )}
@@ -979,7 +979,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
             {nodeSelectionMode === 'tags' && (
               <div className="cb-card p-4 overflow-y-auto flex-1">
                 {tagCounts.length === 0 ? (
-                  <div className="py-10 text-center text-[13px] text-[#7F979A]">
+                  <div className="py-10 text-center text-[13px] text-[#6F8588]">
                     暂无节点标签
                   </div>
                 ) : (
@@ -991,8 +991,8 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                           key={tag}
                           className={`flex items-center justify-between px-3 py-2.5 rounded-xl border cursor-pointer transition-colors ${
                             checked
-                              ? 'bg-[#E4F3F0]/70 border-[#0F766E] text-[#0D615A]'
-                              : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#132628]'
+                              ? 'bg-[#D4E8E5]/70 border-[#0F766E] text-[#0B5A54]'
+                              : 'bg-[#E8EEED] border-[#C4D2D0] text-[#1B2C2E]'
                           }`}
                         >
                           <span className="inline-flex items-center gap-2 text-[13px] font-medium truncate">
@@ -1010,7 +1010,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                             />
                             <span className="truncate">{tag}</span>
                           </span>
-                          <span className="font-mono text-[12px] text-[#7F979A]">
+                          <span className="font-mono text-[12px] text-[#6F8588]">
                             {cnt}
                           </span>
                         </label>
@@ -1026,7 +1026,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                 <div className="cb-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
                   <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
                     <div className="relative flex-1 min-w-[180px] max-w-[260px]">
-                      <Search className="w-3.5 h-3.5 text-[#7F979A] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Search className="w-3.5 h-3.5 text-[#6F8588] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="text"
                         value={nodeSearch}
@@ -1064,7 +1064,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                       className={`h-8 px-2.5 rounded-lg border text-[12px] font-medium transition-colors ${
                         onlyConnected
                           ? 'cb-badge-emerald font-semibold'
-                          : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467]'
+                          : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366]'
                       }`}
                     >
                       仅已连通
@@ -1103,8 +1103,8 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                         key={n.id}
                         className={`${NODE_PICK_GRID} px-3 py-2 rounded-xl border cursor-pointer transition-colors ${
                           checked
-                            ? 'bg-[#E4F3F0]/65 border-[#0F766E]'
-                            : 'bg-white border-[#DCE7E5] hover:border-[#BCD1CE]'
+                            ? 'bg-[#D4E8E5]/65 border-[#0F766E]'
+                            : 'bg-[#F3F6F6] border-[#C4D2D0] hover:border-[#A6B9B6]'
                         }`}
                       >
                         <input
@@ -1119,16 +1119,16 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                           }
                           className="w-4 h-4 accent-[#0F766E]"
                         />
-                        <span className="px-1.5 py-0.5 rounded bg-[#EDF4F3] text-center font-mono text-[10.5px] font-semibold text-[#4C6467] uppercase truncate">
+                        <span className="px-1.5 py-0.5 rounded bg-[#DCE5E4] text-center font-mono text-[10.5px] font-semibold text-[#4C6366] uppercase truncate">
                           {n.type}
                         </span>
-                        <span className="text-[13px] font-medium text-[#132628] truncate">
+                        <span className="text-[13px] font-medium text-[#1B2C2E] truncate">
                           {n.name}
                         </span>
-                        <span className="text-[11.5px] text-[#4C6467] truncate">
+                        <span className="text-[11.5px] text-[#4C6366] truncate">
                           {n.tags[0] || ''}
                         </span>
-                        <span className="font-mono text-[11.5px] text-[#7F979A] truncate">
+                        <span className="font-mono text-[11.5px] text-[#6F8588] truncate">
                           {formatHostPort(n.server, n.port)}
                         </span>
                         <div className="flex justify-end">
@@ -1188,7 +1188,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
           <div className="flex-1 min-h-0 flex overflow-hidden p-4 gap-4">
             <div className="w-[340px] shrink-0 cb-card p-4 flex flex-col gap-3.5 overflow-y-auto">
               <div>
-                <label className="block text-[12px] font-medium text-[#4C6467] mb-1">
+                <label className="block text-[12px] font-medium text-[#4C6366] mb-1">
                   配置名称
                 </label>
                 <input
@@ -1200,7 +1200,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-[12px] font-medium text-[#4C6467] mb-1">
+                <label className="block text-[12px] font-medium text-[#4C6366] mb-1">
                   路径别名
                 </label>
                 <input
@@ -1212,22 +1212,22 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                 />
               </div>
 
-              <div className="cb-panel p-3 text-[12.5px] text-[#4C6467] space-y-1">
+              <div className="cb-panel p-3 text-[12.5px] text-[#4C6366] space-y-1">
                 <div className="flex justify-between">
                   <span>已选策略组</span>
-                  <span className="font-mono font-semibold text-[#132628]">
+                  <span className="font-mono font-semibold text-[#1B2C2E]">
                     {selectedGroups.length}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span>已选节点</span>
-                  <span className="font-mono font-semibold text-[#132628]">
+                  <span className="font-mono font-semibold text-[#1B2C2E]">
                     {eligibleNodes.length}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span>分流规则</span>
-                  <span className="font-mono font-semibold text-[#132628]">
+                  <span className="font-mono font-semibold text-[#1B2C2E]">
                     {effectiveRuleCount}
                   </span>
                 </div>
@@ -1237,7 +1237,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setOverrideOpen((v) => !v)}
-                  className="w-full flex items-center justify-between text-[12.5px] font-medium text-[#4C6467] hover:text-[#132628]"
+                  className="w-full flex items-center justify-between text-[12.5px] font-medium text-[#4C6366] hover:text-[#1B2C2E]"
                 >
                   <span>覆盖基础 YAML</span>
                   {overrideOpen ? (
@@ -1313,11 +1313,11 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
 
             {/* Right: Live Compiled YAML */}
             <div className="flex-1 min-w-0 cb-card p-4 flex flex-col overflow-hidden">
-              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#DCE7E5] shrink-0">
-                <div className="flex items-center gap-2 text-[13px] font-semibold text-[#132628]">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#C4D2D0] shrink-0">
+                <div className="flex items-center gap-2 text-[13px] font-semibold text-[#1B2C2E]">
                   <span>YAML 预览</span>
                   {!previewLoading && previewYaml && (
-                    <span className="font-mono text-[11.5px] font-normal text-[#7F979A]">
+                    <span className="font-mono text-[11.5px] font-normal text-[#6F8588]">
                       {previewLines} 行 · {previewSizeLabel}
                     </span>
                   )}
@@ -1355,16 +1355,16 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
 
               <div className="flex-1 min-h-0 mt-3 overflow-auto">
                 {previewLoading ? (
-                  <div className="h-full flex items-center justify-center gap-2 text-[13px] text-[#4C6467]">
+                  <div className="h-full flex items-center justify-center gap-2 text-[13px] text-[#4C6366]">
                     <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
                     <span>生成中...</span>
                   </div>
                 ) : previewError ? (
-                  <div className="cb-panel p-4 text-[13px] text-[#B83742]">
+                  <div className="cb-panel p-4 text-[13px] text-[#AA303B]">
                     {previewError}
                   </div>
                 ) : (
-                  <pre className="cb-panel p-3.5 font-mono text-[12px] text-[#132628] leading-relaxed select-all whitespace-pre overflow-x-auto">
+                  <pre className="cb-panel p-3.5 font-mono text-[12px] text-[#1B2C2E] leading-relaxed select-all whitespace-pre overflow-x-auto">
                     {previewYaml}
                   </pre>
                 )}
@@ -1374,7 +1374,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
         )}
 
         {/* Footer Step Navigation */}
-        <div className="h-[52px] shrink-0 px-4 bg-white border-t border-[#DCE7E5] flex items-center justify-between gap-3">
+        <div className="h-[52px] shrink-0 px-4 bg-[#F3F6F6] border-t border-[#C4D2D0] flex items-center justify-between gap-3">
           <button
             type="button"
             disabled={step === 0}

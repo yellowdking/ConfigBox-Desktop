@@ -112,7 +112,7 @@ export function LatencyChip({
 
   let label = '测速';
   let cls =
-    'bg-[#EDF4F3] text-[#4C6467] border border-[#DCE7E5] hover:bg-[#E4F3F0] hover:text-[#0D615A]';
+    'bg-[#DCE5E4] text-[#4C6366] border border-[#C4D2D0] hover:bg-[#D4E8E5] hover:text-[#0B5A54]';
   let tip: string | undefined;
 
   if (typeof latency?.latencyMs === 'number') {
@@ -215,7 +215,7 @@ export function EgressIpChip({
         e.stopPropagation();
         onCopy(ip);
       }}
-      className="px-2 py-0.5 rounded-md bg-[#F7FAFA] hover:bg-[#EDF4F3] border border-[#DCE7E5] font-mono tabular-nums text-[12px] text-[#4C6467] transition-colors shrink-0"
+      className="px-2 py-0.5 rounded-md bg-[#E8EEED] hover:bg-[#DCE5E4] border border-[#C4D2D0] font-mono tabular-nums text-[12px] text-[#4C6366] transition-colors shrink-0"
     >
       {ip}
     </button>
@@ -235,7 +235,7 @@ export function SpeedtestModePill({
     { key: 'tcping', label: 'TCP' },
   ];
   return (
-    <div className="h-8 p-0.5 rounded-lg bg-[#EDF4F3] border border-[#DCE7E5] inline-flex items-center">
+    <div className="h-8 p-0.5 rounded-lg bg-[#DCE5E4] border border-[#C4D2D0] inline-flex items-center">
       {items.map((item) => {
         const active = mode === item.key;
         return (
@@ -245,8 +245,8 @@ export function SpeedtestModePill({
             onClick={() => onChange(item.key)}
             className={`h-7 px-2.5 rounded-md text-[12px] transition-colors ${
               active
-                ? 'bg-white text-[#0D615A] font-semibold shadow-sm'
-                : 'text-[#4C6467] hover:text-[#132628] font-medium'
+                ? 'bg-[#F3F6F6] text-[#0B5A54] font-semibold shadow-sm'
+                : 'text-[#4C6366] hover:text-[#1B2C2E] font-medium'
             }`}
           >
             {item.label}
@@ -298,24 +298,24 @@ export function SpeedtestSettingsPopover({
         onClick={() => setOpen((v) => !v)}
         className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center transition-colors ${
           open
-            ? 'bg-[#E4F3F0] text-[#0D615A] border-[#B2DCD5]'
-            : 'bg-white text-[#4C6467] hover:text-[#132628] hover:bg-[#F7FAFA] border-[#DCE7E5]'
+            ? 'bg-[#D4E8E5] text-[#0B5A54] border-[#9AC4BD]'
+            : 'bg-[#F3F6F6] text-[#4C6366] hover:text-[#1B2C2E] hover:bg-[#E8EEED] border-[#C4D2D0]'
         }`}
       >
         <SlidersHorizontal className="w-3.5 h-3.5" />
       </button>
 
       {open && (
-        <div className="absolute right-0 top-9 z-30 w-72 bg-white border border-[#DCE7E5] rounded-xl shadow-lg p-3.5 space-y-3">
+        <div className="absolute right-0 top-9 z-30 w-72 bg-[#F3F6F6] border border-[#C4D2D0] rounded-xl shadow-lg p-3.5 space-y-3">
           <div className="space-y-1.5">
             <div
               className={`text-[12px] font-medium ${
-                mode === 'full' ? 'text-[#0D615A]' : 'text-[#4C6467]'
+                mode === 'full' ? 'text-[#0B5A54]' : 'text-[#4C6366]'
               }`}
             >
               并发流
             </div>
-            <div className="grid grid-cols-2 gap-1.5 p-0.5 rounded-lg bg-[#EDF4F3] border border-[#DCE7E5]">
+            <div className="grid grid-cols-2 gap-1.5 p-0.5 rounded-lg bg-[#DCE5E4] border border-[#C4D2D0]">
               {(
                 [
                   { threads: 1, label: '单线程' },
@@ -332,8 +332,8 @@ export function SpeedtestSettingsPopover({
                     onClick={() => onChange({ threads: opt.threads })}
                     className={`h-7 rounded-md text-[12px] transition-colors ${
                       sel
-                        ? 'bg-white text-[#0D615A] font-semibold shadow-sm'
-                        : 'text-[#4C6467] hover:text-[#132628] font-medium'
+                        ? 'bg-[#F3F6F6] text-[#0B5A54] font-semibold shadow-sm'
+                        : 'text-[#4C6366] hover:text-[#1B2C2E] font-medium'
                     }`}
                   >
                     {opt.label}
@@ -344,7 +344,7 @@ export function SpeedtestSettingsPopover({
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-[#4C6467]">真连接地址</div>
+            <div className="text-[12px] font-medium text-[#4C6366]">真连接地址</div>
             <div className="flex flex-wrap gap-1">
               {LATENCY_URL_PRESETS.map((p) => {
                 const sel = settings.latencyUrl === p.url;
@@ -356,7 +356,7 @@ export function SpeedtestSettingsPopover({
                     className={`px-2 py-0.5 rounded-md text-[12px] border transition-colors ${
                       sel
                         ? 'cb-badge-jade font-semibold'
-                        : 'bg-[#F7FAFA] text-[#4C6467] border-[#DCE7E5] hover:text-[#132628]'
+                        : 'bg-[#E8EEED] text-[#4C6366] border-[#C4D2D0] hover:text-[#1B2C2E]'
                     }`}
                   >
                     {p.label}
@@ -373,7 +373,7 @@ export function SpeedtestSettingsPopover({
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-[#4C6467]">测带宽文件</div>
+            <div className="text-[12px] font-medium text-[#4C6366]">测带宽文件</div>
             <div className="flex flex-wrap gap-1">
               {DOWNLOAD_URL_PRESETS.map((p) => {
                 const sel = settings.downloadUrl === p.url;
@@ -385,7 +385,7 @@ export function SpeedtestSettingsPopover({
                     className={`px-2 py-0.5 rounded-md text-[12px] border transition-colors ${
                       sel
                         ? 'cb-badge-jade font-semibold'
-                        : 'bg-[#F7FAFA] text-[#4C6467] border-[#DCE7E5] hover:text-[#132628]'
+                        : 'bg-[#E8EEED] text-[#4C6366] border-[#C4D2D0] hover:text-[#1B2C2E]'
                     }`}
                   >
                     {p.label}
@@ -402,8 +402,8 @@ export function SpeedtestSettingsPopover({
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[12px] font-medium text-[#4C6467]">超时时间</div>
-            <div className="grid grid-cols-3 gap-1.5 p-0.5 rounded-lg bg-[#EDF4F3] border border-[#DCE7E5]">
+            <div className="text-[12px] font-medium text-[#4C6366]">超时时间</div>
+            <div className="grid grid-cols-3 gap-1.5 p-0.5 rounded-lg bg-[#DCE5E4] border border-[#C4D2D0]">
               {TIMEOUT_OPTIONS.map((opt) => {
                 const sel = settings.timeoutMs === opt.value;
                 return (
@@ -413,8 +413,8 @@ export function SpeedtestSettingsPopover({
                     onClick={() => onChange({ timeoutMs: opt.value })}
                     className={`h-7 rounded-md font-mono text-[12px] transition-colors ${
                       sel
-                        ? 'bg-white text-[#0D615A] font-semibold shadow-sm'
-                        : 'text-[#4C6467] hover:text-[#132628] font-medium'
+                        ? 'bg-[#F3F6F6] text-[#0B5A54] font-semibold shadow-sm'
+                        : 'text-[#4C6366] hover:text-[#1B2C2E] font-medium'
                     }`}
                   >
                     {opt.label}

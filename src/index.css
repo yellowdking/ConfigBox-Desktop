@@ -3,20 +3,20 @@
 @tailwind utilities;
 
 :root {
-  --jade-canvas: #f3f8f7;
-  --jade-surface: #ffffff;
-  --jade-mist: #edf4f3;
-  --jade-soft: #f7fafa;
-  --jade-border: #dce7e5;
-  --jade-border-strong: #bcd1ce;
-  --jade-ink: #132628;
-  --jade-muted: #4c6467;
-  --jade-subtle: #7f979a;
+  --jade-canvas: #e3eae9;
+  --jade-surface: #f3f6f6;
+  --jade-mist: #dce5e4;
+  --jade-soft: #e8eeed;
+  --jade-border: #c4d2d0;
+  --jade-border-strong: #a6b9b6;
+  --jade-ink: #1b2c2e;
+  --jade-muted: #4c6366;
+  --jade-subtle: #6f8588;
   --jade-primary: #0f766e;
   --jade-primary-hover: #0b5e58;
-  --jade-tint: #e4f3f0;
-  --jade-tint-border: #b2dcd5;
-  --jade-tint-ink: #0d615a;
+  --jade-tint: #d4e8e5;
+  --jade-tint-border: #9ac4bd;
+  --jade-tint-ink: #0b5a54;
   color-scheme: light;
 }
 
@@ -32,9 +32,9 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    color: #132628;
-    background-color: #f3f8f7;
-    background-image: linear-gradient(180deg, #f8fbfb 0%, #f2f8f7 55%, #edf4f3 100%);
+    color: #1b2c2e;
+    background-color: #e3eae9;
+    background-image: linear-gradient(180deg, #e8eeed 0%, #e2eae9 55%, #dae3e2 100%);
     background-attachment: fixed;
     font-family:
       -apple-system,
@@ -82,12 +82,12 @@
   select {
     user-select: text;
     font-family: inherit;
-    color: #132628;
+    color: #1b2c2e;
   }
 
   ::selection {
     background-color: rgba(15, 118, 110, 0.16);
-    color: #132628;
+    color: #1b2c2e;
   }
 }
 
@@ -96,38 +96,38 @@
 }
 
 /* ==========================================================================
-   简约 · 如冰似玉 Design System Surfaces
+   雾玉灰阶 · 简约冰玉 Design System Surfaces
    ========================================================================== */
 
 .cb-topbar {
-  background-color: rgba(255, 255, 255, 0.9);
+  background-color: rgba(235, 240, 239, 0.94);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid #dce7e5;
+  border-bottom: 1px solid #c4d2d0;
 }
 
 .cb-sidebar {
-  background-color: rgba(250, 253, 253, 0.92);
-  border-right: 1px solid #dce7e5;
+  background-color: rgba(235, 240, 239, 0.94);
+  border-right: 1px solid #c4d2d0;
 }
 
 .cb-card {
-  background-color: #ffffff;
-  border: 1px solid #dce7e5;
+  background-color: #f3f6f6;
+  border: 1px solid #c4d2d0;
   border-radius: 12px;
-  box-shadow: 0 1px 2px rgba(19, 38, 40, 0.04);
+  box-shadow: 0 1px 2px rgba(27, 44, 46, 0.05);
 }
 
 .cb-panel {
-  background-color: #f7fafa;
-  border: 1px solid #dce7e5;
+  background-color: #e8eeed;
+  border: 1px solid #c4d2d0;
   border-radius: 10px;
 }
 
 .cb-nav-active {
-  background-color: #e4f3f0;
-  color: #0d615a;
-  border: 1px solid #b2dcd5;
+  background-color: #d4e8e5;
+  color: #0b5a54;
+  border: 1px solid #9ac4bd;
   font-weight: 600;
 }
 
@@ -150,16 +150,16 @@
 }
 
 .cb-btn-secondary {
-  background-color: #ffffff;
-  color: #132628;
-  border: 1px solid #dce7e5;
+  background-color: #f3f6f6;
+  color: #1b2c2e;
+  border: 1px solid #c4d2d0;
   border-radius: 8px;
   transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
 
 .cb-btn-secondary:hover:not(:disabled) {
-  background-color: #f7fafa;
-  border-color: #bcd1ce;
+  background-color: #e8eeed;
+  border-color: #a6b9b6;
 }
 
 .cb-btn-secondary:disabled {
@@ -169,60 +169,60 @@
 
 .cb-btn-ghost {
   background-color: transparent;
-  color: #4c6467;
+  color: #4c6366;
   border: 1px solid transparent;
   border-radius: 8px;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
 .cb-btn-ghost:hover:not(:disabled) {
-  background-color: #edf4f3;
-  color: #132628;
+  background-color: #dce5e4;
+  color: #1b2c2e;
 }
 
 .cb-input {
-  background-color: #f7fafa;
-  border: 1px solid #dce7e5;
+  background-color: #e8eeed;
+  border: 1px solid #c4d2d0;
   border-radius: 8px;
-  color: #132628;
+  color: #1b2c2e;
   outline: none;
   transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 
 .cb-input:focus {
-  background-color: #ffffff;
+  background-color: #f5f8f7;
   border-color: #0f766e;
   box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.14);
 }
 
 .cb-badge-jade {
-  background-color: #e4f3f0;
-  color: #0d615a;
-  border: 1px solid #b2dcd5;
+  background-color: #d4e8e5;
+  color: #0b5a54;
+  border: 1px solid #9ac4bd;
 }
 
 .cb-badge-ice {
-  background-color: #ebf4fa;
-  color: #246082;
-  border: 1px solid #cde2ef;
+  background-color: #dce9f2;
+  color: #215878;
+  border: 1px solid #b8d2e3;
 }
 
 .cb-badge-emerald {
-  background-color: #e7f5ee;
-  color: #14724b;
-  border: 1px solid #bde3cf;
+  background-color: #daece2;
+  color: #136643;
+  border: 1px solid #a7d3bc;
 }
 
 .cb-badge-amber {
-  background-color: #fcf4e6;
-  color: #a15609;
-  border: 1px solid #f0dbb4;
+  background-color: #f2e7d3;
+  color: #8f4c07;
+  border: 1px solid #dfc69b;
 }
 
 .cb-badge-rose {
-  background-color: #fdefef;
-  color: #b83742;
-  border: 1px solid #f3cdcf;
+  background-color: #f4dfe0;
+  color: #aa303b;
+  border: 1px solid #e3b9bc;
 }
 
 /* Crisp jade scrollbars */

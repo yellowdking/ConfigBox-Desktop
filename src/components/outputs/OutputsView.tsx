@@ -158,19 +158,19 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
             className={`h-8 px-3 rounded-lg border text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors ${
               snapshot.subServerRunning
                 ? 'cb-badge-emerald'
-                : 'bg-[#F7FAFA] border-[#DCE7E5] text-[#4C6467] hover:text-[#132628]'
+                : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
             }`}
           >
             <span
               className={`w-2 h-2 rounded-full ${
-                snapshot.subServerRunning ? 'bg-[#14724B]' : 'bg-[#7F979A]'
+                snapshot.subServerRunning ? 'bg-[#136643]' : 'bg-[#6F8588]'
               }`}
             />
             <span>{snapshot.subServerRunning ? '运行中' : '已停止'}</span>
           </button>
 
           <div className="flex items-center gap-1">
-            <span className="text-[12px] text-[#7F979A]">端口</span>
+            <span className="text-[12px] text-[#6F8588]">端口</span>
             <input
               type="text"
               inputMode="numeric"
@@ -189,17 +189,17 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
           </div>
 
           <div className="cb-panel h-8 px-2.5 inline-flex items-center gap-2 max-w-[340px]">
-            <span className="font-mono text-[12px] text-[#4C6467] truncate select-all">
+            <span className="font-mono text-[12px] text-[#4C6366] truncate select-all">
               {activeUrl}
             </span>
             <button
               type="button"
               onClick={() => void handleCopyUrl(activeUrl, 'active')}
               title="复制当前激活订阅链接"
-              className="text-[#4C6467] hover:text-[#0F766E] shrink-0"
+              className="text-[#4C6366] hover:text-[#0F766E] shrink-0"
             >
               {copiedKey === 'active' ? (
-                <Check className="w-3.5 h-3.5 text-[#14724B]" />
+                <Check className="w-3.5 h-3.5 text-[#136643]" />
               ) : (
                 <Copy className="w-3.5 h-3.5" />
               )}
@@ -241,14 +241,14 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-[#DCE7E5] bg-[#F7FAFA] text-[12px] font-semibold text-[#4C6467]">
+              <tr className="border-b border-[#C4D2D0] bg-[#E8EEED] text-[12px] font-semibold text-[#4C6366]">
                 <th className="py-2.5 px-4">配置</th>
                 <th className="py-2.5 px-3">已选策略组</th>
                 <th className="py-2.5 px-3 w-[160px]">已选节点</th>
                 <th className="py-2.5 px-4 text-right">操作</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#DCE7E5]/80">
+            <tbody className="divide-y divide-[#C4D2D0]/80">
               {snapshot.outputs.map((out) => {
                 const isActive = out.id === snapshot.activeOutputId;
                 const subUrl = buildOutputUrl(out);
@@ -260,8 +260,8 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
                     key={out.id}
                     className={`transition-colors ${
                       isActive
-                        ? 'border-l-2 border-l-[#0F766E] bg-[#F7FAFA]/75'
-                        : 'hover:bg-[#F7FAFA]/60'
+                        ? 'border-l-2 border-l-[#0F766E] bg-[#E8EEED]/75'
+                        : 'hover:bg-[#E8EEED]/60'
                     }`}
                   >
                     {/* Name + URL path */}
@@ -277,13 +277,13 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
                         <span
                           className={`w-2.5 h-2.5 rounded-full shrink-0 transition-colors ${
                             isActive
-                              ? 'bg-[#0F766E] ring-4 ring-[#E4F3F0]'
-                              : 'bg-[#DCE7E5] group-hover:bg-[#0F766E]/60'
+                              ? 'bg-[#0F766E] ring-4 ring-[#D4E8E5]'
+                              : 'bg-[#C4D2D0] group-hover:bg-[#0F766E]/60'
                           }`}
                         />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[13.5px] font-semibold text-[#132628] truncate">
+                            <span className="text-[13.5px] font-semibold text-[#1B2C2E] truncate">
                               {out.name}
                             </span>
                             {isActive && (
@@ -292,7 +292,7 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="text-[11.5px] font-mono text-[#7F979A] truncate">
+                          <div className="text-[11.5px] font-mono text-[#6F8588] truncate">
                             /sub/{out.alias || out.id}.yaml
                           </div>
                         </div>
@@ -314,13 +314,13 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
                         {groupNames.slice(0, 3).map((gn) => (
                           <span
                             key={gn}
-                            className="px-2 py-0.5 rounded-md bg-[#F7FAFA] border border-[#DCE7E5] text-[11.5px] text-[#4C6467] truncate max-w-[120px]"
+                            className="px-2 py-0.5 rounded-md bg-[#E8EEED] border border-[#C4D2D0] text-[11.5px] text-[#4C6366] truncate max-w-[120px]"
                           >
                             {gn}
                           </span>
                         ))}
                         {groupNames.length > 3 && (
-                          <span className="text-[11px] font-mono text-[#7F979A]">
+                          <span className="text-[11px] font-mono text-[#6F8588]">
                             +{groupNames.length - 3}
                           </span>
                         )}
@@ -334,7 +334,7 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
                         onClick={() =>
                           setWorkbenchState({ output: out, step: 1 })
                         }
-                        className="h-7 px-2.5 rounded-lg bg-[#F7FAFA] border border-[#DCE7E5] hover:border-[#0F766E] text-[12px] font-medium text-[#132628] inline-flex items-center max-w-[160px] transition-colors"
+                        className="h-7 px-2.5 rounded-lg bg-[#E8EEED] border border-[#C4D2D0] hover:border-[#0F766E] text-[12px] font-medium text-[#1B2C2E] inline-flex items-center max-w-[160px] transition-colors"
                       >
                         <span className="truncate">{describeNodeScope(out)}</span>
                       </button>
@@ -361,10 +361,10 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
                           type="button"
                           onClick={() => void handleCopyUrl(subUrl, out.id)}
                           title="复制链接"
-                          className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#0F766E] hover:bg-[#E4F3F0] transition-colors"
+                          className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6366] hover:text-[#0F766E] hover:bg-[#D4E8E5] transition-colors"
                         >
                           {copiedKey === out.id ? (
-                            <Check className="w-3.5 h-3.5 text-[#14724B]" />
+                            <Check className="w-3.5 h-3.5 text-[#136643]" />
                           ) : (
                             <Copy className="w-3.5 h-3.5" />
                           )}
@@ -375,7 +375,7 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
                             setQrTarget({ name: out.name, url: subUrl })
                           }
                           title="二维码"
-                          className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#0F766E] hover:bg-[#E4F3F0] transition-colors"
+                          className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6366] hover:text-[#0F766E] hover:bg-[#D4E8E5] transition-colors"
                         >
                           <QrCode className="w-3.5 h-3.5" />
                         </button>
@@ -383,7 +383,7 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
                           type="button"
                           onClick={() => void handleClashImportForUrl(subUrl)}
                           title="导入 Clash"
-                          className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#0F766E] hover:bg-[#E4F3F0] transition-colors"
+                          className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6366] hover:text-[#0F766E] hover:bg-[#D4E8E5] transition-colors"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                         </button>
@@ -391,7 +391,7 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
                           type="button"
                           onClick={() => setYamlOutput(out)}
                           title="预览 YAML"
-                          className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6467] hover:text-[#0F766E] hover:bg-[#E4F3F0] transition-colors"
+                          className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#4C6366] hover:text-[#0F766E] hover:bg-[#D4E8E5] transition-colors"
                         >
                           <FileCode2 className="w-3.5 h-3.5" />
                         </button>
@@ -404,7 +404,7 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
                                 setConfirmDeleteId(null);
                                 void onDeleteOutput(out.id);
                               }}
-                              className="h-7 px-2 rounded-lg bg-[#B83742] text-white text-[11.5px] font-medium"
+                              className="h-7 px-2 rounded-lg bg-[#AA303B] text-white text-[11.5px] font-medium"
                             >
                               确认
                             </button>
@@ -426,7 +426,7 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
                                 ? '至少保留一个配置'
                                 : '删除配置'
                             }
-                            className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#7F979A] hover:text-[#B83742] hover:bg-[#FDEFEF] disabled:opacity-35 disabled:pointer-events-none transition-colors"
+                            className="h-7 w-7 rounded-lg inline-flex items-center justify-center text-[#6F8588] hover:text-[#AA303B] hover:bg-[#F4DFE0] disabled:opacity-35 disabled:pointer-events-none transition-colors"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

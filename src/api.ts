@@ -331,20 +331,9 @@ export const api = {
     return invoke<void>('cancel_nodes_speedtest');
   },
 
-  // Local HTTP Server & OS Integration
-  toggleSubServer(running: boolean, port?: number): Promise<WorkspaceSnapshot> {
-    return invoke<WorkspaceSnapshot>('toggle_sub_server', {
-      running,
-      port: port ?? null,
-    });
-  },
-
+  // Clash URI Import
   openClashImport(subUrl: string): Promise<void> {
     return invoke<void>('open_clash_import', { subUrl });
-  },
-
-  openDataDir(): Promise<void> {
-    return invoke<void>('open_data_dir');
   },
 
   // Cross-Device Sync

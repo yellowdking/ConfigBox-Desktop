@@ -153,7 +153,7 @@ async fn query_doh_single_type(
     let resp = client
         .get(parsed_url)
         .header("Accept", "application/dns-json")
-        .header("User-Agent", "ConfigBox-Desktop/1.3")
+        .header("User-Agent", "ConfigBox-Hub/1.0")
         .send()
         .await
         .map_err(|e| format!("DoH 请求失败: {e}"))?;

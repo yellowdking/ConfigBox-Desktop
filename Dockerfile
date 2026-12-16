@@ -12,9 +12,9 @@ FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS go-builder
 ARG TARGETOS=linux
 ARG TARGETARCH
 WORKDIR /build
-COPY src-tauri/go-speedtest/go.mod ./
+COPY server/go-speedtest/go.mod ./
 RUN CGO_ENABLED=0 go mod download || true
-COPY src-tauri/go-speedtest/ ./
+COPY server/go-speedtest/ ./
 RUN CGO_ENABLED=0 go mod tidy \
  && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w -buildid=" -o /out/cb-speedtest .
 
@@ -32,8 +32,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 RUN rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
 WORKDIR /build
-COPY src-tauri/Cargo.toml src-tauri/build.rs ./src-tauri/
-COPY src-tauri/src ./src-tauri/src
+COPY server/Cargo.toml ./server/
+COPY server/src ./server/src
 RUN set -eux; \
     case "${TARGETARCH}" in \
       amd64) RUST_TARGET="x86_64-unknown-linux-gnu" ;; \
@@ -47,13 +47,12 @@ RUN set -eux; \
     export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc; \
     export CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++; \
     cargo build \
-      --manifest-path src-tauri/Cargo.toml \
+      --manifest-path server/Cargo.toml \
       --release \
-      --no-default-features \
       --target "${RUST_TARGET}" \
       --bin configbox-server; \
     mkdir -p /out; \
-    cp "src-tauri/target/${RUST_TARGET}/release/configbox-server" /out/configbox-server
+    cp "server/target/${RUST_TARGET}/release/configbox-server" /out/configbox-server
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \

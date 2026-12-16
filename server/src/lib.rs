@@ -10,24 +10,20 @@ pub mod web_server;
 pub mod yaml_codec;
 
 use crate::models::{
-    new_short_id, now_millis, ConfigTemplate, DesktopSettings, ExternalSubscription,
-    GroupOrchestrationMode, NodeSelectionMode, NodeSource, OutputSubscription, ProxyNode,
-    RuleEntry, WorkspaceData, WorkspaceSnapshot,
+    new_short_id, now_millis, ConfigTemplate, ExternalSubscription, GroupOrchestrationMode,
+    HubSettings, NodeSelectionMode, NodeSource, OutputSubscription, ProxyNode, RuleEntry,
+    WorkspaceData, WorkspaceSnapshot,
 };
 use crate::speedtest::SpeedtestController;
 use crate::storage::StorageManager;
-use crate::sub_server::{ResolvedSubscription, SubServerController, SubscriptionProvider};
+use crate::sub_server::{ResolvedSubscription, SubscriptionProvider};
 use crate::sync::{
     ConfigBoxSyncBundle, SyncApplyResponse, SyncBundleSummary, SyncController,
     SyncDirectSendResult, SyncFlowSession, SyncFlowStatus, SyncImportSummary, SyncInboxItem,
     SyncOverview, SyncPingInfo, SyncRelayStatus,
 };
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
-use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-#[cfg(feature = "desktop")]
-use tauri::{AppHandle, Manager, State, WindowEvent};
 use tokio::sync::{broadcast, Semaphore};
 use tokio::task::JoinSet;
 
@@ -40,7 +36,7 @@ pub struct RuntimeEvent {
 struct RuntimeStore {
     storage: StorageManager,
     workspace: WorkspaceData,
-    settings: DesktopSettings,
+    settings: HubSettings,
     last_written_active_yaml: Option<(String, String)>,
 }
 
@@ -75,7 +71,7 @@ impl RuntimeStore {
         self.storage.save_workspace(&self.workspace)
     }
 
-    fn save_settings(&mut self, settings: &DesktopSettings) -> Result<(), String> {
+    fn save_settings(&mut self, settings: &HubSettings) -> Result<(), String> {
         self.storage.save_settings(settings)?;
         self.settings = settings.clone();
         Ok(())
@@ -151,33 +147,24 @@ impl RuntimeStore {
 
 pub struct AppRuntime {
     store: Mutex<RuntimeStore>,
-    sub_server: SubServerController,
     speedtest: SpeedtestController,
     sync: SyncController,
     events_tx: broadcast::Sender<RuntimeEvent>,
-    web_mode_port: Option<u16>,
+    server_port: u16,
 }
 
 impl Default for AppRuntime {
     fn default() -> Self {
-        Self::new()
+        Self::with_storage(StorageManager::new())
     }
 }
 
 impl AppRuntime {
-    pub fn new() -> Self {
-        Self::with_storage(StorageManager::new())
-    }
-
     pub fn with_storage(storage: StorageManager) -> Self {
-        Self::with_storage_and_web_port(storage, None)
+        Self::new(storage, 17890)
     }
 
-    pub fn new_web_server(storage: StorageManager, port: u16) -> Self {
-        Self::with_storage_and_web_port(storage, Some(port))
-    }
-
-    fn with_storage_and_web_port(storage: StorageManager, web_mode_port: Option<u16>) -> Self {
+    pub fn new(storage: StorageManager, server_port: u16) -> Self {
         let (events_tx, _) = broadcast::channel(256);
         let sync_tx = events_tx.clone();
         let sync = SyncController::with_event_callback(Arc::new(move |ev_name, data| {
@@ -188,11 +175,10 @@ impl AppRuntime {
         }));
         Self {
             store: Mutex::new(RuntimeStore::from_storage(storage)),
-            sub_server: SubServerController::new(),
             speedtest: SpeedtestController::new(),
             sync,
             events_tx,
-            web_mode_port,
+            server_port,
         }
     }
 
@@ -210,10 +196,6 @@ impl AppRuntime {
     pub fn shutdown(&self) {
         self.speedtest.cancel();
         self.sync.shutdown_blocking();
-    }
-
-    pub fn is_web_mode(&self) -> bool {
-        self.web_mode_port.is_some()
     }
 
     fn compile_resolved_subscription(
@@ -555,30 +537,7 @@ impl AppRuntime {
         self.store
             .lock()
             .map(|s| s.storage.data_root().to_path_buf())
-            .unwrap_or_else(|_| std::path::PathBuf::from("./BoxConfig"))
-    }
-
-    pub fn settings_snapshot(&self) -> DesktopSettings {
-        self.store
-            .lock()
-            .map(|s| s.settings.clone())
-            .unwrap_or_default()
-    }
-
-    pub fn update_bound_sub_port(&self, port: u16) -> Result<(), String> {
-        if port == 0 {
-            return Ok(());
-        }
-        let mut guard = self
-            .store
-            .lock()
-            .map_err(|_| "存储锁异常".to_string())?;
-        if guard.settings.sub_port != port {
-            let mut next = guard.settings.clone();
-            next.sub_port = port;
-            guard.save_settings(&next)?;
-        }
-        Ok(())
+            .unwrap_or_else(|_| std::path::PathBuf::from("./data"))
     }
 
     pub fn build_snapshot(&self) -> Result<WorkspaceSnapshot, String> {
@@ -613,17 +572,8 @@ impl AppRuntime {
         let workspace = guard.workspace.clone();
         drop(guard);
 
-        let (sub_server_running, sub_port) = if let Some(port) = self.web_mode_port {
-            (true, port)
-        } else {
-            let running = self.sub_server.is_running();
-            let port = if running {
-                self.sub_server.bound_port()
-            } else {
-                settings.sub_port
-            };
-            (running, port)
-        };
+        let sub_server_running = true;
+        let sub_port = self.server_port;
 
         Ok(WorkspaceSnapshot {
             nodes: workspace.nodes,
@@ -670,115 +620,18 @@ impl SubscriptionProvider for AppRuntime {
     }
 }
 
-pub fn encode_uri_component(input: &str) -> String {
-    let mut out = String::with_capacity(input.len() + 16);
-    for byte in input.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char);
-            }
-            _ => {
-                use std::fmt::Write as _;
-                let _ = write!(out, "%{byte:02X}");
-            }
-        }
-    }
-    out
-}
-
-pub fn build_clash_import_scheme_url(sub_url: &str) -> Result<String, String> {
-    let trimmed = sub_url.trim();
-    if trimmed.is_empty() {
-        return Err("订阅链接为空".to_string());
-    }
-    let parsed = url::Url::parse(trimmed).map_err(|_| "无效的订阅链接".to_string())?;
-    if parsed.scheme() != "http" && parsed.scheme() != "https" {
-        return Err("订阅链接必须以 http:// 或 https:// 开头".to_string());
-    }
-    let encoded = encode_uri_component(trimmed);
-    Ok(format!("clash://install-config?url={encoded}"))
-}
-
 fn node_matches_keys(node: &ProxyNode, keys: &HashSet<&str>) -> bool {
     keys.contains(node.id.as_str())
         || keys.contains(node.name.as_str())
         || keys.contains(node.name.trim())
 }
 
-fn open_directory_in_os(dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("创建配置目录失败: {e}"))?;
-    let clean_dir = std::fs::canonicalize(dir)
-        .map(crate::storage::strip_windows_verbatim)
-        .unwrap_or_else(|_| crate::storage::strip_windows_verbatim(dir.to_path_buf()));
-
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        Command::new("explorer")
-            .arg(&clean_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(|e| format!("打开配置目录失败: {e}"))?;
-        return Ok(());
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .arg(&clean_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("打开配置目录失败: {e}"))?;
-        return Ok(());
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        Command::new("xdg-open")
-            .arg(&clean_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("打开配置目录失败: {e}"))?;
-        return Ok(());
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        let _ = clean_dir;
-        Err("当前系统不支持自动打开目录".to_string())
-    }
-}
-
 // ============================================================================
-// Shared Runtime Commands (used by both Tauri Desktop IPC and Web HTTP RPC)
+// Runtime RPC Commands
 // ============================================================================
 
 impl AppRuntime {
     pub async fn cmd_get_snapshot(self: &Arc<Self>) -> Result<WorkspaceSnapshot, String> {
-        if self.web_mode_port.is_none() {
-            let settings = self.settings_snapshot();
-            if settings.sub_running {
-                if let Ok(bound_port) = self
-                    .sub_server
-                    .start_or_restart(settings.sub_port, self.clone())
-                    .await
-                {
-                    if bound_port != settings.sub_port {
-                        let _ = self.update_bound_sub_port(bound_port);
-                    }
-                }
-            } else if self.sub_server.is_running() {
-                self.sub_server.stop().await;
-            }
-        }
         self.build_snapshot()
     }
 
@@ -1079,112 +932,6 @@ impl AppRuntime {
         }
         self.build_snapshot()
     }
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn get_snapshot(state: State<'_, Arc<AppRuntime>>) -> Result<WorkspaceSnapshot, String> {
-    state.inner().cmd_get_snapshot().await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn select_output(
-    state: State<'_, Arc<AppRuntime>>,
-    output_id: String,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_select_output(output_id).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn import_nodes_raw(
-    state: State<'_, Arc<AppRuntime>>,
-    raw_text: String,
-    tags: Vec<String>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_import_nodes_raw(raw_text, tags).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn update_global_node(
-    state: State<'_, Arc<AppRuntime>>,
-    node: ProxyNode,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_update_global_node(node).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn rename_global_node(
-    state: State<'_, Arc<AppRuntime>>,
-    node_id: String,
-    new_name: String,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_rename_global_node(node_id, new_name).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn delete_global_nodes(
-    state: State<'_, Arc<AppRuntime>>,
-    node_ids: Vec<String>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_delete_global_nodes(node_ids).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn reorder_global_nodes(
-    state: State<'_, Arc<AppRuntime>>,
-    ordered_ids: Vec<String>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_reorder_global_nodes(ordered_ids).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn reorder_nodes_by_tags(
-    state: State<'_, Arc<AppRuntime>>,
-    tag_order: Vec<String>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_reorder_nodes_by_tags(tag_order).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn batch_tag_nodes(
-    state: State<'_, Arc<AppRuntime>>,
-    node_ids: Vec<String>,
-    tags: Vec<String>,
-    mode: String,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_batch_tag_nodes(node_ids, tags, mode).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn batch_rename_nodes(
-    state: State<'_, Arc<AppRuntime>>,
-    node_ids: Vec<String>,
-    prefix: String,
-    find_text: String,
-    replace_text: String,
-) -> Result<WorkspaceSnapshot, String> {
-    state
-        .cmd_batch_rename_nodes(node_ids, prefix, find_text, replace_text)
-        .await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn batch_bind_relay(
-    state: State<'_, Arc<AppRuntime>>,
-    node_ids: Vec<String>,
-    entry_proxy: Option<String>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_batch_bind_relay(node_ids, entry_proxy).await
 }
 
 pub async fn convert_nodes_domains_with_resolver<F, Fut>(
@@ -2041,225 +1788,6 @@ impl AppRuntime {
     }
 }
 
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn resolve_domain_ips(domain: String) -> Result<Vec<String>, String> {
-    network::resolve_domain_ips(&domain, network::DEFAULT_DOH_URL).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn convert_nodes_domain_to_ip(
-    state: State<'_, Arc<AppRuntime>>,
-    node_ids: Vec<String>,
-    chosen_ip: Option<String>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_convert_nodes_domain_to_ip(node_ids, chosen_ip).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn restore_nodes_domain(
-    state: State<'_, Arc<AppRuntime>>,
-    node_ids: Vec<String>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_restore_nodes_domain(node_ids).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn parse_raw_node_yaml(
-    state: State<'_, Arc<AppRuntime>>,
-    raw_yaml: String,
-) -> Result<Vec<ProxyNode>, String> {
-    state.cmd_parse_raw_node_yaml(raw_yaml).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn export_nodes_uris(
-    state: State<'_, Arc<AppRuntime>>,
-    nodes: Vec<ProxyNode>,
-) -> Result<Vec<String>, String> {
-    state.cmd_export_nodes_uris(nodes).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn patch_node_raw_yaml(
-    state: State<'_, Arc<AppRuntime>>,
-    node: ProxyNode,
-    name: String,
-    server: String,
-    port: u16,
-    udp: bool,
-    dialer_proxy: Option<String>,
-) -> Result<ProxyNode, String> {
-    state
-        .cmd_patch_node_raw_yaml(node, name, server, port, udp, dialer_proxy)
-        .await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn upsert_external_subscription(
-    state: State<'_, Arc<AppRuntime>>,
-    sub: ExternalSubscription,
-    fetch_now: Option<bool>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_upsert_external_subscription(sub, fetch_now).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn refresh_external_subscription(
-    state: State<'_, Arc<AppRuntime>>,
-    sub_id: String,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_refresh_external_subscription(sub_id).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn refresh_all_external_subscriptions(
-    state: State<'_, Arc<AppRuntime>>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_refresh_all_external_subscriptions().await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn delete_external_subscription(
-    state: State<'_, Arc<AppRuntime>>,
-    sub_id: String,
-    remove_nodes: bool,
-) -> Result<WorkspaceSnapshot, String> {
-    state
-        .cmd_delete_external_subscription(sub_id, remove_nodes)
-        .await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn create_template_from_preset(
-    state: State<'_, Arc<AppRuntime>>,
-    preset_id: String,
-    name: Option<String>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_create_template_from_preset(preset_id, name).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn import_template_yaml(
-    state: State<'_, Arc<AppRuntime>>,
-    name: String,
-    raw_yaml: String,
-    also_import_nodes: bool,
-    node_tag: Option<String>,
-) -> Result<WorkspaceSnapshot, String> {
-    state
-        .cmd_import_template_yaml(name, raw_yaml, also_import_nodes, node_tag)
-        .await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn save_template(
-    state: State<'_, Arc<AppRuntime>>,
-    template: ConfigTemplate,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_save_template(template).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn duplicate_template(
-    state: State<'_, Arc<AppRuntime>>,
-    template_id: String,
-    new_name: Option<String>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_duplicate_template(template_id, new_name).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn delete_template(
-    state: State<'_, Arc<AppRuntime>>,
-    template_id: String,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_delete_template(template_id).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn import_full_clash_url(
-    state: State<'_, Arc<AppRuntime>>,
-    url: String,
-    name: Option<String>,
-    also_create_template: bool,
-    also_create_output: bool,
-) -> Result<WorkspaceSnapshot, String> {
-    state
-        .cmd_import_full_clash_url(url, name, also_create_template, also_create_output)
-        .await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn create_output(
-    state: State<'_, Arc<AppRuntime>>,
-    output: OutputSubscription,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_create_output(output).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn update_output(
-    state: State<'_, Arc<AppRuntime>>,
-    output: OutputSubscription,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_update_output(output).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn delete_output(
-    state: State<'_, Arc<AppRuntime>>,
-    output_id: String,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_delete_output(output_id).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn reorder_outputs(
-    state: State<'_, Arc<AppRuntime>>,
-    ordered_ids: Vec<String>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_reorder_outputs(ordered_ids).await
-}
-
-#[cfg(feature = "desktop")]
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn compile_output_preview(
-    state: State<'_, Arc<AppRuntime>>,
-    output_id: String,
-) -> Result<String, String> {
-    state.cmd_compile_output_preview(output_id).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn preview_compiled_output(
-    state: State<'_, Arc<AppRuntime>>,
-    output: OutputSubscription,
-) -> Result<String, String> {
-    state.cmd_preview_compiled_output(output).await
-}
-
 impl AppRuntime {
     pub async fn cmd_reset_output_board_from_template(
         &self,
@@ -2419,106 +1947,6 @@ impl AppRuntime {
     pub async fn cmd_cancel_nodes_speedtest(&self) -> Result<(), String> {
         self.speedtest.cancel();
         Ok(())
-    }
-
-    pub async fn cmd_toggle_sub_server(
-        self: &Arc<Self>,
-        running: bool,
-        port: Option<u16>,
-    ) -> Result<WorkspaceSnapshot, String> {
-        if self.web_mode_port.is_some() {
-            return self.build_snapshot();
-        }
-        let mut settings = self.settings_snapshot();
-        if let Some(p) = port {
-            if p == 0 {
-                return Err("订阅端口无效".to_string());
-            }
-            settings.sub_port = p;
-        }
-        if settings.sub_port == 0 {
-            settings.sub_port = 17890;
-        }
-
-        if running {
-            let bound = self
-                .sub_server
-                .start_or_restart(settings.sub_port, self.clone())
-                .await?;
-            settings.sub_port = bound;
-            settings.sub_running = true;
-        } else {
-            self.sub_server.stop().await;
-            settings.sub_running = false;
-        }
-
-        {
-            let mut guard = self.store.lock().map_err(|_| "存储锁异常".to_string())?;
-            guard.save_settings(&settings)?;
-        }
-
-        self.build_snapshot()
-    }
-
-    pub async fn cmd_open_clash_import(&self, sub_url: String) -> Result<(), String> {
-        if self.web_mode_port.is_some() {
-            let _ = build_clash_import_scheme_url(&sub_url)?;
-            return Ok(());
-        }
-        let scheme_url = build_clash_import_scheme_url(&sub_url)?;
-
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x08000000;
-            Command::new("cmd")
-                .raw_arg(format!("/C start \"\" \"{scheme_url}\""))
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
-                .map_err(|e| format!("调起 Clash 失败: {e}"))?;
-            return Ok(());
-        }
-
-        #[cfg(target_os = "macos")]
-        {
-            Command::new("open")
-                .arg(&scheme_url)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| format!("调起 Clash 失败: {e}"))?;
-            return Ok(());
-        }
-
-        #[cfg(target_os = "linux")]
-        {
-            Command::new("xdg-open")
-                .arg(&scheme_url)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| format!("调起 Clash 失败: {e}"))?;
-            return Ok(());
-        }
-
-        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-        {
-            let _ = scheme_url;
-            Err("当前系统不支持自动调起 Clash".to_string())
-        }
-    }
-
-    pub async fn cmd_open_data_dir(&self) -> Result<(), String> {
-        if self.web_mode_port.is_some() {
-            return Err("Web 服务端模式请在宿主机挂载目录查看配置".to_string());
-        }
-        let dir = self.data_dir_path();
-        open_directory_in_os(&dir)
     }
 
     pub async fn cmd_sync_get_overview(&self) -> Result<SyncOverview, String> {
@@ -2857,448 +2285,10 @@ impl AppRuntime {
     }
 }
 
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn reset_output_board_from_template(
-    state: State<'_, Arc<AppRuntime>>,
-    output_id: String,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_reset_output_board_from_template(output_id).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn auto_group_output_by_region(
-    state: State<'_, Arc<AppRuntime>>,
-    output_id: String,
-) -> Result<WorkspaceSnapshot, String> {
-    state.cmd_auto_group_output_by_region(output_id).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn test_nodes_latency(
-    state: State<'_, Arc<AppRuntime>>,
-    nodes: Vec<ProxyNode>,
-) -> Result<HashMap<String, Option<u64>>, String> {
-    state.cmd_test_nodes_latency(nodes).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn run_nodes_speedtest(
-    state: State<'_, Arc<AppRuntime>>,
-    req: speedtest::SpeedtestRequest,
-) -> Result<HashMap<String, speedtest::SpeedtestNodeResult>, String> {
-    state.inner().cmd_run_nodes_speedtest(req).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn cancel_nodes_speedtest(state: State<'_, Arc<AppRuntime>>) -> Result<(), String> {
-    state.cmd_cancel_nodes_speedtest().await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn toggle_sub_server(
-    state: State<'_, Arc<AppRuntime>>,
-    running: bool,
-    port: Option<u16>,
-) -> Result<WorkspaceSnapshot, String> {
-    state.inner().cmd_toggle_sub_server(running, port).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn open_clash_import(
-    state: State<'_, Arc<AppRuntime>>,
-    sub_url: String,
-) -> Result<(), String> {
-    state.cmd_open_clash_import(sub_url).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn open_data_dir(state: State<'_, Arc<AppRuntime>>) -> Result<(), String> {
-    state.cmd_open_data_dir().await
-}
-
-// ============================================================================
-// Cross-Device Sync (synctool) IPC Commands
-// ============================================================================
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_get_overview(state: State<'_, Arc<AppRuntime>>) -> Result<SyncOverview, String> {
-    state.cmd_sync_get_overview().await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_set_relay_mode(
-    state: State<'_, Arc<AppRuntime>>,
-    mode: String,
-    custom_uri: Option<String>,
-) -> Result<SyncRelayStatus, String> {
-    state.cmd_sync_set_relay_mode(mode, custom_uri).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_unlock_official_relay(
-    state: State<'_, Arc<AppRuntime>>,
-    code: String,
-) -> Result<SyncRelayStatus, String> {
-    state.cmd_sync_unlock_official_relay(code).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_set_device_label(
-    state: State<'_, Arc<AppRuntime>>,
-    label: String,
-) -> Result<String, String> {
-    state.cmd_sync_set_device_label(label).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_ping_relay(
-    state: State<'_, Arc<AppRuntime>>,
-    draft_uri: Option<String>,
-) -> Result<SyncPingInfo, String> {
-    state.cmd_sync_ping_relay(draft_uri).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_list_inbox(state: State<'_, Arc<AppRuntime>>) -> Result<Vec<SyncInboxItem>, String> {
-    state.cmd_sync_list_inbox().await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_start_watch_inbox(state: State<'_, Arc<AppRuntime>>) -> Result<bool, String> {
-    state.cmd_sync_start_watch_inbox().await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_stop_watch_inbox(state: State<'_, Arc<AppRuntime>>) -> Result<bool, String> {
-    state.cmd_sync_stop_watch_inbox().await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_apply_inbox_item(
-    state: State<'_, Arc<AppRuntime>>,
-    item_id: String,
-    import_mode: String,
-) -> Result<SyncApplyResponse, String> {
-    state.cmd_sync_apply_inbox_item(item_id, import_mode).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_dismiss_inbox_item(
-    state: State<'_, Arc<AppRuntime>>,
-    item_id: String,
-) -> Result<bool, String> {
-    state.cmd_sync_dismiss_inbox_item(item_id).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_revoke_device(
-    state: State<'_, Arc<AppRuntime>>,
-    device_id: String,
-) -> Result<bool, String> {
-    state.cmd_sync_revoke_device(device_id).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_send_to_device(
-    state: State<'_, Arc<AppRuntime>>,
-    device_id: String,
-    delivery_mode: String,
-    scope: Option<String>,
-) -> Result<SyncDirectSendResult, String> {
-    state
-        .cmd_sync_send_to_device(device_id, delivery_mode, scope)
-        .await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_start_pair(
-    state: State<'_, Arc<AppRuntime>>,
-    mode: i32,
-    include_relay: bool,
-) -> Result<SyncFlowSession, String> {
-    state.cmd_sync_start_pair(mode, include_relay).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_accept_pair(
-    state: State<'_, Arc<AppRuntime>>,
-    code_or_uri: String,
-) -> Result<SyncFlowSession, String> {
-    state.cmd_sync_accept_pair(code_or_uri).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_start_oneshot_send(
-    state: State<'_, Arc<AppRuntime>>,
-    mode: i32,
-    include_relay: bool,
-    scope: Option<String>,
-) -> Result<SyncFlowSession, String> {
-    state
-        .cmd_sync_start_oneshot_send(mode, include_relay, scope)
-        .await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_start_receive(
-    state: State<'_, Arc<AppRuntime>>,
-    code_or_uri: String,
-) -> Result<SyncFlowSession, String> {
-    state.cmd_sync_start_receive(code_or_uri).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_apply_preview(
-    state: State<'_, Arc<AppRuntime>>,
-    preview_id: String,
-    import_mode: String,
-) -> Result<SyncApplyResponse, String> {
-    state.cmd_sync_apply_preview(preview_id, import_mode).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_discard_preview(
-    state: State<'_, Arc<AppRuntime>>,
-    preview_id: String,
-) -> Result<bool, String> {
-    state.cmd_sync_discard_preview(preview_id).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_get_flow_status(
-    state: State<'_, Arc<AppRuntime>>,
-    session_id: String,
-) -> Result<SyncFlowStatus, String> {
-    state.cmd_sync_get_flow_status(session_id).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_submit_sas(
-    state: State<'_, Arc<AppRuntime>>,
-    session_id: String,
-    sas_code: String,
-) -> Result<bool, String> {
-    state.cmd_sync_submit_sas(session_id, sas_code).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_confirm_sas(
-    state: State<'_, Arc<AppRuntime>>,
-    session_id: String,
-    approved: bool,
-) -> Result<bool, String> {
-    state.cmd_sync_confirm_sas(session_id, approved).await
-}
-
-#[cfg(feature = "desktop")]
-#[tauri::command]
-async fn sync_cancel_flow(
-    state: State<'_, Arc<AppRuntime>>,
-    session_id: String,
-) -> Result<bool, String> {
-    state.cmd_sync_cancel_flow(session_id).await
-}
-
-// ============================================================================
-// Application Bootstrap
-// ============================================================================
-
-#[cfg(all(feature = "desktop", not(any(target_os = "android", target_os = "ios"))))]
-fn show_and_focus_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-}
-
-#[cfg(feature = "desktop")]
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    let runtime = Arc::new(AppRuntime::new());
-    let runtime_setup = runtime.clone();
-    let runtime_close = runtime.clone();
-
-    let mut builder = tauri::Builder::default();
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_and_focus_main(app);
-        }));
-    }
-
-    builder
-        .manage(runtime)
-        .setup(move |app| {
-            let rt_bg = runtime_setup;
-            let app_handle = app.handle().clone();
-            let mut rx = rt_bg.subscribe_events();
-            tauri::async_runtime::spawn(async move {
-                use tauri::Emitter as _;
-                loop {
-                    match rx.recv().await {
-                        Ok(ev) => {
-                            let _ = app_handle.emit(&ev.event, ev.payload);
-                        }
-                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(broadcast::error::RecvError::Closed) => break,
-                    }
-                }
-            });
-
-            let rt_init = rt_bg.clone();
-            tauri::async_runtime::spawn(async move {
-                let data_root = rt_init.data_dir_path();
-                let _ = tokio::task::spawn_blocking(move || {
-                    speedtest::cleanup_stale_helpers(&data_root);
-                })
-                .await;
-
-                let settings = rt_init.settings_snapshot();
-                if settings.sub_running {
-                    if let Ok(bound_port) = rt_init
-                        .sub_server
-                        .start_or_restart(settings.sub_port, rt_init.clone())
-                        .await
-                    {
-                        if bound_port != settings.sub_port {
-                            let _ = rt_init.update_bound_sub_port(bound_port);
-                        }
-                    }
-                }
-            });
-
-            Ok(())
-        })
-        .on_window_event(move |window, event| {
-            if window.label() == "main" {
-                match event {
-                    WindowEvent::CloseRequested { .. } => {
-                        runtime_close.speedtest.cancel();
-                        runtime_close.sync.shutdown_blocking();
-                    }
-                    WindowEvent::Destroyed => {
-                        runtime_close.speedtest.cancel();
-                        runtime_close.sync.shutdown_blocking();
-                        window.app_handle().exit(0);
-                    }
-                    _ => {}
-                }
-            }
-        })
-        .invoke_handler(tauri::generate_handler![
-            get_snapshot,
-            select_output,
-            import_nodes_raw,
-            update_global_node,
-            rename_global_node,
-            delete_global_nodes,
-            reorder_global_nodes,
-            reorder_nodes_by_tags,
-            batch_tag_nodes,
-            batch_rename_nodes,
-            batch_bind_relay,
-            convert_nodes_domain_to_ip,
-            restore_nodes_domain,
-            resolve_domain_ips,
-            parse_raw_node_yaml,
-            export_nodes_uris,
-            patch_node_raw_yaml,
-            upsert_external_subscription,
-            refresh_external_subscription,
-            refresh_all_external_subscriptions,
-            delete_external_subscription,
-            create_template_from_preset,
-            import_template_yaml,
-            save_template,
-            duplicate_template,
-            delete_template,
-            import_full_clash_url,
-            create_output,
-            update_output,
-            delete_output,
-            reorder_outputs,
-            compile_output_preview,
-            preview_compiled_output,
-            reset_output_board_from_template,
-            auto_group_output_by_region,
-            test_nodes_latency,
-            run_nodes_speedtest,
-            cancel_nodes_speedtest,
-            toggle_sub_server,
-            open_clash_import,
-            open_data_dir,
-            sync_get_overview,
-            sync_set_relay_mode,
-            sync_unlock_official_relay,
-            sync_set_device_label,
-            sync_ping_relay,
-            sync_list_inbox,
-            sync_start_watch_inbox,
-            sync_stop_watch_inbox,
-            sync_apply_inbox_item,
-            sync_dismiss_inbox_item,
-            sync_revoke_device,
-            sync_send_to_device,
-            sync_start_pair,
-            sync_accept_pair,
-            sync_start_oneshot_send,
-            sync_start_receive,
-            sync_apply_preview,
-            sync_discard_preview,
-            sync_get_flow_status,
-            sync_submit_sas,
-            sync_confirm_sas,
-            sync_cancel_flow,
-        ])
-        .run(tauri::generate_context!())
-        .expect("error while running ConfigBox Desktop");
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use uuid::Uuid;
-
-    #[test]
-    fn test_clash_import_scheme_encoding() {
-        let url = build_clash_import_scheme_url("http://127.0.0.1:17890/sub/active.yaml").unwrap();
-        assert_eq!(
-            url,
-            "clash://install-config?url=http%3A%2F%2F127.0.0.1%3A17890%2Fsub%2Factive.yaml"
-        );
-        assert!(build_clash_import_scheme_url("").is_err());
-        assert!(build_clash_import_scheme_url("file:///etc/passwd").is_err());
-    }
 
     #[tokio::test]
     async fn test_v2_domain_conversion_restore_and_sync_roundtrip() {

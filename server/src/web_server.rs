@@ -236,20 +236,6 @@ struct RunSpeedtestArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ToggleSubServerArgs {
-    running: bool,
-    #[serde(default)]
-    port: Option<u16>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct OpenClashImportArgs {
-    sub_url: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct SyncSetRelayModeArgs {
     mode: String,
     #[serde(default)]
@@ -564,15 +550,6 @@ pub async fn dispatch_rpc(
             to_json_value(runtime.cmd_run_nodes_speedtest(a.req).await)
         }
         "cancel_nodes_speedtest" => to_json_value(runtime.cmd_cancel_nodes_speedtest().await),
-        "toggle_sub_server" => {
-            let a: ToggleSubServerArgs = parse_args(params)?;
-            to_json_value(runtime.cmd_toggle_sub_server(a.running, a.port).await)
-        }
-        "open_clash_import" => {
-            let a: OpenClashImportArgs = parse_args(params)?;
-            to_json_value(runtime.cmd_open_clash_import(a.sub_url).await)
-        }
-        "open_data_dir" => to_json_value(runtime.cmd_open_data_dir().await),
         "sync_get_overview" => to_json_value(runtime.cmd_sync_get_overview().await),
         "sync_set_relay_mode" => {
             let a: SyncSetRelayModeArgs = parse_args(params)?;
@@ -881,12 +858,12 @@ mod tests {
         std::fs::create_dir_all(&dist_dir).unwrap();
         std::fs::write(
             dist_dir.join("index.html"),
-            "<!doctype html><html><title>ConfigBox</title><body>ok</body></html>",
+            "<!doctype html><html><title>ConfigBox Hub</title><body>ok</body></html>",
         )
         .unwrap();
 
         let storage = StorageManager::with_root(data_dir, true);
-        let runtime = Arc::new(AppRuntime::new_web_server(storage, 17890));
+        let runtime = Arc::new(AppRuntime::new(storage, 17890));
         let app = build_web_router(runtime, dist_dir);
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -913,7 +890,7 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some("nosniff")
         );
-        assert!(index_resp.text().await.unwrap().contains("ConfigBox"));
+        assert!(index_resp.text().await.unwrap().contains("ConfigBox Hub"));
 
         // 3. Path traversal rejection
         let traversal = client

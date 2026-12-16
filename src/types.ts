@@ -85,7 +85,7 @@ export interface OutputSubscription {
   updatedAt: number;
 }
 
-export interface DesktopSettings {
+export interface HubSettings {
   subPort: number;
   subRunning: boolean;
   activeProfileId: string;
@@ -100,7 +100,7 @@ export interface WorkspaceSnapshot {
   activeOutputId: string;
   compiledYaml: string;
   compiledNodeCounts: Record<string, number>;
-  settings: DesktopSettings;
+  settings: HubSettings;
   subServerRunning: boolean;
   subPort: number;
   dataDir: string;

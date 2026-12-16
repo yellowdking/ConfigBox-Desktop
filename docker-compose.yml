@@ -1,7 +1,7 @@
 services:
-  configbox:
-    image: bbplin/configbox:latest
-    container_name: configbox
+  configbox-hub:
+    image: bbplin/configbox-hub:latest
+    container_name: configbox-hub
     restart: unless-stopped
     ports:
       - "17890:17890"

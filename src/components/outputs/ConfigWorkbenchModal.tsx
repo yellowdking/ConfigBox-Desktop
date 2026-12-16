@@ -208,7 +208,6 @@ export interface ConfigWorkbenchModalProps {
   snapshot: WorkspaceSnapshot;
   latencies: Record<string, LatencyState>;
   onSave: (output: OutputSubscription, isCreate: boolean) => Promise<boolean>;
-  onToggleSubServer: (running: boolean, port?: number) => Promise<number | null>;
   onOpenClashImport: (subUrl: string) => Promise<void>;
   onClose: () => void;
   onNotify: (msg: string, isError?: boolean) => void;
@@ -220,7 +219,6 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
   snapshot,
   latencies,
   onSave,
-  onToggleSubServer,
   onOpenClashImport,
   onClose,
   onNotify,
@@ -760,10 +758,6 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
   const handleOpenClash = async () => {
     const ok = await persistDraft(false);
     if (!ok) return;
-    if (!snapshot.subServerRunning) {
-      const bound = await onToggleSubServer(true);
-      if (!bound) return;
-    }
     await onOpenClashImport(subUrl);
   };
 
@@ -1553,10 +1547,6 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
         <OutputQrModal
           outputName={name.trim() || '新配置'}
           subUrl={subUrl}
-          subServerRunning={snapshot.subServerRunning}
-          onStartServer={async () => {
-            await onToggleSubServer(true);
-          }}
           onOpenClash={() => handleOpenClash()}
           onClose={() => setQrOpen(false)}
           onNotify={onNotify}

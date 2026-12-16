@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Check,
   Copy,
@@ -15,7 +15,7 @@ import type {
   OutputSubscription,
   WorkspaceSnapshot,
 } from '../../types';
-import { IS_TAURI, getSubscriptionOrigin } from '../../platform';
+import { getSubscriptionOrigin } from '../../platform';
 import { copyToClipboard } from '../../utils/clipboard';
 import { ConfigWorkbenchModal } from './ConfigWorkbenchModal';
 import {
@@ -43,7 +43,6 @@ export interface OutputsViewProps {
     alsoImportNodes: boolean,
     nodeTag?: string,
   ) => Promise<boolean>;
-  onToggleSubServer: (running: boolean, port?: number) => Promise<number | null>;
   onOpenClashImport: (subUrl: string) => Promise<void>;
   onNotify: (msg: string, isError?: boolean) => void;
 }
@@ -57,12 +56,10 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
   onDeleteOutput,
   onImportFullClashUrl,
   onImportTemplateYaml,
-  onToggleSubServer,
   onOpenClashImport,
   onNotify,
 }) => {
   const effectivePort = snapshot.subPort || snapshot.settings.subPort || 17890;
-  const [portDraft, setPortDraft] = useState(String(effectivePort));
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -76,10 +73,6 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
     name: string;
     url: string;
   } | null>(null);
-
-  useEffect(() => {
-    setPortDraft(String(effectivePort));
-  }, [effectivePort]);
 
   const templateById = useMemo(
     () => new Map(snapshot.templates.map((t) => [t.id, t] as const)),
@@ -107,23 +100,7 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
     }
   };
 
-  const handlePortCommit = async () => {
-    const parsed = Number(portDraft.trim());
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-      onNotify('端口需在 1-65535 之间', true);
-      setPortDraft(String(effectivePort));
-      return;
-    }
-    if (parsed !== effectivePort || !snapshot.subServerRunning) {
-      await onToggleSubServer(true, parsed);
-    }
-  };
-
   const handleClashImportForUrl = async (url: string) => {
-    if (!snapshot.subServerRunning) {
-      const bound = await onToggleSubServer(true);
-      if (!bound) return;
-    }
     await onOpenClashImport(url);
   };
 
@@ -152,53 +129,13 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Top Local Subscription Service Bar */}
+      {/* Top Subscription Service Bar */}
       <div className="cb-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-          {IS_TAURI ? (
-            <>
-              <button
-                type="button"
-                onClick={() => void onToggleSubServer(!snapshot.subServerRunning)}
-                className={`h-8 px-3 rounded-lg border text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors ${
-                  snapshot.subServerRunning
-                    ? 'cb-badge-emerald'
-                    : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
-                }`}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    snapshot.subServerRunning ? 'bg-[#136643]' : 'bg-[#6F8588]'
-                  }`}
-                />
-                <span>{snapshot.subServerRunning ? '运行中' : '已停止'}</span>
-              </button>
-
-              <div className="flex items-center gap-1">
-                <span className="text-[12px] text-[#6F8588]">端口</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={portDraft}
-                  onChange={(e) => setPortDraft(e.target.value.replace(/\D/g, ''))}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') void handlePortCommit();
-                  }}
-                  onBlur={() => {
-                    if (Number(portDraft) !== effectivePort) {
-                      void handlePortCommit();
-                    }
-                  }}
-                  className="cb-input w-20 h-8 px-2 font-mono text-[12.5px] text-center"
-                />
-              </div>
-            </>
-          ) : (
-            <span className="h-8 px-3 rounded-lg border cb-badge-emerald text-[12.5px] font-medium inline-flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-[#136643]" />
-              <span>运行中</span>
-            </span>
-          )}
+          <span className="h-8 px-3 rounded-lg border cb-badge-emerald text-[12.5px] font-medium inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-[#136643]" />
+            <span>运行中</span>
+          </span>
 
           <div className="cb-panel h-8 px-2.5 inline-flex items-center gap-2 max-w-[340px]">
             <span className="font-mono text-[12px] text-[#4C6366] truncate select-all">
@@ -463,7 +400,6 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
           onSave={(out, isCreate) =>
             isCreate ? onCreateOutput(out) : onUpdateOutput(out)
           }
-          onToggleSubServer={onToggleSubServer}
           onOpenClashImport={onOpenClashImport}
           onClose={() => setWorkbenchState(null)}
           onNotify={onNotify}
@@ -482,10 +418,6 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
         <OutputQrModal
           outputName={qrTarget.name}
           subUrl={qrTarget.url}
-          subServerRunning={snapshot.subServerRunning}
-          onStartServer={async () => {
-            await onToggleSubServer(true);
-          }}
           onOpenClash={() => handleClashImportForUrl(qrTarget.url)}
           onClose={() => setQrTarget(null)}
           onNotify={onNotify}

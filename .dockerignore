@@ -2,12 +2,9 @@
 .github
 node_modules
 dist
-dist-assets
-release-assets
-src-tauri/target
-src-tauri/embedded
-BoxConfig
+server/target
 data
+BoxConfig
 profiles
 *.configbox
 *.log

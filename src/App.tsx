@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { IS_TAURI, listenEvent as listen } from './platform';
+import { listenEvent as listen } from './platform';
 import {
   FileCode2,
-  FolderOpen,
   Globe,
   RefreshCw,
   Share2,
@@ -202,7 +201,7 @@ export function App() {
         unlistenFn = fn;
       })
       .catch(() => {
-        // Ignore outside Tauri runtime
+        // Ignore listener setup failures
       });
 
     return () => {
@@ -235,20 +234,6 @@ export function App() {
       } catch (err) {
         notify(formatError(err), true);
         return [];
-      }
-    },
-    [notify],
-  );
-
-  const handleToggleSubServer = useCallback(
-    async (running: boolean, port?: number): Promise<number | null> => {
-      try {
-        const next = await api.toggleSubServer(running, port);
-        setSnapshot(next);
-        return next.subPort || next.settings.subPort || 17890;
-      } catch (err) {
-        notify(formatError(err), true);
-        return null;
       }
     },
     [notify],
@@ -363,7 +348,7 @@ export function App() {
         unlistenProgress = fn;
       })
       .catch(() => {
-        // Ignore outside Tauri runtime
+        // Ignore listener setup failures
       });
 
     return () => {
@@ -597,7 +582,7 @@ export function App() {
         <div className="flex items-center gap-2.5 min-w-0">
           <IceJadeLogo />
           <span className="text-[16.5px] font-bold text-[#1B2C2E] tracking-tight">
-            ConfigBox
+            ConfigBox Hub
           </span>
           {snapshot.outputs.length > 0 && (
             <select
@@ -631,21 +616,8 @@ export function App() {
                 snapshot.subServerRunning ? 'bg-[#136643]' : 'bg-[#6F8588]'
               }`}
             />
-            <span>{IS_TAURI ? `SUB :${subPort}` : 'SUB'}</span>
+            <span>SUB</span>
           </button>
-
-          {IS_TAURI && (
-            <button
-              type="button"
-              onClick={() => {
-                api.openDataDir().catch((err) => notify(formatError(err), true));
-              }}
-              className="h-8 px-3 cb-btn-secondary text-[#1B2C2E] text-[12.5px] font-medium inline-flex items-center gap-1.5"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-[#0F766E]" />
-              <span>BoxConfig</span>
-            </button>
-          )}
         </div>
       </header>
 
@@ -748,7 +720,6 @@ export function App() {
                     `已导入 ${name}`,
                   )
                 }
-                onToggleSubServer={handleToggleSubServer}
                 onOpenClashImport={(subUrl) =>
                   api.openClashImport(subUrl).catch((err) => notify(formatError(err), true))
                 }

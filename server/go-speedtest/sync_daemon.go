@@ -363,19 +363,12 @@ func defaultSyncDeviceLabel() string {
 		clean := truncateUTF8(strings.TrimSpace(h), 32)
 		if clean != "" {
 			if _, dErr := os.Stat("/.dockerenv"); dErr == nil && isDockerHexContainerID(clean) {
-				return "ConfigBox Server"
+				return "ConfigBox Hub"
 			}
 			return clean
 		}
 	}
-	switch runtime.GOOS {
-	case "darwin":
-		return "ConfigBox Mac"
-	case "linux":
-		return "ConfigBox Linux"
-	default:
-		return "ConfigBox PC"
-	}
+	return "ConfigBox Hub"
 }
 
 func truncateUTF8(s string, maxRunes int) string {

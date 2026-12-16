@@ -1,13 +1,4 @@
-import { invoke as tauriInvoke } from '@tauri-apps/api/core';
-import { listen as tauriListen } from '@tauri-apps/api/event';
-
-export const IS_TAURI: boolean =
-  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-
 export function getSubscriptionOrigin(effectivePort: number): string {
-  if (IS_TAURI) {
-    return `http://127.0.0.1:${effectivePort}`;
-  }
   if (typeof window !== 'undefined' && window.location?.origin) {
     return window.location.origin;
   }
@@ -41,10 +32,6 @@ export async function invokeRpc<T>(
   cmd: string,
   args?: Record<string, unknown>,
 ): Promise<T> {
-  if (IS_TAURI) {
-    return tauriInvoke<T>(cmd, args);
-  }
-
   if (cmd === 'open_clash_import') {
     const subUrl = typeof args?.subUrl === 'string' ? args.subUrl : '';
     triggerBrowserClashImport(subUrl);
@@ -117,10 +104,6 @@ export async function listenEvent<T>(
   eventName: string,
   handler: (event: { payload: T }) => void,
 ): Promise<() => void> {
-  if (IS_TAURI) {
-    return tauriListen<T>(eventName, handler);
-  }
-
   let set = eventListeners.get(eventName);
   if (!set) {
     set = new Set();

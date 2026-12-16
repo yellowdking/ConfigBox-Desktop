@@ -8,7 +8,11 @@ export default defineConfig({
     port: 1420,
     strictPort: true,
     watch: {
-      ignored: ['**/src-tauri/**'],
+      ignored: ['**/server/**'],
+    },
+    proxy: {
+      '/api': 'http://127.0.0.1:17890',
+      '/sub': 'http://127.0.0.1:17890',
     },
   },
   build: {

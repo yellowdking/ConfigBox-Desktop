@@ -4246,7 +4246,7 @@ mod tests {
     use base64::Engine as _;
 
     use super::*;
-    use crate::models::DesktopSettings;
+    use crate::models::HubSettings;
 
     const SAMPLE_CLASH_YAML: &str = r#"mixed-port: 7890
 allow-lan: false
@@ -4699,7 +4699,7 @@ rules:
         assert_eq!("", meta.alias);
         assert_eq!("", meta.subscription_userinfo);
 
-        let settings = DesktopSettings::default();
+        let settings = HubSettings::default();
         assert_eq!(17890, settings.sub_port);
         assert!(settings.sub_running);
     }

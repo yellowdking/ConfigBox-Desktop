@@ -1,7 +1,7 @@
-use configbox_desktop_lib::speedtest;
-use configbox_desktop_lib::storage::StorageManager;
-use configbox_desktop_lib::web_server::build_web_router;
-use configbox_desktop_lib::AppRuntime;
+use configbox_hub_lib::speedtest;
+use configbox_hub_lib::storage::StorageManager;
+use configbox_hub_lib::web_server::build_web_router;
+use configbox_hub_lib::AppRuntime;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -92,7 +92,7 @@ async fn main() {
 
     let storage = StorageManager::new();
     let data_dir = storage.data_dir_string();
-    let runtime = Arc::new(AppRuntime::new_web_server(storage, port));
+    let runtime = Arc::new(AppRuntime::new(storage, port));
 
     let rt_cleanup = runtime.clone();
     tokio::spawn(async move {
@@ -108,14 +108,14 @@ async fn main() {
         .await
         .unwrap_or_else(|e| panic!("failed to bind {bind_addr}: {e}"));
 
-    println!("ConfigBox Web listening on http://{bind_addr} (data: {data_dir})");
+    println!("ConfigBox Hub listening on http://{bind_addr} (data: {data_dir})");
 
     let router = build_web_router(runtime.clone(), static_dir);
     if let Err(e) = axum::serve(listener, router)
         .with_graceful_shutdown(shutdown_signal())
         .await
     {
-        eprintln!("ConfigBox Web server error: {e}");
+        eprintln!("ConfigBox Hub server error: {e}");
     }
 
     runtime.shutdown();

@@ -5,7 +5,6 @@ import {
   Download,
   ExternalLink,
   Loader2,
-  Play,
 } from 'lucide-react';
 import { api, formatError } from '../../api';
 import { copyToClipboard } from '../../utils/clipboard';
@@ -16,8 +15,6 @@ import { QrCodeSvg } from '../common/QrCodeSvg';
 export interface OutputQrModalProps {
   outputName: string;
   subUrl: string;
-  subServerRunning: boolean;
-  onStartServer: () => Promise<void>;
   onOpenClash: () => Promise<void>;
   onClose: () => void;
   onNotify: (msg: string, isError?: boolean) => void;
@@ -26,8 +23,6 @@ export interface OutputQrModalProps {
 export const OutputQrModal: React.FC<OutputQrModalProps> = ({
   outputName,
   subUrl,
-  subServerRunning,
-  onStartServer,
   onOpenClash,
   onClose,
   onNotify,
@@ -82,16 +77,6 @@ export const OutputQrModal: React.FC<OutputQrModalProps> = ({
         </div>
 
         <div className="w-full flex items-center gap-2">
-          {!subServerRunning && (
-            <button
-              type="button"
-              onClick={() => void onStartServer()}
-              className="flex-1 h-9 cb-btn-secondary text-[13px] font-medium inline-flex items-center justify-center gap-1.5"
-            >
-              <Play className="w-3.5 h-3.5 text-[#0F766E]" />
-              <span>启动服务</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => void onOpenClash()}

@@ -269,7 +269,7 @@ pub struct SplitProfile {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-pub struct DesktopSettings {
+pub struct HubSettings {
     pub sub_port: u16,
     pub sub_running: bool,
     pub active_profile_id: String,
@@ -277,7 +277,7 @@ pub struct DesktopSettings {
     pub active_output_id: String,
 }
 
-impl Default for DesktopSettings {
+impl Default for HubSettings {
     fn default() -> Self {
         Self {
             sub_port: 17890,
@@ -296,7 +296,7 @@ pub struct PoolSnapshot {
     pub global_node_pool: Vec<GlobalPoolNode>,
     pub active_profile: Option<SplitProfile>,
     pub compiled_yaml: String,
-    pub settings: DesktopSettings,
+    pub settings: HubSettings,
     pub sub_server_running: bool,
     pub sub_port: u16,
     pub data_dir: String,
@@ -461,7 +461,7 @@ pub struct WorkspaceSnapshot {
     pub active_output_id: String,
     pub compiled_yaml: String,
     pub compiled_node_counts: HashMap<String, usize>,
-    pub settings: DesktopSettings,
+    pub settings: HubSettings,
     pub sub_server_running: bool,
     pub sub_port: u16,
     pub data_dir: String,

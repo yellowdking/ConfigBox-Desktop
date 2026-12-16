@@ -7,22 +7,16 @@ dist/
 dist-ssr/
 *.local
 
-# Rust / Tauri build artifacts
-src-tauri/target/
-src-tauri/gen/schemas/
+# Rust build artifacts
+server/target/
 
-# Runtime & portable user data
-BoxConfig/
-src-tauri/embedded/
+# Runtime data
 data/
+BoxConfig/
 profiles/
 *.configbox
 .env
 .env.*
-
-# CI staging
-dist-assets/
-release-assets/
 
 # Editor & OS files
 .vscode/

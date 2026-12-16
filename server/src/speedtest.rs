@@ -1,17 +1,15 @@
 use crate::models::{ProxyGroupEntry, ProxyNode};
 use crate::network;
-use crate::storage;
 use crate::yaml_codec;
 use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{watch, Semaphore};
@@ -21,24 +19,10 @@ use uuid::Uuid;
 pub const DEFAULT_LATENCY_URL: &str = "https://cp.cloudflare.com/generate_204";
 pub const DEFAULT_DOWNLOAD_URL: &str = "https://speed.cloudflare.com/__down?bytes=50000000";
 
-static EMBEDDED_SPEEDTEST_GZ: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/cb-speedtest.gz"));
-
-static EXTRACT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-static EXTRACTED_SIZES: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
-
 #[cfg(target_os = "windows")]
 const HELPER_BIN_EXT: &str = ".exe";
 #[cfg(not(target_os = "windows"))]
 const HELPER_BIN_EXT: &str = "";
-
-fn extract_mutex() -> &'static Mutex<()> {
-    EXTRACT_LOCK.get_or_init(|| Mutex::new(()))
-}
-
-fn extracted_sizes() -> &'static Mutex<HashMap<String, u64>> {
-    EXTRACTED_SIZES.get_or_init(|| Mutex::new(HashMap::new()))
-}
 
 fn default_mode() -> String {
     "latency".to_string()
@@ -231,35 +215,6 @@ struct GoSpeedtestStdinRequest {
     include_egress_ip: bool,
 }
 
-pub fn helper_fingerprint_hex(bytes: &[u8]) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in bytes {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    let folded = (h ^ (h >> 32)) as u32;
-    format!("{folded:08x}")
-}
-
-pub fn helper_binary_filename(gz_bytes: &[u8]) -> String {
-    format!(
-        "cb-speedtest-{}{HELPER_BIN_EXT}",
-        helper_fingerprint_hex(gz_bytes)
-    )
-}
-
-pub fn decompress_gzip_bytes(gz_bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let mut decoder = flate2::read::GzDecoder::new(gz_bytes);
-    let mut raw = Vec::new();
-    decoder
-        .read_to_end(&mut raw)
-        .map_err(|e| format!("解压测速组件失败: {e}"))?;
-    if raw.is_empty() {
-        return Err("解压测速组件结果为空".to_string());
-    }
-    Ok(raw)
-}
-
 fn ensure_executable_permissions(path: &Path) {
     #[cfg(unix)]
     {
@@ -278,128 +233,47 @@ fn ensure_executable_permissions(path: &Path) {
     }
 }
 
-pub fn gzip_expected_isize(gz_bytes: &[u8]) -> Option<u64> {
-    if gz_bytes.len() < 18 {
-        return None;
-    }
-    let len = gz_bytes.len();
-    let isize_u32 = u32::from_le_bytes([
-        gz_bytes[len - 4],
-        gz_bytes[len - 3],
-        gz_bytes[len - 2],
-        gz_bytes[len - 1],
-    ]);
-    if isize_u32 == 0 {
-        None
-    } else {
-        Some(u64::from(isize_u32))
-    }
-}
-
-fn is_valid_extracted_helper(target_path: &Path, file_name: &str, gz_bytes: &[u8]) -> bool {
-    let Ok(meta) = fs::metadata(target_path) else {
-        return false;
-    };
-    if !meta.is_file() || meta.len() == 0 {
-        return false;
-    }
-    let expected = extracted_sizes()
-        .lock()
-        .ok()
-        .and_then(|g| g.get(file_name).copied())
-        .or_else(|| gzip_expected_isize(gz_bytes));
-    match expected {
-        Some(exp) => meta.len() == exp,
-        None => true,
-    }
-}
-
-pub fn cleanup_stale_helpers_for_gz(data_root: &Path, gz_bytes: &[u8]) {
+pub fn cleanup_stale_helpers(data_root: &Path) {
     let runtime_dir = data_root.join("runtime");
-    let keep_name = if gz_bytes.is_empty() {
-        None
-    } else {
-        Some(helper_binary_filename(gz_bytes))
-    };
     if let Ok(entries) = fs::read_dir(&runtime_dir) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("cb-speedtest-") && keep_name.as_ref() != Some(&name) {
+            if name.starts_with("cb-speedtest-") {
                 let _ = fs::remove_file(entry.path());
             }
         }
     }
 }
 
-pub fn cleanup_stale_helpers(data_root: &Path) {
-    cleanup_stale_helpers_for_gz(data_root, EMBEDDED_SPEEDTEST_GZ);
-}
-
-pub fn extract_or_reuse_helper_from_gz(
-    data_root: &Path,
-    gz_bytes: &[u8],
-) -> Result<Option<PathBuf>, String> {
-    let runtime_dir = data_root.join("runtime");
-    fs::create_dir_all(&runtime_dir).map_err(|e| format!("创建运行目录失败: {e}"))?;
-
-    if gz_bytes.is_empty() {
-        let manual_bin = runtime_dir.join(format!("cb-speedtest{HELPER_BIN_EXT}"));
-        let exists = fs::metadata(&manual_bin)
-            .map(|m| m.is_file() && m.len() > 0)
-            .unwrap_or(false);
-        if exists {
-            ensure_executable_permissions(&manual_bin);
-            return Ok(Some(manual_bin));
-        }
-        return Ok(None);
-    }
-
-    let file_name = helper_binary_filename(gz_bytes);
-    let target_path = runtime_dir.join(&file_name);
-
-    // 0ms fast-path when matching fingerprinted helper with exact expected byte size already exists on disk
-    if is_valid_extracted_helper(&target_path, &file_name, gz_bytes) {
-        ensure_executable_permissions(&target_path);
-        return Ok(Some(target_path));
-    }
-
-    let _guard = extract_mutex()
-        .lock()
-        .map_err(|_| "测速组件解压锁异常".to_string())?;
-
-    if is_valid_extracted_helper(&target_path, &file_name, gz_bytes) {
-        ensure_executable_permissions(&target_path);
-        return Ok(Some(target_path));
-    }
-
-    // Best-effort cleanup of stale fingerprinted binaries in runtime/
-    cleanup_stale_helpers_for_gz(data_root, gz_bytes);
-
-    let raw_bin = decompress_gzip_bytes(gz_bytes)?;
-    let raw_len = raw_bin.len() as u64;
-    storage::write_bytes_atomic(&target_path, &raw_bin)?;
-    ensure_executable_permissions(&target_path);
-    if let Ok(mut guard) = extracted_sizes().lock() {
-        guard.insert(file_name, raw_len);
-    }
-
-    Ok(Some(target_path))
-}
-
-pub fn ensure_helper_binary(data_root: &Path) -> Result<Option<PathBuf>, String> {
-    if let Some(override_bin) =
-        std::env::var_os("CONFIGBOX_HELPER_BIN").filter(|v| !v.is_empty())
-    {
-        let p = PathBuf::from(override_bin);
-        if fs::metadata(&p)
+pub fn resolve_helper_binary_from_candidates(candidates: &[PathBuf]) -> Option<PathBuf> {
+    for p in candidates {
+        if fs::metadata(p)
             .map(|m| m.is_file() && m.len() > 0)
             .unwrap_or(false)
         {
-            ensure_executable_permissions(&p);
-            return Ok(Some(p));
+            ensure_executable_permissions(p);
+            return Some(p.clone());
         }
     }
-    extract_or_reuse_helper_from_gz(data_root, EMBEDDED_SPEEDTEST_GZ)
+    None
+}
+
+pub fn ensure_helper_binary(data_root: &Path) -> Result<Option<PathBuf>, String> {
+    let mut candidates = Vec::with_capacity(3);
+    if let Some(override_bin) =
+        std::env::var_os("CONFIGBOX_HELPER_BIN").filter(|v| !v.is_empty())
+    {
+        candidates.push(PathBuf::from(override_bin));
+    }
+    candidates.push(PathBuf::from(format!(
+        "/usr/local/bin/cb-speedtest{HELPER_BIN_EXT}"
+    )));
+    candidates.push(
+        data_root
+            .join("runtime")
+            .join(format!("cb-speedtest{HELPER_BIN_EXT}")),
+    );
+    Ok(resolve_helper_binary_from_candidates(&candidates))
 }
 
 pub fn effective_node_raw_yaml(node: &ProxyNode) -> String {
@@ -923,9 +797,6 @@ where
 mod tests {
     use super::*;
     use crate::models::NodeSource;
-    use flate2::write::GzEncoder;
-    use flate2::Compression;
-    use std::io::Write as _;
 
     #[test]
     fn test_speed_mbps_casing_and_lenient_json_roundtrip() {
@@ -961,66 +832,34 @@ mod tests {
     }
 
     #[test]
-    fn test_helper_fingerprint_extraction_reuse_and_cleanup() {
+    fn test_helper_candidate_resolution_and_stale_cleanup() {
         let tmp_dir = std::env::temp_dir().join(format!(
             "cb_speedtest_ext_{}",
             Uuid::new_v4().simple()
         ));
+        let runtime_dir = tmp_dir.join("runtime");
+        fs::create_dir_all(&runtime_dir).unwrap();
 
-        // 1. Empty stub returns None when no manual binary exists
-        assert!(extract_or_reuse_helper_from_gz(&tmp_dir, b"")
-            .unwrap()
-            .is_none());
+        let missing = tmp_dir.join("missing-helper");
+        let empty = runtime_dir.join("empty-helper");
+        fs::write(&empty, b"").unwrap();
+        let valid = runtime_dir.join("valid-helper");
+        fs::write(&valid, b"helper-bin").unwrap();
 
-        // 2. Compress mock payload v1 and verify atomic extraction + stale file cleanup
-        let mut enc1 = GzEncoder::new(Vec::new(), Compression::fast());
-        enc1.write_all(b"mock-cb-speedtest-binary-v1").unwrap();
-        let gz_v1 = enc1.finish().unwrap();
-
-        let path_v1 = extract_or_reuse_helper_from_gz(&tmp_dir, &gz_v1)
-            .unwrap()
-            .expect("extracted v1");
-        assert!(path_v1.is_file());
         assert_eq!(
-            fs::read(&path_v1).unwrap(),
-            b"mock-cb-speedtest-binary-v1"
+            resolve_helper_binary_from_candidates(&[missing.clone(), empty.clone()]),
+            None
+        );
+        assert_eq!(
+            resolve_helper_binary_from_candidates(&[missing, empty, valid.clone()]),
+            Some(valid.clone())
         );
 
-        // Reuse returns identical path
-        let path_v1_again = extract_or_reuse_helper_from_gz(&tmp_dir, &gz_v1)
-            .unwrap()
-            .unwrap();
-        assert_eq!(path_v1, path_v1_again);
-
-        // Truncated file on disk is detected by byte-size check and re-extracted cleanly
-        fs::write(&path_v1, b"trunc").unwrap();
-        let path_v1_repaired = extract_or_reuse_helper_from_gz(&tmp_dir, &gz_v1)
-            .unwrap()
-            .unwrap();
-        assert_eq!(path_v1, path_v1_repaired);
-        assert_eq!(
-            fs::read(&path_v1_repaired).unwrap(),
-            b"mock-cb-speedtest-binary-v1"
-        );
-
-        // 3. Upgrade to mock payload v2 removes stale v1 binary
-        let mut enc2 = GzEncoder::new(Vec::new(), Compression::fast());
-        enc2.write_all(b"mock-cb-speedtest-binary-v2-new").unwrap();
-        let gz_v2 = enc2.finish().unwrap();
-
-        let path_v2 = extract_or_reuse_helper_from_gz(&tmp_dir, &gz_v2)
-            .unwrap()
-            .expect("extracted v2");
-        assert_ne!(path_v1, path_v2);
-        assert!(path_v2.is_file());
-        assert!(!path_v1.exists());
-
-        // Stale sweep helper cleans leftover cb-speedtest-* when empty gz is provided
-        let stale_extra = tmp_dir.join("runtime").join("cb-speedtest-deadbeef");
+        let stale_extra = runtime_dir.join("cb-speedtest-deadbeef");
         fs::write(&stale_extra, b"old").unwrap();
-        cleanup_stale_helpers_for_gz(&tmp_dir, &gz_v2);
+        cleanup_stale_helpers(&tmp_dir);
         assert!(!stale_extra.exists());
-        assert!(path_v2.exists());
+        assert!(valid.exists());
 
         let _ = fs::remove_dir_all(&tmp_dir);
     }

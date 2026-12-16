@@ -1,0 +1,36 @@
+[package]
+name = "configbox-hub"
+version = "1.0.0"
+description = "ConfigBox Hub - Docker Clash / Mihomo Config & Subscription Server"
+authors = ["ConfigBox"]
+edition = "2021"
+default-run = "configbox-server"
+
+[lib]
+name = "configbox_hub_lib"
+path = "src/lib.rs"
+
+[[bin]]
+name = "configbox-server"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+indexmap = { version = "2", features = ["serde"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "process", "sync", "time", "signal", "fs"] }
+axum = "0.7"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+base64 = "0.22"
+regex = "1"
+percent-encoding = "2"
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 1
+panic = "abort"

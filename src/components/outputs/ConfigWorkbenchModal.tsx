@@ -51,6 +51,11 @@ import { getSubscriptionOrigin } from '../../platform';
 import { copyToClipboard } from '../../utils/clipboard';
 import { shortErrorLabel } from '../common/SpeedtestBar';
 import { GroupItemModal } from '../groups/GroupItemModal';
+import {
+  CustomRulesModal,
+  CUSTOM_RULE_ID_PREFIX,
+  ensureCustomRuleId,
+} from './CustomRulesModal';
 import { OutputQrModal } from './OutputModals';
 import {
   BUILTIN_POLICIES,
@@ -290,6 +295,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
     group: ProxyGroupEntry | null;
     isNew: boolean;
   } | null>(null);
+  const [customRulesOpen, setCustomRulesOpen] = useState(false);
 
   // Step 3 live YAML preview
   const [previewYaml, setPreviewYaml] = useState('');
@@ -384,7 +390,13 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void persistDraft(false);
-      } else if (e.key === 'Escape' && !editingGroup && !qrOpen && !saving) {
+      } else if (
+        e.key === 'Escape' &&
+        !editingGroup &&
+        !customRulesOpen &&
+        !qrOpen &&
+        !saving
+      ) {
         e.preventDefault();
         onClose();
       }
@@ -413,6 +425,35 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
+
+  const allTemplateRuleKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const tpl of snapshot.templates) {
+      for (const r of tpl.rules) set.add(ruleDedupKey(r));
+    }
+    return set;
+  }, [snapshot.templates]);
+
+  const isCustomRule = (r: RuleEntry) =>
+    r.id.startsWith(CUSTOM_RULE_ID_PREFIX) ||
+    !allTemplateRuleKeys.has(ruleDedupKey(r));
+
+  const customRules = useMemo(
+    () => extraRules.filter(isCustomRule),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [extraRules, allTemplateRuleKeys],
+  );
+
+  const handleChangeCustomRules = (nextCustom: RuleEntry[]) => {
+    const normalized = nextCustom.map((r) => ({
+      ...r,
+      id: ensureCustomRuleId(r.id),
+    }));
+    setExtraRules((prev) => {
+      const donorOnly = prev.filter((r) => !isCustomRule(r));
+      return [...normalized, ...donorOnly];
+    });
+  };
 
   // Step 0: Pool aggregation
   const selectedGroupNames = useMemo(
@@ -532,7 +573,9 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
             g.dialerProxyGroup === group.name ? null : g.dialerProxyGroup,
         })),
     );
-    setExtraRules((prev) => prev.filter((r) => r.target !== group.name));
+    setExtraRules((prev) =>
+      prev.filter((r) => isCustomRule(r) || r.target !== group.name),
+    );
   };
 
   const togglePoolGroup = (tpl: ConfigTemplate, group: ProxyGroupEntry) => {
@@ -657,8 +700,42 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
   )}.yaml`;
 
   const primaryTpl = snapshot.templates.find((t) => t.id === templateId);
-  const effectiveRuleCount =
-    extraRules.length + (primaryTpl?.rules.length ?? 0);
+  const effectiveRuleCount = useMemo(() => {
+    const seen = new Set<string>();
+    const overridePayloads = new Set<string>();
+    let nonMatchCount = 0;
+    let hasMatch = false;
+
+    for (const r of extraRules) {
+      if (!r.enabled) continue;
+      const t = r.type.trim().toUpperCase();
+      if (t === 'MATCH') {
+        hasMatch = true;
+        continue;
+      }
+      const p = r.payload.trim();
+      if (p) overridePayloads.add(`${t}::${p}`);
+      if (seen.add(ruleDedupKey(r)).size > nonMatchCount) {
+        nonMatchCount = seen.size;
+      }
+    }
+
+    for (const r of primaryTpl?.rules ?? []) {
+      if (!r.enabled) continue;
+      const t = r.type.trim().toUpperCase();
+      if (t === 'MATCH') {
+        hasMatch = true;
+        continue;
+      }
+      const p = r.payload.trim();
+      if (p && overridePayloads.has(`${t}::${p}`)) continue;
+      if (seen.add(ruleDedupKey(r)).size > nonMatchCount) {
+        nonMatchCount = seen.size;
+      }
+    }
+
+    return nonMatchCount + (hasMatch || nonMatchCount === 0 ? 1 : 0);
+  }, [extraRules, primaryTpl]);
 
   const previewLines = previewYaml ? previewYaml.split('\n').length : 0;
   const previewBytes = new Blob([previewYaml]).size;
@@ -713,6 +790,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
           e.target === e.currentTarget &&
           !saving &&
           !editingGroup &&
+          !customRulesOpen &&
           !qrOpen
         ) {
           onClose();
@@ -801,6 +879,21 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                     >
                       <Sparkles className="w-3.5 h-3.5 text-[#0F766E]" />
                       <span>全选当前</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomRulesOpen(true)}
+                      className={`h-8 px-3 text-[12px] font-medium inline-flex items-center gap-1 rounded-lg border transition-colors ${
+                        customRules.length > 0
+                          ? 'cb-badge-jade hover:bg-[#C6E0DC]'
+                          : 'cb-btn-secondary'
+                      }`}
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#0F766E]" />
+                      <span>
+                        自定义规则
+                        {customRules.length > 0 ? ` (${customRules.length})` : ''}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -898,7 +991,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                     type="button"
                     onClick={() => {
                       setSelectedGroups([]);
-                      setExtraRules([]);
+                      setExtraRules((prev) => prev.filter((r) => isCustomRule(r)));
                     }}
                     className="text-[12px] text-[#6F8588] hover:text-[#AA303B]"
                   >
@@ -1233,6 +1326,16 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                     {effectiveRuleCount}
                   </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomRulesOpen(true)}
+                  className="w-full flex justify-between items-center text-left hover:text-[#0F766E] transition-colors"
+                >
+                  <span>自定义规则</span>
+                  <span className="font-mono font-semibold text-[#0F766E]">
+                    {customRules.length} ›
+                  </span>
+                </button>
               </div>
 
               <div className="cb-panel p-3 space-y-2">
@@ -1426,6 +1529,22 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
           nodeNames={eligibleNodes.map((n) => n.name)}
           onSave={handleSaveGroupModal}
           onClose={() => setEditingGroup(null)}
+        />
+      )}
+
+      {/* Custom Rules Modal */}
+      {customRulesOpen && (
+        <CustomRulesModal
+          rules={customRules}
+          groupNames={selectedGroups.map((g) => g.name)}
+          onChange={handleChangeCustomRules}
+          onClose={() => {
+            setCustomRulesOpen(false);
+            if (step === 3) {
+              void refreshLivePreview();
+            }
+          }}
+          onNotify={onNotify}
         />
       )}
 

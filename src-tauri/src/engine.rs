@@ -3390,6 +3390,7 @@ fn compile_output_subscription_inner(
 
     let mut non_match_rules: Vec<RuleEntry> = Vec::new();
     let mut seen_rule_keys: HashSet<String> = HashSet::new();
+    let mut seen_extra_type_payload: HashSet<(String, String)> = HashSet::new();
     let mut extra_match: Option<RuleEntry> = None;
     let mut tpl_match: Option<RuleEntry> = None;
 
@@ -3399,6 +3400,15 @@ fn compile_output_subscription_inner(
                 extra_match = Some(r.clone());
             }
             continue;
+        }
+        if r.enabled {
+            let clean_payload = r.payload.trim();
+            if !clean_payload.is_empty() {
+                seen_extra_type_payload.insert((
+                    r.rule_type.trim().to_ascii_uppercase(),
+                    clean_payload.to_string(),
+                ));
+            }
         }
         let key = r.to_clash_rule_string();
         if seen_rule_keys.insert(key) {
@@ -3411,6 +3421,15 @@ fn compile_output_subscription_inner(
                 if r.enabled && tpl_match.is_none() {
                     tpl_match = Some(r.clone());
                 }
+                continue;
+            }
+            let clean_payload = r.payload.trim();
+            if !clean_payload.is_empty()
+                && seen_extra_type_payload.contains(&(
+                    r.rule_type.trim().to_ascii_uppercase(),
+                    clean_payload.to_string(),
+                ))
+            {
                 continue;
             }
             let key = r.to_clash_rule_string();
@@ -5204,5 +5223,73 @@ rules:
         // Ensure unused variable warning won't happen if mutated
         out.name = "x".to_string();
         let _ = out;
+    }
+
+    #[test]
+    fn test_custom_extra_rules_override_template_same_payload_and_respect_disabled() {
+        let tpl = ConfigTemplate {
+            id: "tpl_override".to_string(),
+            name: "模板".to_string(),
+            base_config_yaml: "mixed-port: 7890\n".to_string(),
+            proxy_groups: vec![
+                build_proxy_group(
+                    None,
+                    "🚀 节点选择",
+                    "select",
+                    vec!["DIRECT".to_string()],
+                    None,
+                    None,
+                    None,
+                    true,
+                ),
+                build_proxy_group(
+                    None,
+                    "🤖 AI",
+                    "select",
+                    vec!["DIRECT".to_string()],
+                    None,
+                    None,
+                    None,
+                    true,
+                ),
+            ],
+            rules: vec![
+                RuleEntry::new("DOMAIN-SUFFIX", "openai.com", "🤖 AI", false),
+                RuleEntry::new("MATCH", "", "🚀 节点选择", false),
+            ],
+            rule_providers_yaml: String::new(),
+            created_at: 0,
+            updated_at: 0,
+        };
+
+        let mut disabled_rule = RuleEntry::new("DOMAIN-SUFFIX", "disabled.test", "DIRECT", false);
+        disabled_rule.enabled = false;
+
+        let out = OutputSubscription {
+            id: "out_override".to_string(),
+            name: "自定义规则测试".to_string(),
+            alias: String::new(),
+            template_id: "tpl_override".to_string(),
+            node_selection_mode: NodeSelectionMode::All,
+            selected_tags: vec![],
+            selected_node_ids: vec![],
+            group_mode: GroupOrchestrationMode::Board,
+            custom_groups: tpl.proxy_groups.clone(),
+            override_base_yaml: String::new(),
+            extra_rules: vec![
+                RuleEntry::new("DOMAIN-SUFFIX", "nas.lan", "DIRECT", false),
+                RuleEntry::new("DOMAIN-SUFFIX", "openai.com", "DIRECT", false),
+                disabled_rule,
+            ],
+            created_at: 0,
+            updated_at: 0,
+        };
+
+        let yaml = compile_output_subscription_with_templates(&out, &[tpl], &[]);
+        let nas_pos = yaml.find("DOMAIN-SUFFIX,nas.lan,DIRECT").unwrap();
+        let openai_direct_pos = yaml.find("DOMAIN-SUFFIX,openai.com,DIRECT").unwrap();
+        assert!(nas_pos < openai_direct_pos);
+        assert!(!yaml.contains("DOMAIN-SUFFIX,openai.com,🤖 AI"));
+        assert!(!yaml.contains("disabled.test"));
     }
 }

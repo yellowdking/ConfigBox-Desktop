@@ -761,7 +761,13 @@ fn content_type_for_path(path: &std::path::Path) -> &'static str {
 }
 
 fn resolve_safe_relative(raw_path: &str) -> Option<PathBuf> {
-    let trimmed = raw_path.trim_start_matches('/');
+    let decoded = percent_encoding::percent_decode_str(raw_path)
+        .decode_utf8()
+        .ok()?;
+    if decoded.contains('\\') || decoded.contains('\0') {
+        return None;
+    }
+    let trimmed = decoded.trim_start_matches('/');
     if trimmed.is_empty() {
         return Some(PathBuf::from("index.html"));
     }

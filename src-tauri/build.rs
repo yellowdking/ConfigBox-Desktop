@@ -24,5 +24,6 @@ fn main() {
         fs::write(&dest_gz, b"").expect("failed to write stub cb-speedtest.gz into OUT_DIR");
     }
 
+    #[cfg(feature = "desktop")]
     tauri_build::build();
 }

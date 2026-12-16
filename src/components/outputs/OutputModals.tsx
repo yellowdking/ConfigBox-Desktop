@@ -8,6 +8,7 @@ import {
   Play,
 } from 'lucide-react';
 import { api, formatError } from '../../api';
+import { copyToClipboard } from '../../utils/clipboard';
 import type { OutputSubscription } from '../../types';
 import { ModalShell } from '../common/ModalShell';
 import { QrCodeSvg } from '../common/QrCodeSvg';
@@ -35,7 +36,7 @@ export const OutputQrModal: React.FC<OutputQrModalProps> = ({
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(subUrl);
+      await copyToClipboard(subUrl);
       setCopied(true);
       onNotify('订阅链接已复制');
       window.setTimeout(() => setCopied(false), 1500);
@@ -149,7 +150,7 @@ export const OutputYamlModal: React.FC<OutputYamlModalProps> = ({
   const handleCopy = async () => {
     if (!yamlText) return;
     try {
-      await navigator.clipboard.writeText(yamlText);
+      await copyToClipboard(yamlText);
       setCopied(true);
       onNotify('YAML 已复制');
       window.setTimeout(() => setCopied(false), 1500);

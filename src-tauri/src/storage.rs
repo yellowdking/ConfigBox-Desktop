@@ -111,6 +111,15 @@ pub fn probe_writable_dir(dir: &Path) -> bool {
 }
 
 pub fn detect_data_root() -> (PathBuf, bool) {
+    if let Some(env_dir) = std::env::var_os("CONFIGBOX_DATA_DIR").filter(|v| !v.is_empty()) {
+        let dir = PathBuf::from(env_dir);
+        let _ = fs::create_dir_all(&dir);
+        let clean = fs::canonicalize(&dir)
+            .map(strip_windows_verbatim)
+            .unwrap_or_else(|_| strip_windows_verbatim(dir));
+        return (clean, true);
+    }
+
     let exe_candidate = std::env::var_os("APPIMAGE")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)

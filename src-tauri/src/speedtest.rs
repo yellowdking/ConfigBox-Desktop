@@ -387,6 +387,18 @@ pub fn extract_or_reuse_helper_from_gz(
 }
 
 pub fn ensure_helper_binary(data_root: &Path) -> Result<Option<PathBuf>, String> {
+    if let Some(override_bin) =
+        std::env::var_os("CONFIGBOX_HELPER_BIN").filter(|v| !v.is_empty())
+    {
+        let p = PathBuf::from(override_bin);
+        if fs::metadata(&p)
+            .map(|m| m.is_file() && m.len() > 0)
+            .unwrap_or(false)
+        {
+            ensure_executable_permissions(&p);
+            return Ok(Some(p));
+        }
+    }
     extract_or_reuse_helper_from_gz(data_root, EMBEDDED_SPEEDTEST_GZ)
 }
 

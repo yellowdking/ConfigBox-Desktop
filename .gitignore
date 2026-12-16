@@ -12,9 +12,13 @@ src-tauri/target/
 src-tauri/gen/schemas/
 
 # Runtime & portable user data
+BoxConfig/
+src-tauri/embedded/
 data/
 profiles/
 *.configbox
+.env
+.env.*
 
 # CI staging
 dist-assets/

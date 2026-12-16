@@ -9,10 +9,11 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
 use tokio::sync::{oneshot, Mutex as AsyncMutex};
+
+pub type SyncEventCallback = Arc<dyn Fn(&str, Value) + Send + Sync + 'static>;
 
 pub fn current_sync_platform() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -351,6 +352,7 @@ struct SyncDaemonProcess {
 pub struct SyncController {
     proc: AsyncMutex<Option<SyncDaemonProcess>>,
     next_id: AtomicU64,
+    event_cb: Option<SyncEventCallback>,
 }
 
 impl Default for SyncController {
@@ -364,6 +366,15 @@ impl SyncController {
         Self {
             proc: AsyncMutex::new(None),
             next_id: AtomicU64::new(1),
+            event_cb: None,
+        }
+    }
+
+    pub fn with_event_callback(cb: SyncEventCallback) -> Self {
+        Self {
+            proc: AsyncMutex::new(None),
+            next_id: AtomicU64::new(1),
+            event_cb: Some(cb),
         }
     }
 
@@ -378,7 +389,7 @@ impl SyncController {
 
     async fn spawn_daemon(
         data_root: &Path,
-        app: Option<AppHandle>,
+        event_cb: Option<SyncEventCallback>,
     ) -> Result<SyncDaemonProcess, String> {
         let root_buf: PathBuf = data_root.to_path_buf();
         let bin_opt = tokio::task::spawn_blocking(move || {
@@ -449,9 +460,9 @@ impl SyncController {
                     continue;
                 };
                 if let Some(ev_name) = val.get("event").and_then(|v| v.as_str()) {
-                    if let Some(ref handle) = app {
+                    if let Some(ref cb) = event_cb {
                         let data = val.get("data").cloned().unwrap_or(Value::Null);
-                        let _ = handle.emit(ev_name, data);
+                        cb(ev_name, data);
                     }
                     continue;
                 }
@@ -493,7 +504,6 @@ impl SyncController {
     pub async fn call_rpc<T: DeserializeOwned>(
         &self,
         data_root: &Path,
-        app: Option<AppHandle>,
         method: &str,
         params: Value,
         timeout_secs: u64,
@@ -517,7 +527,7 @@ impl SyncController {
                 None => true,
             };
             if needs_respawn {
-                *guard = Some(Self::spawn_daemon(data_root, app).await?);
+                *guard = Some(Self::spawn_daemon(data_root, self.event_cb.clone()).await?);
             }
             let proc = guard.as_mut().expect("daemon initialized");
             if let Ok(mut map) = proc.pending.lock() {

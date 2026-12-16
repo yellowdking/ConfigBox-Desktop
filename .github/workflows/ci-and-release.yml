@@ -75,6 +75,7 @@ jobs:
         run: |
           cargo test --manifest-path src-tauri/Cargo.toml
           cargo check --manifest-path src-tauri/Cargo.toml
+          cargo check --manifest-path src-tauri/Cargo.toml --no-default-features --bin configbox-server
 
       - name: Compute build matrix
         id: set-matrix
@@ -354,6 +355,11 @@ jobs:
             release-assets/ConfigBox-macos-arm64.app.tar.gz
             release-assets/ConfigBox-linux-x64
           body: |
+            ### Docker Web 部署
+            ```bash
+            docker run -d --name configbox -p 17890:17890 -v ./data:/data --restart unless-stopped ghcr.io/yellowdking/configbox-desktop:${{ github.ref_name }}
+            ```
+
             ### 免安装单文件直开
             - **Windows (x64)**：下载 **[`ConfigBox.exe`](https://github.com/yellowdking/ConfigBox-Desktop/releases/download/${{ github.ref_name }}/ConfigBox.exe)** 放到任意目录双击运行，自动在同级生成 `BoxConfig/`
             - **macOS (Apple Silicon `arm64`)**：`ConfigBox-macos-arm64.app.tar.gz`，解压运行 `ConfigBox.app`，同级生成 `BoxConfig/`

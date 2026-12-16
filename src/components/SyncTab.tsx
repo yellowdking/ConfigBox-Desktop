@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import { listenEvent as listen } from '../platform';
+import { copyToClipboard } from '../utils/clipboard';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -200,7 +201,7 @@ export const SyncTab: React.FC<SyncTabProps> = ({
   const copyText = useCallback(
     async (text: string, key: string, toastMsg: string) => {
       try {
-        await navigator.clipboard.writeText(text);
+        await copyToClipboard(text);
         setCopiedKey(key);
         onNotify(toastMsg);
         window.setTimeout(() => {

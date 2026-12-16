@@ -37,6 +37,10 @@ fn with_cors(mut resp: Response) -> Response {
         header::ACCESS_CONTROL_ALLOW_ORIGIN,
         HeaderValue::from_static("*"),
     );
+    resp.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     resp
 }
 
@@ -53,6 +57,10 @@ fn build_yaml_response(sub: ResolvedSubscription) -> Response {
     headers.insert(
         header::ACCESS_CONTROL_ALLOW_ORIGIN,
         HeaderValue::from_static("*"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
     );
     headers.insert(
         HeaderName::from_static("profile-update-interval"),
@@ -134,6 +142,17 @@ async fn handle_profile_by_id(
     }
 }
 
+pub fn sub_routes(provider: Arc<dyn SubscriptionProvider>) -> Router {
+    let app_state = ServerAppState { provider };
+    Router::new()
+        .route("/health", get(handle_health))
+        .route("/healthz", get(handle_health))
+        .route("/sub/active", get(handle_active))
+        .route("/sub/active.yaml", get(handle_active))
+        .route("/sub/:id", get(handle_profile_by_id))
+        .with_state(app_state)
+}
+
 struct RunningInstance {
     port: u16,
     shutdown_tx: Option<oneshot::Sender<()>>,
@@ -208,13 +227,7 @@ impl SubServerController {
 
         let (listener, actual_port) = bind_with_fallback(port).await?;
 
-        let app_state = ServerAppState { provider };
-        let router = Router::new()
-            .route("/health", get(handle_health))
-            .route("/sub/active", get(handle_active))
-            .route("/sub/active.yaml", get(handle_active))
-            .route("/sub/:id", get(handle_profile_by_id))
-            .with_state(app_state);
+        let router = sub_routes(provider);
 
         let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
         let my_gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;

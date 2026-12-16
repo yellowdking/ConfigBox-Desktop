@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invokeRpc as invoke } from './platform';
 import type {
   ConfigTemplate,
   ExternalSubscription,

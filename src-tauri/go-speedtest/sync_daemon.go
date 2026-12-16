@@ -342,10 +342,29 @@ func syncPlatformName() string {
 	}
 }
 
+func isDockerHexContainerID(s string) bool {
+	if len(s) != 12 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
+
 func defaultSyncDeviceLabel() string {
+	if envLbl := truncateUTF8(strings.TrimSpace(os.Getenv("CONFIGBOX_DEVICE_LABEL")), 32); envLbl != "" {
+		return envLbl
+	}
 	if h, err := os.Hostname(); err == nil {
 		clean := truncateUTF8(strings.TrimSpace(h), 32)
 		if clean != "" {
+			if _, dErr := os.Stat("/.dockerenv"); dErr == nil && isDockerHexContainerID(clean) {
+				return "ConfigBox Server"
+			}
 			return clean
 		}
 	}

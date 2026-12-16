@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { listen } from '@tauri-apps/api/event';
+import { IS_TAURI, listenEvent as listen } from './platform';
 import {
   FileCode2,
   FolderOpen,
@@ -631,19 +631,21 @@ export function App() {
                 snapshot.subServerRunning ? 'bg-[#136643]' : 'bg-[#6F8588]'
               }`}
             />
-            <span>SUB :{subPort}</span>
+            <span>{IS_TAURI ? `SUB :${subPort}` : 'SUB'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              api.openDataDir().catch((err) => notify(formatError(err), true));
-            }}
-            className="h-8 px-3 cb-btn-secondary text-[#1B2C2E] text-[12.5px] font-medium inline-flex items-center gap-1.5"
-          >
-            <FolderOpen className="w-3.5 h-3.5 text-[#0F766E]" />
-            <span>BoxConfig</span>
-          </button>
+          {IS_TAURI && (
+            <button
+              type="button"
+              onClick={() => {
+                api.openDataDir().catch((err) => notify(formatError(err), true));
+              }}
+              className="h-8 px-3 cb-btn-secondary text-[#1B2C2E] text-[12.5px] font-medium inline-flex items-center gap-1.5"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-[#0F766E]" />
+              <span>BoxConfig</span>
+            </button>
+          )}
         </div>
       </header>
 

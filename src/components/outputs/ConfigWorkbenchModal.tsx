@@ -47,6 +47,8 @@ import {
   type RuleEntry,
   type WorkspaceSnapshot,
 } from '../../types';
+import { getSubscriptionOrigin } from '../../platform';
+import { copyToClipboard } from '../../utils/clipboard';
 import { shortErrorLabel } from '../common/SpeedtestBar';
 import { GroupItemModal } from '../groups/GroupItemModal';
 import { OutputQrModal } from './OutputModals';
@@ -650,7 +652,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
   ]);
 
   const effectivePort = snapshot.subPort || snapshot.settings.subPort || 17890;
-  const subUrl = `http://127.0.0.1:${effectivePort}/sub/${encodeURIComponent(
+  const subUrl = `${getSubscriptionOrigin(effectivePort)}/sub/${encodeURIComponent(
     (alias || draftId).trim(),
   )}.yaml`;
 
@@ -671,7 +673,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
       if (!ok) return;
     }
     try {
-      await navigator.clipboard.writeText(subUrl);
+      await copyToClipboard(subUrl);
       onNotify('订阅链接已复制');
     } catch {
       onNotify('复制失败', true);
@@ -1339,7 +1341,7 @@ export const ConfigWorkbenchModal: React.FC<ConfigWorkbenchModalProps> = ({
                     disabled={!previewYaml}
                     onClick={async () => {
                       try {
-                        await navigator.clipboard.writeText(previewYaml);
+                        await copyToClipboard(previewYaml);
                         onNotify('YAML 已复制');
                       } catch {
                         onNotify('复制失败', true);

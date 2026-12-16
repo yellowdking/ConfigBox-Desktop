@@ -15,6 +15,8 @@ import type {
   OutputSubscription,
   WorkspaceSnapshot,
 } from '../../types';
+import { IS_TAURI, getSubscriptionOrigin } from '../../platform';
+import { copyToClipboard } from '../../utils/clipboard';
 import { ConfigWorkbenchModal } from './ConfigWorkbenchModal';
 import {
   ImportClashModal,
@@ -84,16 +86,17 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
     [snapshot.templates],
   );
 
-  const activeUrl = `http://127.0.0.1:${effectivePort}/sub/active.yaml`;
+  const subOrigin = getSubscriptionOrigin(effectivePort);
+  const activeUrl = `${subOrigin}/sub/active.yaml`;
 
   const buildOutputUrl = (out: OutputSubscription): string => {
     const key = (out.alias || out.id).trim();
-    return `http://127.0.0.1:${effectivePort}/sub/${encodeURIComponent(key)}.yaml`;
+    return `${subOrigin}/sub/${encodeURIComponent(key)}.yaml`;
   };
 
   const handleCopyUrl = async (url: string, key: string) => {
     try {
-      await navigator.clipboard.writeText(url);
+      await copyToClipboard(url);
       setCopiedKey(key);
       onNotify('订阅链接已复制');
       window.setTimeout(() => {
@@ -152,41 +155,50 @@ export const OutputsView: React.FC<OutputsViewProps> = ({
       {/* Top Local Subscription Service Bar */}
       <div className="cb-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => void onToggleSubServer(!snapshot.subServerRunning)}
-            className={`h-8 px-3 rounded-lg border text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors ${
-              snapshot.subServerRunning
-                ? 'cb-badge-emerald'
-                : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
-            }`}
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                snapshot.subServerRunning ? 'bg-[#136643]' : 'bg-[#6F8588]'
-              }`}
-            />
-            <span>{snapshot.subServerRunning ? '运行中' : '已停止'}</span>
-          </button>
+          {IS_TAURI ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void onToggleSubServer(!snapshot.subServerRunning)}
+                className={`h-8 px-3 rounded-lg border text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                  snapshot.subServerRunning
+                    ? 'cb-badge-emerald'
+                    : 'bg-[#E8EEED] border-[#C4D2D0] text-[#4C6366] hover:text-[#1B2C2E]'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    snapshot.subServerRunning ? 'bg-[#136643]' : 'bg-[#6F8588]'
+                  }`}
+                />
+                <span>{snapshot.subServerRunning ? '运行中' : '已停止'}</span>
+              </button>
 
-          <div className="flex items-center gap-1">
-            <span className="text-[12px] text-[#6F8588]">端口</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={portDraft}
-              onChange={(e) => setPortDraft(e.target.value.replace(/\D/g, ''))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void handlePortCommit();
-              }}
-              onBlur={() => {
-                if (Number(portDraft) !== effectivePort) {
-                  void handlePortCommit();
-                }
-              }}
-              className="cb-input w-20 h-8 px-2 font-mono text-[12.5px] text-center"
-            />
-          </div>
+              <div className="flex items-center gap-1">
+                <span className="text-[12px] text-[#6F8588]">端口</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={portDraft}
+                  onChange={(e) => setPortDraft(e.target.value.replace(/\D/g, ''))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void handlePortCommit();
+                  }}
+                  onBlur={() => {
+                    if (Number(portDraft) !== effectivePort) {
+                      void handlePortCommit();
+                    }
+                  }}
+                  className="cb-input w-20 h-8 px-2 font-mono text-[12.5px] text-center"
+                />
+              </div>
+            </>
+          ) : (
+            <span className="h-8 px-3 rounded-lg border cb-badge-emerald text-[12.5px] font-medium inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#136643]" />
+              <span>运行中</span>
+            </span>
+          )}
 
           <div className="cb-panel h-8 px-2.5 inline-flex items-center gap-2 max-w-[340px]">
             <span className="font-mono text-[12px] text-[#4C6366] truncate select-all">

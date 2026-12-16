@@ -1,0 +1,156 @@
+name: Docker Publish
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**/*.md"
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  docker:
+    name: Build, Smoke Test & Publish Docker Image
+    runs-on: ubuntu-latest
+    env:
+      DH_USER: ${{ secrets.DOCKERHUB_USERNAME || vars.DOCKERHUB_USERNAME || secrets.DOCKER_HUB_USERNAME || vars.DOCKER_HUB_USERNAME || secrets.DOCKER_USERNAME || vars.DOCKER_USERNAME }}
+      DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN || secrets.DOCKER_HUB_TOKEN || secrets.DOCKER_TOKEN || secrets.DOCKER_PASSWORD }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build local linux/amd64 image for smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: configbox:smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run container end-to-end smoke & zero-leakage test
+        run: |
+          set -euo pipefail
+          trap 'docker logs cb-smoke || true; docker rm -f cb-smoke >/dev/null 2>&1 || true' EXIT
+          docker run -d --name cb-smoke -p 127.0.0.1:17890:17890 configbox:smoke
+
+          ready=0
+          for i in $(seq 1 25); do
+            if curl -fsS http://127.0.0.1:17890/healthz | grep -qx "ok"; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "Container failed health check within 25s" >&2
+            exit 1
+          fi
+
+          docker exec cb-smoke /usr/local/bin/configbox-server --healthcheck
+          curl -fsS http://127.0.0.1:17890/ | grep -q "ConfigBox"
+          curl -fsS http://127.0.0.1:17890/sub/active.yaml | grep -q "mixed-port: 7890"
+
+          python3 - <<'PY'
+          import json
+          import urllib.request
+
+          def rpc(cmd, payload):
+              req = urllib.request.Request(
+                  f"http://127.0.0.1:17890/api/rpc/{cmd}",
+                  data=json.dumps(payload).encode("utf-8"),
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              with urllib.request.urlopen(req, timeout=10) as resp:
+                  assert resp.status == 200, resp.status
+                  return json.loads(resp.read().decode("utf-8"))
+
+          snap = rpc("get_snapshot", {})
+          assert snap.get("ok") is True, snap
+          res = snap["result"]
+          assert res.get("subServerRunning") is True, res
+          assert len(res.get("nodes", [])) == 0, f"Unexpected pre-populated nodes: {len(res.get('nodes', []))}"
+          assert len(res.get("externalSubscriptions", [])) == 0, f"Unexpected pre-populated subs"
+
+          ov = rpc("sync_get_overview", {})
+          assert ov.get("ok") is True, ov
+          relay = ov["result"]["relay"]
+          assert relay.get("officialUnlocked") is False, relay
+          assert relay.get("hasCustom") is False, relay
+          print("Container smoke & zero-leakage checks passed.")
+          PY
+
+      - name: Resolve image metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            SEMVER="${GITHUB_REF#refs/tags/v}"
+          else
+            SEMVER="$(node -p "require('./package.json').version")"
+          fi
+
+          OWNER_LOWER="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          REPO_LOWER="$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+
+          TAGS_LIST=()
+          TAGS_LIST+=("ghcr.io/${REPO_LOWER}:latest")
+          TAGS_LIST+=("ghcr.io/${REPO_LOWER}:v${SEMVER}")
+          TAGS_LIST+=("ghcr.io/${REPO_LOWER}:${SEMVER}")
+
+          if [ -n "${DH_USER}" ] && [ -n "${DH_TOKEN}" ]; then
+            DH_USER_LOWER="$(printf '%s' "${DH_USER}" | tr '[:upper:]' '[:lower:]')"
+            echo "dockerhub_enabled=true" >> "${GITHUB_OUTPUT}"
+            TAGS_LIST+=("${DH_USER_LOWER}/configbox:latest")
+            TAGS_LIST+=("${DH_USER_LOWER}/configbox:v${SEMVER}")
+            TAGS_LIST+=("${DH_USER_LOWER}/configbox:${SEMVER}")
+          else
+            echo "dockerhub_enabled=false" >> "${GITHUB_OUTPUT}"
+            echo "Docker Hub credentials not configured; publishing to GHCR only."
+          fi
+
+          {
+            echo "semver=${SEMVER}"
+            echo "tags<<EOF"
+            for t in "${TAGS_LIST[@]}"; do
+              echo "${t}"
+            done
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to Docker Hub
+        if: steps.meta.outputs.dockerhub_enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DH_USER }}
+          password: ${{ env.DH_TOKEN }}
+
+      - name: Build and push multi-arch Docker images
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

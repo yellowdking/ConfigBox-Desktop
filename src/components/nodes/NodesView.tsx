@@ -31,6 +31,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { copyToClipboard } from '../../utils/clipboard';
 import {
   formatSubscriptionUserinfo,
   isIpLiteral,
@@ -423,7 +424,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
       return;
     }
     try {
-      await navigator.clipboard.writeText(uris.join('\n'));
+      await copyToClipboard(uris.join('\n'));
       onNotify(`已复制 ${uris.length} 条 URI`);
     } catch {
       onNotify('复制失败', true);
@@ -432,7 +433,7 @@ export const NodesView: React.FC<NodesViewProps> = ({
 
   const copyEgressIp = async (ip: string) => {
     try {
-      await navigator.clipboard.writeText(ip);
+      await copyToClipboard(ip);
       onNotify(`已复制 ${ip}`);
     } catch {
       onNotify('复制失败', true);

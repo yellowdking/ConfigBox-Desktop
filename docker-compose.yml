@@ -1,9 +1,9 @@
 services:
   configbox:
-    image: ghcr.io/yellowdking/configbox-desktop:latest
+    image: bbplin/configbox:latest
     container_name: configbox
     restart: unless-stopped
     ports:
       - "17890:17890"
     volumes:
-      - ./data:/data
+      - /opt/configbox:/data

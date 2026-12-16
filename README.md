@@ -1,21 +1,28 @@
 # ConfigBox
 
-Clash / Mihomo 配置与订阅工作台，支持 Docker 服务端 Web 模式与跨平台单文件桌面端。
+Clash / Mihomo 配置与订阅工作台，支持 Docker Compose 服务端 Web 模式与跨平台单文件桌面端。
 
-## Docker 部署
+## Docker Compose 部署
 
-一键启动（默认端口 `17890`，配置持久化到 `./data`）：
+创建 `docker-compose.yml`（数据持久化到 `/opt/configbox`）：
 
-```bash
-docker run -d \
-  --name configbox \
-  -p 17890:17890 \
-  -v ./data:/data \
-  --restart unless-stopped \
-  ghcr.io/yellowdking/configbox-desktop:latest
+```yaml
+services:
+  configbox:
+    image: bbplin/configbox:latest
+    container_name: configbox
+    restart: unless-stopped
+    ports:
+      - "17890:17890"
+    volumes:
+      - /opt/configbox:/data
 ```
 
-或使用 `docker compose up -d`：
+启动服务：
+
+```bash
+docker compose up -d
+```
 
 - Web 工作台：`http://<服务器IP>:17890`
 - 激活订阅地址：`http://<服务器IP>:17890/sub/active.yaml`

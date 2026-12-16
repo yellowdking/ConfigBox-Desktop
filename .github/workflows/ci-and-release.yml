@@ -355,9 +355,17 @@ jobs:
             release-assets/ConfigBox-macos-arm64.app.tar.gz
             release-assets/ConfigBox-linux-x64
           body: |
-            ### Docker Web 部署
-            ```bash
-            docker run -d --name configbox -p 17890:17890 -v ./data:/data --restart unless-stopped ghcr.io/yellowdking/configbox-desktop:${{ github.ref_name }}
+            ### Docker Compose 部署
+            ```yaml
+            services:
+              configbox:
+                image: bbplin/configbox:latest
+                container_name: configbox
+                restart: unless-stopped
+                ports:
+                  - "17890:17890"
+                volumes:
+                  - /opt/configbox:/data
             ```
 
             ### 免安装单文件直开

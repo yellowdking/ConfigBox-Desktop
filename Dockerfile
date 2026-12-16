@@ -59,6 +59,7 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       tzdata \
+      gosu \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 configbox \
     && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/configbox --shell /usr/sbin/nologin configbox \
@@ -69,13 +70,28 @@ COPY --chmod=0755 --from=go-builder /out/cb-speedtest /usr/local/bin/cb-speedtes
 COPY --chmod=0755 --from=rust-builder /out/configbox-server /usr/local/bin/configbox-server
 COPY --chown=configbox:configbox --from=web-builder /build/dist /app/dist
 
+RUN printf '%s\n' \
+      '#!/bin/sh' \
+      'set -eu' \
+      'if [ "${1:-}" = "--healthcheck" ]; then' \
+      '  exec /usr/local/bin/configbox-server --healthcheck' \
+      'fi' \
+      'DATA_DIR="${CONFIGBOX_DATA_DIR:-/data}"' \
+      'mkdir -p "${DATA_DIR}"' \
+      'if [ "$(id -u)" = "0" ]; then' \
+      '  chown -R configbox:configbox "${DATA_DIR}"' \
+      '  exec gosu configbox:configbox /usr/local/bin/configbox-server "$@"' \
+      'fi' \
+      'exec /usr/local/bin/configbox-server "$@"' \
+      > /usr/local/bin/docker-entrypoint.sh \
+    && chmod 0755 /usr/local/bin/docker-entrypoint.sh
+
 ENV CONFIGBOX_HOST=0.0.0.0 \
     CONFIGBOX_PORT=17890 \
     CONFIGBOX_DATA_DIR=/data \
     CONFIGBOX_STATIC_DIR=/app/dist \
     CONFIGBOX_HELPER_BIN=/usr/local/bin/cb-speedtest
 
-USER configbox:configbox
 WORKDIR /app
 VOLUME ["/data"]
 EXPOSE 17890
@@ -83,4 +99,4 @@ EXPOSE 17890
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["/usr/local/bin/configbox-server", "--healthcheck"]
 
-ENTRYPOINT ["/usr/local/bin/configbox-server"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
